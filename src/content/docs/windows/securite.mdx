@@ -2,7 +2,7 @@
 title: Sécuriser le serveur
 description: LAPS, comptes séparés, protocoles anciens, pare-feu, audit et liste de contrôle.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={3}
   prerequis={[['Domaine et GPO','/windows/gpo/']]}
@@ -38,13 +38,31 @@ Update-LapsADSchema -Confirm:$false
 Set-LapsADComputerSelfPermission -Identity 'OU=Ordinateurs,OU=Societe,DC=ad,DC=exemple,DC=fr'
 ```
 
-Puis dans une GPO : *Configuration ordinateur → Modèles d'administration → Système → LAPS*.
+Puis la stratégie. Créez une GPO `C_LAPS` liée à l'OU **Ordinateurs** ([créer une GPO](/windows/gpo/)).
 
-| Réglage | Valeur |
-|---|---|
-| Configurer le répertoire de sauvegarde des mots de passe | Active Directory |
-| Paramètres du mot de passe | 20 caractères, 30 jours |
-| Activer le chiffrement du mot de passe | Activé |
+<Etapes>
+1. Clic droit sur **C_LAPS**, puis **Modifier**.
+
+   <Capture img="winsrv/lp01-modifier" alt="Modifier la GPO C_LAPS" clic={[17.4, 34.9]} />
+
+2. Ouvrez **Configuration ordinateur → Stratégies → Modèles d'administration → Système → LAPS**. Double-cliquez sur **Configurer le répertoire de sauvegarde de mot de passe**.
+
+   <Capture img="winsrv/lp02-laps" alt="Réglages LAPS" clic={[67.2, 31.3]} />
+
+3. Cochez **Activé** et choisissez **Active Directory**. Par défaut, c'est Azure qui est sélectionné.
+
+   <Capture img="winsrv/lp03-annuaire" alt="Sauvegarde dans Active Directory" clic={[16.2, 50.9]} />
+
+4. Double-cliquez ensuite sur **Paramètres du mot de passe**. Cochez **Activé**, prenez la complexité **majuscules + minuscules + chiffres + spéciaux**, 20 caractères et 30 jours. La valeur proposée d'office ne contient que des lettres.
+
+   <Capture img="winsrv/lp04-longueur" alt="Paramètres du mot de passe" clic={[24.2, 57.3]} />
+
+5. Les deux réglages sont à l'état **Activé**.
+
+   <Capture img="winsrv/lp05-fini" alt="Réglages LAPS activés" />
+</Etapes>
+
+Avec un domaine au niveau fonctionnel 2016 ou plus, le mot de passe est chiffré dans l'annuaire sans autre réglage.
 
 Lire un mot de passe : `Get-LapsADPassword 'pc-alice' -AsPlainText`
 

@@ -2,18 +2,94 @@
 title: Sauvegarder et restaurer
 description: Windows Server Backup, état du système, restauration d'un compte ou d'un serveur entier.
 ---
-import { Fiche, Ecran, Etapes, Aside } from '@c';
+import { Fiche, Capture, Etapes, Aside } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={2} vm="Un disque ou un partage dédié"
   sources={[['wbadmin','https://learn.microsoft.com/windows-server/administration/windows-commands/wbadmin'],['Restaurer une forêt','https://learn.microsoft.com/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-guide']]} />
 
 Si le serveur est une VM, sauvegardez-la entière avec [Proxmox Backup Server](/proxmox/sauvegardes/) : c'est le plus simple à restaurer. Ajoutez l'outil intégré à Windows sur au moins un contrôleur de domaine.
 
-## 1. Installer et programmer
+## 1. Première sauvegarde
 
 ```powershell
 Install-WindowsFeature Windows-Server-Backup
+```
 
+Branchez un disque réservé aux sauvegardes, ici `E:`. Pour le préparer : [ajouter un disque](/windows/fichiers/#1-préparer-un-disque-de-données).
+
+<Etapes>
+1. Ouvrez **Outils → Sauvegarde Windows Server**, puis **Sauvegarde locale**. Cliquez sur **Sauvegarde unique**.
+
+   <Capture img="winsrv/sv01-console" alt="Console Sauvegarde Windows Server" clic={[88.3, 20.0]} />
+
+2. Gardez **Autres options**, puis **Suivant**.
+
+   <Capture img="winsrv/sv02-unique" alt="Options de sauvegarde" clic={[54.8, 77.5]} />
+
+3. Gardez **Serveur complet** : il permet de tout restaurer, même sur une machine vide.
+
+   <Capture img="winsrv/sv03-complet" alt="Choix du serveur complet" clic={[54.8, 77.5]} />
+
+4. Destination : **Lecteurs locaux**.
+
+   <Capture img="winsrv/sv04-type" alt="Type de destination" clic={[54.8, 77.5]} />
+
+5. Choisissez le disque de sauvegarde.
+
+   <Capture img="winsrv/sv05-destination" alt="Choix du disque E:" clic={[54.8, 77.5]} />
+
+6. Windows propose d'exclure ce disque de la sauvegarde : **OK**.
+
+   <Capture img="winsrv/sv06-exclure" alt="Exclure le disque de sauvegarde" clic={[54.3, 59.1]} />
+
+7. Vérifiez que *État du système* et *Récupération complète* sont dans la liste, puis **Sauvegarde**.
+
+   <Capture img="winsrv/sv07-confirmer" alt="Confirmation" clic={[62.4, 77.5]} />
+
+8. Vous pouvez fermer : la copie continue en arrière-plan.
+
+   <Capture img="winsrv/sv08-progression" alt="Sauvegarde en cours" clic={[62.4, 77.5]} />
+
+9. La dernière sauvegarde doit afficher **Réussite**.
+
+   <Capture img="winsrv/sv09-reussie" alt="Sauvegarde réussie" />
+</Etapes>
+
+## 2. Récupérer un fichier
+
+<Etapes>
+1. Dans la même console, cliquez sur **Récupérer**. Gardez **Ce serveur**, puis **Suivant**.
+
+   <Capture img="winsrv/rc01-serveur" alt="Assistant Récupération" clic={[57.6, 78.9]} />
+
+2. Choisissez la date. Les jours en gras ont une sauvegarde.
+
+   <Capture img="winsrv/rc02-date" alt="Choix de la date" clic={[57.6, 78.9]} />
+
+3. Gardez **Fichiers et dossiers**.
+
+   <Capture img="winsrv/rc03-type" alt="Type de récupération" clic={[57.6, 78.9]} />
+
+4. Dépliez jusqu'au dossier, puis sélectionnez le fichier à droite.
+
+   <Capture img="winsrv/rc04-fichier" alt="Choix du fichier" clic={[57.9, 37.8]} />
+
+5. Gardez l'emplacement d'origine et la création de copies : rien n'est écrasé.
+
+   <Capture img="winsrv/rc05-options" alt="Options de récupération" clic={[57.6, 78.9]} />
+
+6. Relisez, puis **Récupérer**.
+
+   <Capture img="winsrv/rc06-confirmer" alt="Confirmation" clic={[65.1, 78.9]} />
+
+7. Le fichier est revenu, avec ses droits.
+
+   <Capture img="winsrv/rc07-fini" alt="Récupération terminée" />
+</Etapes>
+
+## 3. Programmer chaque nuit
+
+```powershell
 $p = New-WBPolicy
 Add-WBSystemState -Policy $p
 Add-WBBareMetalRecovery -Policy $p
@@ -31,7 +107,7 @@ wbadmin start systemstatebackup -backupTarget:E: -quiet
 wbadmin get versions
 ```
 
-## 2. Que restaurer, et comment ?
+## 4. Que restaurer, et comment ?
 
 | Situation | Solution |
 |---|---|
@@ -41,7 +117,7 @@ wbadmin get versions
 | Un contrôleur sur deux est mort | Le supprimer de l'annuaire et en installer un neuf |
 | Le seul contrôleur est mort | Restaurer l'état du système, ci-dessous |
 
-## 3. Restaurer l'état du système d'un contrôleur
+## 5. Restaurer l'état du système d'un contrôleur
 
 <Etapes>
 1. Passez en mode réparation, puis redémarrez.
@@ -53,7 +129,7 @@ wbadmin get versions
 
 2. Connectez-vous avec `.\Administrateur` et le mot de passe **DSRM**.
 
-3. Trouvez la version, puis restaurez-la.
+3. Trouvez la version, puis restaurez-la. Recopiez l'identificateur affiché : il est en temps universel, donc décalé d'une ou deux heures.
 
    ```powershell
    wbadmin get versions -backupTarget:E:
@@ -70,10 +146,10 @@ wbadmin get versions
 
 <Aside type="caution" title="S'il reste un autre contrôleur en vie">N'utilisez pas cette méthode : installez simplement un nouveau contrôleur, qui recopiera l'annuaire. Et n'ajoutez jamais `-authsysvol` sans savoir pourquoi.</Aside>
 
-## 4. Restaurer un serveur entier
+## 6. Restaurer un serveur entier
 
-Démarrez sur l'ISO de Windows Server : **Réparer l'ordinateur → Dépannage → Récupération de l'image système**. L'option exige que *Récupération complète* (bare metal) ait été incluse, ce que fait l'étape 1.
+Démarrez sur l'ISO de Windows Server : **Réparer l'ordinateur → Dépannage → Récupération de l'image système**. L'option exige que *Récupération complète* (bare metal) ait été incluse, ce que font les étapes 1 et 3.
 
-## 5. S'entraîner
+## 7. S'entraîner
 
 Restaurez une fois par trimestre dans un réseau isolé et notez les étapes et le temps passé. Le jour de la panne, vous suivrez vos propres notes.
