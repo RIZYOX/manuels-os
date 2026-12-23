@@ -1,0 +1,125 @@
+---
+title: Pelican Wings et serveurs de jeu
+description: Installer Wings, le relier au Panel, ouvrir les ports et créer un premier serveur.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="node01" ip="10.10.10.41" version="Pelican Wings 1.x" niveau={2} vm="4 cœurs, 8 Go ou plus, 80 Go"
+  prerequis={[['Panel installé','/services/pelican-panel/']]}
+  sources={[['Installer Wings','https://pelican.dev/docs/wings/install/'],['Premier serveur','https://pelican.dev/docs/panel/first-server/']]} />
+
+<Aside type="caution" title="Une vraie VM, pas un LXC">Wings pilote Docker et ne fonctionne pas correctement dans un conteneur LXC ou OpenVZ. Vérifiez avec `systemd-detect-virt` : la réponse doit être `kvm`, ou `none` sur une machine physique.</Aside>
+
+## 1. Installer Docker et Wings
+
+Installez d'abord [Docker](/services/docker/#1-installer), puis :
+
+```bash
+sudo mkdir -p /etc/pelican /var/run/wings
+sudo curl -L -o /usr/local/bin/wings "https://github.com/pelican/wings/releases/latest/download/wings_linux_$([[ "$(uname -m)" == "x86_64" ]] && echo "amd64" || echo "arm64")"
+sudo chmod u+x /usr/local/bin/wings
+```
+
+## 2. Un certificat pour le nœud
+
+Si le Panel est en HTTPS, Wings doit l'être aussi : le navigateur s'y connecte directement pour afficher la console.
+
+```bash
+sudo apt install -y certbot
+sudo certbot certonly --standalone -d node.exemple.fr
+```
+
+Le port 80 doit arriver sur cette machine pendant la demande. Si le Panel occupe déjà ce port derrière la même adresse publique, utilisez une validation par DNS, ou placez Wings derrière le [reverse proxy](/services/reverse-proxy/).
+
+## 3. Créer le nœud dans le Panel
+
+**Admin → Nodes → +**
+
+<Ecran genre="web" url="https://panel.exemple.fr/admin/nodes/create" titre="Create Node" champs={[['Domain Name','node.exemple.fr'],['Communicate over SSL','HTTPS (SSL)'],['Port','8080'],['Display Name','node01'],['SFTP Port','2022'],['Memory','7000 MiB'],['Disk','70000 MiB']]} boutons={['*Create']} legende="Gardez environ 1 Go de mémoire pour le système." />
+
+Dans l'onglet **Configuration File**, cliquez sur **Auto Deploy Command → Standalone** et lancez la commande affichée sur `node01`. Elle contient un jeton secret : ne la partagez pas.
+
+## 4. Premier démarrage
+
+```bash
+sudo wings --debug
+```
+
+Si tout va bien, arrêtez avec <kbd>Ctrl</kbd> + <kbd>C</kbd> et créez le service :
+
+```ini title="/etc/systemd/system/wings.service"
+[Unit]
+Description=Wings Daemon
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+User=root
+WorkingDirectory=/etc/pelican
+LimitNOFILE=4096
+PIDFile=/var/run/wings/daemon.pid
+ExecStart=/usr/local/bin/wings
+Restart=on-failure
+StartLimitInterval=180
+StartLimitBurst=30
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now wings
+```
+
+Dans le Panel, un cœur vert apparaît à côté du nœud.
+
+## 5. Ouvrir les ports
+
+| Port | Protocole | Pour qui |
+|---|---|---|
+| 8080 | TCP | Panel et navigateurs |
+| 2022 | TCP | Fichiers en SFTP |
+| 25565 | TCP et UDP | Joueurs Minecraft Java |
+| 27015 | TCP et UDP | Joueurs Counter-Strike et autres jeux Source |
+
+Redirigez-les vers `10.10.10.41` sur votre pare-feu : [Destination NAT](/pare-feu/opnsense-configuration/#5-rendre-un-service-visible-depuis-internet).
+
+## 6. Créer un serveur
+
+<Etapes>
+1. **Nœud → Allocations → +** : l'adresse IP `10.10.10.41`, l'alias `jeux.exemple.fr` et les ports `25565-25575`. Derrière un NAT, mettez bien l'adresse **locale** : c'est sur elle que Wings écoute.
+
+2. **Eggs → Import** : un *egg* est la recette d'un jeu. Trouvez-la sur [pelican.dev/eggs](https://pelican.dev/eggs) et collez son adresse.
+
+3. **Servers → +** : nom, propriétaire, nœud et allocation, puis l'egg et ses variables.
+
+   <Ecran genre="web" url="https://panel.exemple.fr/admin/servers/create" titre="Create Server" champs={[['Name','Survie entre amis'],['Primary Allocation','10.10.10.41:25565'],['Egg','Paper'],['Memory','4096 MiB'],['Disk Space','15000 MiB'],['CPU','200 %']]} boutons={['*Create Server']} legende="200 % de processeur = deux cœurs entiers." />
+
+4. L'installation prend quelques minutes. Ouvrez ensuite la console et cliquez sur **Start**.
+</Etapes>
+
+### Combien de mémoire ?
+
+| Jeu | Départ raisonnable |
+|---|---|
+| Minecraft Java, quelques joueurs, sans mods | 4 Go |
+| Minecraft avec un gros pack de mods | 8 à 12 Go |
+| Valheim, Terraria | 2 à 4 Go |
+| Palworld, ARK, Rust | 12 à 16 Go |
+
+Pour les jeux, la vitesse d'un cœur compte plus que leur nombre.
+
+## 7. Sauvegarder
+
+Les mondes sont dans `/var/lib/pelican/volumes`. Dans le Panel, **Schedules** programme une sauvegarde chaque nuit. Envoyez-les hors de la machine en réglant un stockage S3 dans les paramètres d'administration, ou sauvegardez toute la VM avec [PBS](/proxmox/sauvegardes/).
+
+## Si ça ne marche pas
+
+- **Le cœur reste rouge.** Ouvrez `https://node.exemple.fr:8080` : une réponse d'erreur d'authentification est bon signe. Sans réponse, c'est le port, le DNS ou le certificat.
+- **La console tourne sans fin.** Le navigateur n'atteint pas Wings. Regardez sa console avec <kbd>F12</kbd>.
+- **Les joueurs ne se connectent pas, mais vous oui.** Le port du jeu n'est pas redirigé, ou seulement en TCP.
+- **Tout marche dehors, rien depuis chez vous.** Votre pare-feu ne renvoie pas vers l'intérieur. Ajoutez un nom local qui pointe vers `10.10.10.41`.
+- **Wings ne démarre plus.** `sudo journalctl -u wings -n 50 --no-pager`

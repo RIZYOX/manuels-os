@@ -1,0 +1,173 @@
+---
+title: Premiers réglages et SSH
+description: Clé SSH, pare-feu, mises à jour automatiques, heure et protection contre les intrusions.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche version="Debian 13, Ubuntu 26.04" niveau={1} prerequis={[['Debian installé','/linux/debian-installation/']]}
+  sources={[['Sécurité Debian','https://wiki.debian.org/SecurityManagement']]} />
+
+À faire une fois sur chaque serveur Linux, juste après l'installation.
+
+## 1. Les outils de base
+
+```bash
+sudo apt update && sudo apt full-upgrade -y
+sudo apt install -y curl wget vim htop tree unzip rsync dnsutils net-tools bash-completion ca-certificates
+sudo timedatectl set-timezone Europe/Paris
+timedatectl
+```
+
+## 2. Se connecter avec une clé SSH
+
+Une clé remplace le mot de passe : impossible à deviner, et rien de secret ne circule sur le réseau.
+
+<Schema titre="La clé privée ne quitte jamais votre PC" noeuds={[
+  {id:'pc',c:0,l:0,t:'Votre PC',s:'clé privée',k:'externe'},
+  {id:'srv',c:2,l:0,t:'Serveur',s:'clé publique'},
+]} liens={[['srv','pc','Le serveur envoie un défi, le PC le signe']]} />
+
+Sur **votre PC** :
+
+```bash
+ssh-keygen -t ed25519
+```
+
+Mettez une phrase secrète. Envoyez ensuite la clé publique :
+
+<Tabs syncKey="poste">
+<TabItem label="Windows">
+```powershell
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh adminlab@10.10.10.20 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+</TabItem>
+<TabItem label="Linux et macOS">
+```bash
+ssh-copy-id adminlab@10.10.10.20
+```
+</TabItem>
+</Tabs>
+
+Testez : `ssh adminlab@10.10.10.20` ne doit plus demander le mot de passe du compte.
+
+### Refuser les mots de passe
+
+<Aside type="caution">Gardez votre session ouverte et testez dans une **seconde** fenêtre. Si la clé ne marche pas, vous pourrez encore corriger.</Aside>
+
+```bash
+sudo tee /etc/ssh/sshd_config.d/10-durcissement.conf > /dev/null <<'EOF'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MaxAuthTries 4
+X11Forwarding no
+AllowUsers adminlab
+EOF
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+`sshd -t` vérifie le fichier : en cas d'erreur, rien n'est rechargé.
+
+### Un raccourci pour vos serveurs
+
+Dans `~/.ssh/config`, sur votre PC :
+
+```ini title="~/.ssh/config"
+Host dhcp01
+    HostName 10.10.10.20
+    User adminlab
+
+Host docker01
+    HostName 10.10.10.30
+    User adminlab
+```
+
+Il suffit alors de taper `ssh docker01`.
+
+## 3. Pare-feu
+
+```bash
+sudo apt install -y ufw
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH
+sudo ufw enable
+sudo ufw status verbose
+```
+
+Ouvrez ensuite un port seulement quand un service en a besoin, et si possible seulement pour votre réseau :
+
+```bash
+sudo ufw allow from 10.10.10.0/24 to any port 8080 proto tcp comment 'interface admin'
+sudo ufw status numbered
+sudo ufw delete 3
+```
+
+<Aside type="caution" title="Docker contourne ufw">Un port publié par Docker est ouvert même si `ufw` l'interdit. Pour le garder privé, publiez-le sur `127.0.0.1`, comme expliqué dans [le guide Docker](/services/docker/#5-ports-et-pare-feu).</Aside>
+
+## 4. Mises à jour de sécurité automatiques
+
+```bash
+sudo apt install -y unattended-upgrades
+sudo dpkg-reconfigure -plow unattended-upgrades
+sudo unattended-upgrade --dry-run --debug
+```
+
+Pour redémarrer tout seul la nuit quand le noyau change :
+
+```bash
+sudo tee /etc/apt/apt.conf.d/52redemarrage > /dev/null <<'EOF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+EOF
+```
+
+## 5. Bloquer les robots
+
+Utile pour un serveur visible depuis Internet. `fail2ban` bannit les adresses qui échouent trop souvent.
+
+```bash
+sudo apt install -y fail2ban python3-systemd
+sudo tee /etc/fail2ban/jail.local > /dev/null <<'EOF'
+[DEFAULT]
+bantime = 1h
+findtime = 10m
+maxretry = 5
+ignoreip = 127.0.0.1/8 10.10.10.0/24
+
+[sshd]
+enabled = true
+backend = systemd
+EOF
+sudo systemctl enable --now fail2ban
+sudo systemctl restart fail2ban
+sudo fail2ban-client status sshd
+```
+
+## 6. Agrandir le disque plus tard
+
+Après avoir agrandi le disque dans Proxmox :
+
+<Tabs>
+<TabItem label="Image cloud (sans LVM)">
+L'agrandissement est automatique au redémarrage.
+</TabItem>
+<TabItem label="Installation avec LVM">
+```bash
+lsblk
+sudo apt install -y cloud-guest-utils
+sudo growpart /dev/sda 3
+sudo pvresize /dev/sda3
+sudo lvextend -r -l +100%FREE /dev/mapper/$(hostname -s)--vg-root
+```
+Adaptez le numéro de partition à ce qu'affiche `lsblk`.
+</TabItem>
+</Tabs>
+
+## Vérifier
+
+```bash
+sudo ss -tulpn          # ports ouverts et programmes
+systemctl --failed      # services en échec : doit être vide
+journalctl -p err -b    # erreurs depuis le démarrage
+```

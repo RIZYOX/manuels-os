@@ -1,0 +1,83 @@
+---
+title: Administrer à distance
+description: RSAT, Windows Admin Center, PowerShell à distance et SSH.
+---
+import { Fiche, Ecran, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025, Windows 11" niveau={1}
+  sources={[['Windows Admin Center','https://learn.microsoft.com/windows-server/manage/windows-admin-center/overview'],['OpenSSH','https://learn.microsoft.com/windows-server/administration/openssh/openssh_install_firstuse']]} />
+
+Se connecter en bureau à distance sur chaque serveur est lent et laisse des sessions ouvertes. Ces outils travaillent depuis votre poste.
+
+| Outil | Idéal pour |
+|---|---|
+| **RSAT** | Consoles AD, DNS, DHCP et GPO sur votre PC |
+| **Windows Admin Center** | Gérer plusieurs serveurs dans un navigateur, Server Core compris |
+| **PowerShell à distance** | Répéter une action sur dix serveurs |
+| **SSH** | Se connecter depuis Linux ou macOS |
+
+## RSAT sur Windows 11
+
+Il faut Windows 11 Professionnel ou Entreprise.
+
+```powershell
+Get-WindowsCapability -Name 'RSAT*' -Online | Where-Object State -ne 'Installed' | Add-WindowsCapability -Online
+```
+
+Tapez ensuite `dsa.msc` (comptes), `dnsmgmt.msc`, `dhcpmgmt.msc` ou `gpmc.msc`.
+
+## Windows Admin Center
+
+Téléchargez-le sur [microsoft.com](https://www.microsoft.com/windows-server/windows-admin-center) et installez-le sur un serveur dédié, pas sur un contrôleur de domaine.
+
+<Ecran genre="web" url="https://wac01.ad.exemple.fr" titre="Windows Admin Center" choix={['*dc01.ad.exemple.fr','fs01.ad.exemple.fr','rds01.ad.exemple.fr']} boutons={['*Ajouter','Se connecter']} />
+
+## PowerShell à distance
+
+WinRM est déjà actif sur Windows Server.
+
+```powershell
+# Une session interactive
+Enter-PSSession -ComputerName dc01.ad.exemple.fr -Credential 'EXEMPLE\adminlab'
+
+# La même commande sur plusieurs serveurs
+$serveurs = 'dc01', 'dc02', 'fs01'
+Invoke-Command -ComputerName $serveurs -ScriptBlock {
+    Get-PSDrive C | Select-Object @{n = 'LibreGo'; e = { [math]::Round($_.Free / 1GB, 1) } }
+}
+
+# Copier un fichier par la même connexion
+$session = New-PSSession fs01
+Copy-Item 'C:\Scripts\outil.ps1' -Destination 'C:\Scripts\' -ToSession $session
+Remove-PSSession $session
+```
+
+## SSH
+
+OpenSSH est installé d'origine dans Windows Server 2025, mais arrêté.
+
+```powershell
+Set-Service sshd -StartupType Automatic
+Start-Service sshd
+Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP'
+
+# Ouvrir PowerShell au lieu de cmd
+New-ItemProperty 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType String -Force `
+  -Value 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+```
+
+Pour un compte administrateur, la clé publique ne va **pas** dans son profil mais dans un fichier commun :
+
+```powershell
+$f = 'C:\ProgramData\ssh\administrators_authorized_keys'
+Add-Content $f 'ssh-ed25519 AAAA... votre-cle'
+icacls $f /inheritance:r /grant '*S-1-5-32-544:F' '*S-1-5-18:F'
+```
+
+Sur Windows Server 2025, le compte doit aussi appartenir au groupe local **OpenSSH Users**, sauf s'il est administrateur.
+
+## Si ça ne marche pas
+
+- **« WinRM ne peut pas traiter la demande ».** Hors domaine, déclarez le serveur : `Set-Item WSMan:\localhost\Client\TrustedHosts -Value 'fs01'`.
+- **« Accès refusé » vers un troisième serveur.** C'est le *double saut* : vos identifiants ne sont pas transmis plus loin. Lancez la commande directement sur ce serveur.
+- **La clé SSH est ignorée.** Vérifiez en premier les droits du fichier : relancez la ligne `icacls`.

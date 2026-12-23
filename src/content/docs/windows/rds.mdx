@@ -1,0 +1,94 @@
+---
+title: Bureau à distance (RDS)
+description: Administration simple, puis bureaux partagés avec licences et applications publiées.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="rds01" ip="10.10.10.13" version="Windows Server 2025" niveau={3} vm="4 cœurs, 8 Go + 1 à 2 Go par utilisateur"
+  prerequis={[['Serveur joint au domaine','/windows/active-directory/']]}
+  sources={[['Services Bureau à distance','https://learn.microsoft.com/windows-server/remote/remote-desktop-services/overview']]} />
+
+## Deux usages à ne pas confondre
+
+| | Administration | Bureaux partagés (RDS) |
+|---|---|---|
+| Pour | 2 administrateurs à la fois | Toute une équipe |
+| Licence | Incluse | Une CAL RDS par utilisateur ou par appareil |
+| Rôle à installer | Aucun | Services Bureau à distance |
+
+## 1. Administration : activer le bureau à distance
+
+```powershell
+Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1
+Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28752'
+```
+
+Le groupe de pare-feu est désigné par son identifiant interne, valable dans toutes les langues.
+
+<Aside type="danger" title="Jamais de port 3389 ouvert sur Internet">Il est scanné en permanence et c'est l'une des portes d'entrée favorites des rançongiciels. Passez par un [VPN](/pare-feu/wireguard/) ou une passerelle RDS avec double authentification.</Aside>
+
+## 2. Bureaux partagés : les rôles
+
+<Schema titre="Les pièces d'un déploiement RDS" noeuds={[
+  {id:'u',c:0,l:0,t:'Utilisateur',s:'de chez lui',k:'externe'},
+  {id:'gw',c:1,l:0,t:'Passerelle',s:'HTTPS 443'},
+  {id:'b',c:2,l:0,t:'Broker',s:'choisit le serveur'},
+  {id:'l',c:1,l:1,t:'Licences',s:'compte les CAL',k:'service'},
+  {id:'sh',c:2,l:1,t:'Hôte de session',s:'bureaux des gens'},
+]} liens={[['u','gw','Internet'],['gw','b'],['b','sh'],['sh','l','vérifie']]} />
+
+Pour une petite équipe, une seule machine peut tenir tous les rôles.
+
+```powershell
+Install-WindowsFeature RDS-Connection-Broker, RDS-Web-Access, RDS-RD-Server -IncludeManagementTools -Restart
+```
+
+Après le redémarrage, avec un compte **du domaine** :
+
+```powershell
+$s = 'rds01.ad.exemple.fr'
+New-RDSessionDeployment -ConnectionBroker $s -WebAccessServer $s -SessionHost $s
+New-RDSessionCollection -CollectionName 'Bureaux' -SessionHost $s -ConnectionBroker $s
+Set-RDSessionCollectionConfiguration -CollectionName 'Bureaux' -ConnectionBroker $s `
+  -UserGroup 'EXEMPLE\GG_Comptabilite' -IdleSessionLimitMin 60 -DisconnectedSessionLimitMin 240
+```
+
+## 3. Licences
+
+Sans serveur de licences, RDS cesse d'accepter les connexions au bout de 120 jours.
+
+```powershell
+Add-RDServer -Server $s -Role RDS-LICENSING -ConnectionBroker $s
+Set-RDLicenseConfiguration -LicenseServer $s -Mode PerUser -ConnectionBroker $s -Force
+```
+
+Activez-le ensuite dans `licmgr.exe` et installez vos CAL.
+
+## 4. Publier une application seule
+
+La personne voit l'application comme si elle était installée sur son PC.
+
+```powershell
+New-RDRemoteApp -CollectionName 'Bureaux' -DisplayName 'Bloc-notes' `
+  -FilePath 'C:\Windows\System32\notepad.exe' -ConnectionBroker $s
+```
+
+Portail web : `https://rds01.ad.exemple.fr/RDWeb`.
+
+## 5. Garder un serveur fluide
+
+- Installez les logiciels en mode adapté : `change user /install` avant, `change user /execute` après.
+- Stockez les profils à part avec [FSLogix](https://learn.microsoft.com/fslogix/overview-what-is-fslogix) plutôt qu'avec les profils itinérants.
+- Appliquez une GPO avec **bouclage** pour masquer les lecteurs et le bouton Arrêter.
+
+```powershell
+quser                      # qui est connecté
+logoff 3                   # fermer la session n° 3
+```
+
+## Si ça ne marche pas
+
+- **« Aucun serveur de licences disponible ».** Le mode ou le serveur n'est pas réglé : `Get-RDLicenseConfiguration`.
+- **La connexion se ferme aussitôt.** La personne n'est pas dans le groupe autorisé de la collection.
+- **Écran noir à l'ouverture.** Profil abîmé ou disque plein. Testez avec un compte neuf.

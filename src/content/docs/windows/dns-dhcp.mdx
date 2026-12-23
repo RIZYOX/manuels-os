@@ -1,0 +1,121 @@
+---
+title: DNS et DHCP
+description: Zones, enregistrements, étendues, réservations et basculement entre deux serveurs.
+---
+import { Fiche, Ecran, Echange, Etapes, Aside } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={2}
+  prerequis={[['Domaine créé','/windows/active-directory/']]}
+  sources={[['DNS','https://learn.microsoft.com/windows-server/networking/dns/dns-overview'],['DHCP','https://learn.microsoft.com/windows-server/networking/technologies/dhcp/dhcp-top']]} />
+
+## 1. DNS : la zone inverse
+
+La zone directe existe depuis la création du domaine. Ajoutez la zone inverse, qui retrouve un nom à partir d'une IP.
+
+```powershell
+Add-DnsServerPrimaryZone -NetworkId '10.10.10.0/24' -ReplicationScope Domain -DynamicUpdate Secure
+```
+
+## 2. DNS : ajouter des noms
+
+```powershell
+$z = 'ad.exemple.fr'
+Add-DnsServerResourceRecordA -ZoneName $z -Name 'nas01' -IPv4Address 10.10.10.50 -CreatePtr
+Add-DnsServerResourceRecordCName -ZoneName $z -Name 'intranet' -HostNameAlias "fs01.$z"
+Get-DnsServerResourceRecord -ZoneName $z -RRType A
+```
+
+| Type | Sert à | Exemple |
+|---|---|---|
+| A / AAAA | Nom vers IPv4 / IPv6 | `nas01` → `10.10.10.50` |
+| CNAME | Alias vers un autre nom | `intranet` → `fs01` |
+| PTR | IP vers nom | `10.10.10.50` → `nas01` |
+| MX | Serveur de messagerie | priorité puis nom |
+| SRV | Trouver un service | utilisé par Active Directory |
+
+### Nettoyer les vieux enregistrements
+
+Sans nettoyage, le DNS garde le nom de PC disparus depuis des années.
+
+```powershell
+Set-DnsServerScavenging -ScavengingState $true -ScavengingInterval 7.00:00:00 -ApplyOnAllZones
+```
+
+## 3. DHCP : installer
+
+Un seul serveur DHCP par réseau : désactivez d'abord celui de la box ou d'OPNsense sur ce réseau.
+
+<Echange titre="Comment un PC obtient son adresse" gauche="PC" droite="dc01" messages={[
+  ['>','Discover','qui a une adresse pour moi ?'],
+  ['<','Offer','je propose 10.10.10.100'],
+  ['>','Request','je prends celle-ci'],
+  ['<','Ack','elle est à toi pour un jour'],
+]} />
+
+```powershell
+Install-WindowsFeature DHCP -IncludeManagementTools
+Add-DhcpServerSecurityGroup
+Restart-Service DHCPServer
+
+# Autoriser le serveur dans Active Directory : sans cela, il refuse de répondre
+Add-DhcpServerInDC -DnsName 'dc01.ad.exemple.fr' -IPAddress 10.10.10.10
+
+# Faire disparaître l'alerte du Gestionnaire de serveur
+Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\ServerManager\Roles\12' -Name ConfigurationState -Value 2
+```
+
+## 4. DHCP : créer l'étendue
+
+```powershell
+Add-DhcpServerv4Scope -Name 'LAN' -StartRange 10.10.10.100 -EndRange 10.10.10.199 `
+  -SubnetMask 255.255.255.0 -LeaseDuration 1.00:00:00 -State Active
+
+Set-DhcpServerv4OptionValue -ScopeId 10.10.10.0 -Router 10.10.10.1 `
+  -DnsServer 10.10.10.10 -DnsDomain 'ad.exemple.fr'
+```
+
+<Ecran titre="DHCP → IPv4 → Étendue [10.10.10.0] LAN" champs={[["Pool d'adresses",'10.10.10.100 à 10.10.10.199'],['003 Routeur','10.10.10.1'],['006 Serveurs DNS','10.10.10.10'],['015 Nom de domaine DNS','ad.exemple.fr']]} legende="Le résultat dans la console dhcpmgmt.msc." />
+
+### Réserver une adresse
+
+Une réservation donne toujours la même adresse au même appareil : imprimante, caméra, borne Wi-Fi.
+
+```powershell
+Add-DhcpServerv4Reservation -ScopeId 10.10.10.0 -IPAddress 10.10.10.90 `
+  -ClientId '00-11-22-33-44-55' -Name 'imprimante'
+```
+
+## 5. DHCP : deux serveurs
+
+Installez et autorisez aussi le rôle sur `dc02`, puis partagez l'étendue :
+
+```powershell
+Add-DhcpServerv4Failover -Name 'dc01-dc02' -ScopeId 10.10.10.0 `
+  -ComputerName 'dc01.ad.exemple.fr' -PartnerServer 'dc02.ad.exemple.fr' `
+  -LoadBalancePercent 50 -SharedSecret (Read-Host 'Secret partagé')
+```
+
+Toute modification d'étendue doit ensuite être copiée : `Invoke-DhcpServerv4FailoverReplication -Force`.
+
+## 6. Vérifier
+
+Sur un PC :
+
+```powershell
+ipconfig /release
+ipconfig /renew
+Get-NetIPConfiguration
+```
+
+Sur le serveur :
+
+```powershell
+Get-DhcpServerv4Lease -ScopeId 10.10.10.0
+Get-DhcpServerv4ScopeStatistics
+```
+
+## Si ça ne marche pas
+
+- **Le PC prend une adresse en `169.254`.** Aucun serveur n'a répondu : vérifiez l'autorisation avec `Get-DhcpServerInDC`, puis que la VM est sur le bon pont réseau.
+- **Le PC reçoit une adresse inattendue.** Un autre DHCP répond. `ipconfig /all` montre lequel.
+- **Un VLAN ne reçoit rien.** Le DHCP ne traverse pas un routeur. Activez un **relais DHCP** sur OPNsense vers `10.10.10.10`.

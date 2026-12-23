@@ -1,0 +1,93 @@
+---
+title: Sauvegarder avec PBS
+description: Proxmox Backup Server, sauvegardes automatiques, vérification et restauration.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="pbs01" ip="10.10.10.3" version="Proxmox Backup Server 4.2" niveau={2} vm="2 cœurs, 4 Go, un disque dédié aux sauvegardes"
+  prerequis={[['Proxmox installé','/proxmox/installation/']]} sources={[['Documentation PBS','https://pbs.proxmox.com/docs/']]} />
+
+PBS ne copie que les blocs qui ont changé et ne stocke qu'une fois les blocs identiques. Dix sauvegardes d'une VM de 40 Go occupent souvent à peine plus qu'une seule.
+
+## La règle 3-2-1
+
+**3** copies, sur **2** supports différents, dont **1** hors de chez vous.
+
+<Schema titre="Une sauvegarde sur place, une copie ailleurs" noeuds={[
+  {id:'pve',c:0,l:0,t:'pve01',s:'VM en service'},
+  {id:'pbs',c:1,l:0,t:'pbs01',s:'autre machine',k:'stock'},
+  {id:'off',c:2,l:0,t:'PBS distant',s:'ami, bureau, cloud',k:'externe'},
+]} liens={[['pve','pbs','chaque nuit'],['pbs','off','sync job']]} />
+
+<Aside type="caution">Installez PBS sur une autre machine physique que Proxmox. En VM sur le même disque, il disparaîtra avec le reste.</Aside>
+
+## 1. Installer PBS
+
+L'installateur est le même que celui de Proxmox VE. Ouvrez ensuite `https://10.10.10.3:8007`, puis passez au dépôt gratuit :
+
+```bash
+f=/etc/apt/sources.list.d/pbs-enterprise.sources
+[ -f "$f" ] && ! grep -q '^Enabled:' "$f" && sed -i '/^Types:/i Enabled: no' "$f"
+cat > /etc/apt/sources.list.d/proxmox.sources <<'EOF'
+Types: deb
+URIs: http://download.proxmox.com/debian/pbs
+Suites: trixie
+Components: pbs-no-subscription
+Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+EOF
+apt update && apt full-upgrade -y
+```
+
+## 2. Créer l'espace de stockage
+
+**Administration → Storage/Disks → ZFS → Create** (ou **Directory** pour un seul disque), en laissant *Add as Datastore* coché.
+
+<Ecran titre="Create: ZFS" champs={[['Name','sauvegardes'],['RAID Level','Mirror'],['Compression','on'],['Add as Datastore','oui']]} boutons={['*Create']} />
+
+## 3. Donner un accès à Proxmox
+
+<Etapes>
+1. **Access Control → User Management → Add** : créez `sauvegarde@pbs`.
+2. **Access Control → API Token → Add** : créez un jeton `pve01` pour cet utilisateur et notez le secret, affiché une seule fois.
+3. **Access Control → Permissions → Add** : donnez à l'utilisateur **et** au jeton le rôle `DatastoreBackup` sur `/datastore/sauvegardes`.
+4. **Dashboard → Show Fingerprint** : copiez l'empreinte.
+</Etapes>
+
+Sur Proxmox VE, **Datacenter → Storage → Add → Proxmox Backup Server** :
+
+<Ecran titre="Add: Proxmox Backup Server" champs={[['ID','pbs'],['Server','10.10.10.3'],['Username','sauvegarde@pbs!pve01'],['Password','le secret du jeton'],['Datastore','sauvegardes'],['Fingerprint','AB:CD:EF:…']]} boutons={['*Add']} />
+
+<Aside type="tip" title="Pourquoi DatastoreBackup ?">Ce rôle permet d'écrire et de relire ses sauvegardes, pas de les supprimer. Un Proxmox piraté ne peut donc pas effacer votre historique.</Aside>
+
+## 4. Programmer
+
+**Datacenter → Backup → Add** :
+
+<Ecran titre="Create: Backup Job" champs={[['Storage','pbs'],['Schedule','02:00'],['Selection mode','All'],['Mode','Snapshot'],['Retention','Keep all backups']]} boutons={['*Create']} legende="La rétention se règle côté PBS, puisque Proxmox n'a pas le droit de supprimer." />
+
+Sur PBS, dans **Datastore → sauvegardes** :
+
+| Tâche | Réglage conseillé | Rôle |
+|---|---|---|
+| Prune | Keep Daily 7, Weekly 4, Monthly 6 | Oublier les vieilles sauvegardes |
+| Garbage Collection | Chaque jour | Libérer réellement l'espace |
+| Verify | Chaque semaine | Détecter une sauvegarde abîmée |
+
+## 5. Tester la restauration
+
+Une sauvegarde jamais restaurée n'est qu'un espoir. Une fois par trimestre :
+
+<Etapes>
+1. **pbs → Backups**, choisissez une VM, puis **Restore**.
+2. Mettez un **nouvel** identifiant (par exemple 999) et cochez **Unique**.
+3. Avant de démarrer la copie, débranchez sa carte réseau (**Hardware → Network Device → Disconnect**) pour éviter un conflit d'IP.
+4. Vérifiez qu'elle démarre, puis supprimez la copie.
+</Etapes>
+
+Pour récupérer un seul fichier, sélectionnez la sauvegarde puis **File Restore** : pas besoin de restaurer toute la VM.
+
+## Si ça ne marche pas
+
+- **« permission check failed ».** Le rôle manque au jeton : il ne reçoit pas automatiquement les droits de son utilisateur.
+- **L'espace ne se libère pas après un Prune.** C'est normal : le Garbage Collection attend environ 24 heures avant de supprimer un bloc.
+- **« fingerprint not verified ».** Recopiez l'empreinte affichée par le tableau de bord de PBS.

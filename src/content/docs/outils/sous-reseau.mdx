@@ -1,0 +1,21 @@
+---
+title: Calculateur de sous-réseau
+description: Masque, plage d'adresses et découpage d'un réseau IPv4.
+tableOfContents: false
+---
+import { OutilSousReseau } from '@c';
+
+<OutilSousReseau />
+
+## Les tailles courantes
+
+| CIDR | Masque | Machines | Usage |
+|---|---|---|---|
+| `/30` | `255.255.255.252` | 2 | Lien entre deux routeurs |
+| `/28` | `255.255.255.240` | 14 | Petite DMZ |
+| `/26` | `255.255.255.192` | 62 | Un service |
+| `/24` | `255.255.255.0` | 254 | Le choix par défaut |
+| `/23` | `255.255.254.0` | 510 | Un étage, un Wi-Fi chargé |
+| `/16` | `255.255.0.0` | 65 534 | À découper, jamais utilisé tel quel |
+
+Évitez `192.168.0.0/24` et `192.168.1.0/24` pour un lab : presque toutes les box les utilisent, et votre VPN ne marchera pas depuis chez un ami.

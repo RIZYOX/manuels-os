@@ -1,0 +1,113 @@
+---
+title: VPN WireGuard
+description: Accéder au lab depuis un téléphone ou un portable, sur OPNsense ou sur Debian.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="fw01" ip="10.10.10.1" version="WireGuard, OPNsense 26.7" niveau={2}
+  prerequis={[['OPNsense configuré','/pare-feu/opnsense-configuration/']]}
+  sources={[['WireGuard sur OPNsense','https://docs.opnsense.org/manual/how-tos/wireguard-client.html'],['WireGuard','https://www.wireguard.com/']]} />
+
+Un seul port ouvert, et tout le lab devient accessible comme si vous étiez sur place. WireGuard ne répond pas aux inconnus : pour un scanner, le port semble fermé.
+
+<Schema titre="Un tunnel chiffré jusqu'au lab" noeuds={[
+  {id:'t',c:0,l:0,t:'Téléphone',s:'10.20.30.2',k:'externe'},
+  {id:'f',c:1,l:0,t:'fw01',s:'10.20.30.1'},
+  {id:'l',c:2,l:0,t:'LAN',s:'10.10.10.0/24',k:'reseau'},
+]} liens={[['t','f','UDP 51820'],['f','l','routage']]} />
+
+Le tunnel a son propre réseau, `10.20.30.0/24`, qui ne doit exister nulle part ailleurs chez vous.
+
+## Sur OPNsense
+
+### 1. Créer l'instance
+
+**VPN → WireGuard → Instances → +**. L'engrenage à côté de *Public key* crée les clés.
+
+<Ecran genre="web" url="https://10.10.10.1" titre="Edit instance" champs={[['Enabled','oui'],['Name','VPNLab'],['Public key','(générée)'],['Listen port','51820'],['Tunnel address','10.20.30.1/24']]} boutons={['Cancel','*Save']} />
+
+### 2. Ajouter un appareil
+
+**VPN → WireGuard → Peer generator** prépare la configuration et un QR code.
+
+<Ecran genre="web" url="https://10.10.10.1" titre="Peer generator" champs={[['Instance','VPNLab'],['Endpoint','vpn.exemple.fr:51820'],['Name','telephone'],['Address','10.20.30.2/32'],['Allowed IPs','10.10.10.0/24, 10.20.30.0/24'],['DNS Servers','10.10.10.1']]} boutons={['*Store and generate next']} legende="Scannez le QR code avant de cliquer : la clé privée n'est pas conservée." />
+
+| Allowed IPs | Effet |
+|---|---|
+| `10.10.10.0/24, 10.20.30.0/24` | Seul le trafic du lab passe par le VPN |
+| `0.0.0.0/0, ::/0` | Tout passe par chez vous, utile sur un Wi-Fi public |
+
+Cochez enfin **Enable WireGuard**, puis **Apply**.
+
+### 3. Assigner l'interface
+
+**Interfaces → Assignments → +** : périphérique `wg0`, description `VPNLab`, *Enable* coché. Ne donnez pas d'adresse. Cette étape simplifie les règles et crée la traduction d'adresses vers Internet.
+
+### 4. Ouvrir les règles
+
+| Interface | Action | Protocole | Source | Destination | Port |
+|---|---|---|---|---|---|
+| WAN | Pass | UDP | any | WAN address | 51820 |
+| VPNLab | Pass | any | VPNLab net | any | any |
+
+Si OPNsense est derrière une box, redirigez aussi le port **UDP 51820** vers son adresse WAN.
+
+### 5. Limiter la taille des segments
+
+**Firewall → Settings → Normalization → +** : interface *WireGuard (Group)*, *Max mss* `1380`. Sans cela, certains sites chargent à moitié.
+
+## Sans OPNsense : sur Debian
+
+```bash
+sudo apt install -y wireguard qrencode iptables
+sudo install -d -m 700 /etc/wireguard
+sudo sh -c 'umask 077; for n in serveur client; do wg genkey | tee /etc/wireguard/$n.cle | wg pubkey > /etc/wireguard/$n.pub; done'
+echo 'net.ipv4.ip_forward=1' | sudo tee /etc/sysctl.d/99-routage.conf
+sudo sysctl --system
+```
+
+```ini title="/etc/wireguard/wg0.conf"
+[Interface]
+Address = 10.20.30.1/24
+ListenPort = 51820
+PrivateKey = CONTENU_DE_serveur.cle
+PostUp = iptables -t nat -A POSTROUTING -s 10.20.30.0/24 -o ens18 -j MASQUERADE
+PostDown = iptables -t nat -D POSTROUTING -s 10.20.30.0/24 -o ens18 -j MASQUERADE
+
+[Peer]
+PublicKey = CONTENU_DE_client.pub
+AllowedIPs = 10.20.30.2/32
+```
+
+```bash
+sudo systemctl enable --now wg-quick@wg0
+sudo wg show
+```
+
+Fichier du client, à importer dans l'application :
+
+```ini title="client.conf"
+[Interface]
+Address = 10.20.30.2/32
+PrivateKey = CONTENU_DE_client.cle
+DNS = 10.10.10.1
+
+[Peer]
+PublicKey = CONTENU_DE_serveur.pub
+Endpoint = vpn.exemple.fr:51820
+AllowedIPs = 10.10.10.0/24, 10.20.30.0/24
+PersistentKeepalive = 25
+```
+
+Pour un téléphone : `qrencode -t ansiutf8 < client.conf`.
+
+## Vérifier
+
+Coupez le Wi-Fi du téléphone, activez le tunnel, puis ouvrez `https://10.10.10.1`. Sur OPNsense, **VPN → WireGuard → Status** doit montrer un *handshake* récent.
+
+## Si ça ne marche pas
+
+- **Aucun *handshake*.** Le paquet n'arrive pas : port UDP sur la box, règle WAN, ou clés publiques inversées.
+- ***Handshake* présent, mais rien ne répond.** Il manque la règle sur l'interface VPN, ou *Allowed IPs* ne contient pas le LAN.
+- **Ça marche partout sauf chez un ami.** Son réseau utilise la même plage que votre LAN. C'est la raison d'éviter `192.168.1.0/24`.
+- **Votre fournisseur partage l'adresse publique (CGNAT).** Aucun port n'est joignable. Demandez une IPv4 dédiée, ou utilisez [Tailscale](https://tailscale.com/).

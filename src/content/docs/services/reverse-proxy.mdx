@@ -1,0 +1,137 @@
+---
+title: Reverse proxy et HTTPS
+description: Plusieurs sites derrière une seule adresse IP, avec certificats automatiques.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Nginx Proxy Manager 2, Caddy 2" niveau={2}
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Nginx Proxy Manager','https://nginxproxymanager.com/'],['Caddy','https://caddyserver.com/docs/']]} />
+
+Vous avez une seule adresse publique et un seul port 443. Le reverse proxy lit le nom demandé et transmet au bon service.
+
+<Schema titre="Un seul point d'entrée, plusieurs services" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',k:'externe'},
+  {id:'p',c:1,l:0,t:'Reverse proxy',s:'certificats, port 443'},
+  {id:'a',c:0,l:1,t:'cloud.exemple.fr',s:'Nextcloud',k:'service'},
+  {id:'b',c:1,l:1,t:'coffre.exemple.fr',s:'Vaultwarden',k:'service'},
+  {id:'c',c:2,l:1,t:'etat.exemple.fr',s:'Uptime Kuma',k:'service'},
+]} liens={[['n','p','HTTPS'],['p','a'],['p','b'],['p','c']]} />
+
+## Lequel choisir ?
+
+| | Nginx Proxy Manager | Caddy | Traefik |
+|---|---|---|---|
+| Réglage | Interface web | Un fichier très court | Étiquettes sur les conteneurs |
+| Idéal pour | Débuter | Tout garder dans Git | Beaucoup de conteneurs |
+
+## Préparer
+
+<Etapes>
+1. Chez votre fournisseur de domaine, créez un enregistrement `A` pour chaque nom, ou un joker `*.exemple.fr`, vers votre adresse publique.
+2. Sur la box et [OPNsense](/pare-feu/opnsense-configuration/#5-rendre-un-service-visible-depuis-internet), redirigez les ports TCP 80 et 443 vers `10.10.10.30`.
+3. Créez un réseau Docker commun : `sudo docker network create proxy`.
+</Etapes>
+
+## Installer
+
+<Tabs syncKey="proxy">
+<TabItem label="Nginx Proxy Manager">
+```yaml title="/opt/npm/compose.yaml"
+services:
+  npm:
+    image: jc21/nginx-proxy-manager:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "81:81"
+    volumes:
+      - ./data:/data
+      - ./letsencrypt:/etc/letsencrypt
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+Lancez `sudo docker compose up -d`, puis ouvrez `http://10.10.10.30:81` et créez le compte administrateur sans attendre. Le port 81 ne doit **pas** être redirigé depuis Internet.
+
+**Hosts → Proxy Hosts → Add** :
+
+<Ecran genre="web" url="http://10.10.10.30:81" titre="New Proxy Host" champs={[['Domain Names','etat.exemple.fr'],['Scheme','http'],['Forward Hostname / IP','uptime-kuma'],['Forward Port','3001'],['Block Common Exploits','oui'],['Websockets Support','oui'],['SSL Certificate','Request a new certificate'],['Force SSL','oui']]} boutons={['*Save']} />
+</TabItem>
+<TabItem label="Caddy">
+```yaml title="/opt/caddy/compose.yaml"
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data:/data
+      - ./config:/config
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+```text title="/opt/caddy/Caddyfile"
+{
+	email admin@exemple.fr
+}
+
+etat.exemple.fr {
+	reverse_proxy uptime-kuma:3001
+}
+
+coffre.exemple.fr {
+	reverse_proxy vaultwarden:80
+}
+```
+
+Les certificats sont demandés et renouvelés sans autre réglage. Après une modification :
+
+```bash
+sudo docker compose exec -w /etc/caddy caddy caddy reload
+```
+</TabItem>
+</Tabs>
+
+## Brancher une application
+
+Reliez-la au réseau `proxy` et retirez ses `ports:`. Le proxy la joint alors par son nom, et personne ne peut le contourner.
+
+```yaml
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+## HTTPS sans rien ouvrir
+
+Pour un service purement interne, demandez un certificat par **validation DNS** : Let's Encrypt vérifie un enregistrement dans votre domaine et n'a pas besoin de joindre votre serveur. Dans Nginx Proxy Manager, cochez *Use a DNS Challenge* et donnez un jeton d'API limité à cette zone. Votre [DNS local](/linux/dns-unbound/) fait pointer le nom vers `10.10.10.30`.
+
+<Aside type="tip" title="Tout n'a pas à être public">N'exposez que ce que d'autres utilisent. Pour vos propres interfaces d'administration, le [VPN](/pare-feu/wireguard/) est plus sûr et plus simple.</Aside>
+
+## Si ça ne marche pas
+
+- **Certificat refusé.** Testez depuis la 4G : `http://etat.exemple.fr` doit atteindre le proxy. Let's Encrypt limite le nombre d'essais, donc corrigez avant de recommencer.
+- **502 Bad Gateway.** Le proxy ne joint pas l'application : pas sur le même réseau Docker, ou mauvais port **interne**.
+- **Boucle de redirections.** L'application force elle aussi HTTPS. Déclarez-lui le proxy comme « de confiance ».
+- **Marche dehors, pas chez vous.** Créez le même nom dans votre DNS local, vers `10.10.10.30`.

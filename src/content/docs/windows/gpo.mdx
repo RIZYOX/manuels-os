@@ -1,0 +1,100 @@
+---
+title: Stratégies de groupe (GPO)
+description: Appliquer des réglages à tous les PC, avec dix GPO utiles et le magasin central.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={2}
+  prerequis={[['Domaine et OU créés','/windows/active-directory/']]}
+  sources={[['Stratégie de groupe','https://learn.microsoft.com/windows-server/identity/ad-ds/manage/group-policy/group-policy-overview']]} />
+
+Une GPO est une liste de réglages liée à une OU. Tous les utilisateurs ou ordinateurs de cette OU les reçoivent.
+
+<Schema titre="Ordre d'application : le dernier gagne" noeuds={[
+  {id:'l',c:0,l:0,t:'1. Locale',s:'le PC lui-même'},
+  {id:'s',c:1,l:0,t:'2. Site'},
+  {id:'d',c:2,l:0,t:'3. Domaine'},
+  {id:'o',c:2,l:1,t:'4. OU',s:'puis sous-OU',k:'reseau'},
+]} liens={[['l','s'],['s','d'],['d','o']]} />
+
+## 1. Créer sa première GPO
+
+<Etapes>
+1. Ouvrez `gpmc.msc` sur le contrôleur.
+2. Clic droit sur l'OU **Postes → Créer un objet GPO dans ce domaine, et le lier ici**.
+3. Donnez un nom qui dit ce qu'elle fait : `C_Pare-feu_Actif`. Le préfixe `C_` désigne les réglages d'ordinateur, `U_` ceux d'utilisateur.
+4. Clic droit sur la GPO → **Modifier**.
+</Etapes>
+
+<Aside type="caution" title="Une GPO, un sujet">Dix petites GPO bien nommées se dépannent. Une grosse GPO « Réglages » non. Et ne modifiez pas la *Default Domain Policy*, sauf pour les mots de passe.</Aside>
+
+## 2. Ajouter le magasin central
+
+Il partage les modèles d'administration entre tous les contrôleurs. Copiez-les une fois :
+
+```powershell
+$cible = '\\ad.exemple.fr\SYSVOL\ad.exemple.fr\Policies\PolicyDefinitions'
+Copy-Item 'C:\Windows\PolicyDefinitions' -Destination $cible -Recurse
+```
+
+Pour gérer Windows 11, téléchargez ses modèles récents chez Microsoft et ajoutez-les au même dossier.
+
+## 3. Dix GPO utiles
+
+*Ordi* = Configuration ordinateur, *Util* = Configuration utilisateur. MA = Modèles d'administration.
+
+| But | Chemin | Réglage |
+|---|---|---|
+| Longueur des mots de passe | Ordi → Paramètres Windows → Sécurité → Stratégies de comptes | 14 caractères minimum |
+| Verrouillage après échecs | Même endroit → Verrouillage du compte | 10 essais, 15 minutes |
+| Verrouiller l'écran | Ordi → Paramètres Windows → Sécurité → Stratégies locales → Options | Limite d'inactivité : 600 s |
+| Connecter un lecteur réseau | Util → Préférences → Paramètres Windows → Mappages de lecteurs | `\\fs01\Commun` sur `S:` |
+| Installer une imprimante | Util → Préférences → Panneau de configuration → Imprimantes | Imprimante partagée |
+| Bloquer l'invite de commandes | Util → MA → Système | Désactiver l'accès à l'invite |
+| Interdire les clés USB | Ordi → MA → Système → Accès au stockage amovible | Toutes les classes : refuser |
+| Couper LLMNR | Ordi → MA → Réseau → Client DNS | Désactiver la résolution multidiffusion |
+| Activer le pare-feu | Ordi → Paramètres Windows → Sécurité → Pare-feu Windows Defender | Activé sur les trois profils |
+| Installer un logiciel | Ordi → Paramètres du logiciel → Installation | Un `.msi` sur un partage lisible par les PC |
+
+La politique de mots de passe ne fonctionne que dans une GPO liée au **domaine**, pas à une OU.
+
+### Des mots de passe plus stricts pour les administrateurs
+
+```powershell
+New-ADFineGrainedPasswordPolicy -Name 'PSO_Admins' -Precedence 10 `
+  -MinPasswordLength 16 -ComplexityEnabled $true -PasswordHistoryCount 24 `
+  -LockoutThreshold 5 -LockoutDuration 00:30:00 -LockoutObservationWindow 00:30:00 `
+  -MinPasswordAge 1.00:00:00 -MaxPasswordAge 365.00:00:00 -ReversibleEncryptionEnabled $false
+Add-ADFineGrainedPasswordPolicySubject 'PSO_Admins' -Subjects (Get-ADGroup "$((Get-ADDomain).DomainSID)-512")
+```
+
+## 4. Cibler plus finement
+
+- **Filtrage de sécurité** : la GPO ne s'applique qu'aux membres d'un groupe. Laissez toujours *Ordinateurs du domaine* en **lecture** dans l'onglet Délégation.
+- **Ciblage au niveau de l'élément** : dans les Préférences, onglet *Commun*. Exemple : ce lecteur réseau seulement pour `GG_Comptabilite`.
+- **Bouclage** (*loopback*) : applique les réglages utilisateur selon l'ordinateur. Indispensable sur un serveur RDS.
+
+## 5. Vérifier
+
+Sur le PC concerné :
+
+```powershell
+gpupdate /force
+gpresult /r
+gpresult /h C:\Temp\gpo.html
+```
+
+Le rapport HTML montre quelles GPO sont appliquées, lesquelles sont refusées et pourquoi.
+
+## 6. Sauvegarder
+
+```powershell
+New-Item 'C:\Sauvegardes\GPO' -ItemType Directory -Force
+Backup-GPO -All -Path 'C:\Sauvegardes\GPO'
+```
+
+## Si ça ne marche pas
+
+- **La GPO n'apparaît pas dans `gpresult`.** L'objet n'est pas dans la bonne OU : un réglage *ordinateur* exige que le **PC** soit dans l'OU, un réglage *utilisateur* que la **personne** y soit.
+- **« Refusé (sécurité) ».** Le filtrage exclut ce compte.
+- **Rien ne s'applique nulle part.** Vérifiez que `\\ad.exemple.fr\SYSVOL` s'ouvre depuis le PC.

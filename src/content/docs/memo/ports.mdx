@@ -1,0 +1,63 @@
+---
+title: Ports à connaître
+description: Les ports de tous les services du site, et lesquels ne jamais ouvrir sur Internet.
+---
+import { Aside } from '@c';
+
+« Exposable » veut dire : acceptable depuis Internet, sur un service à jour et bien configuré.
+
+## Général
+
+| Port | Protocole | Service | Exposable |
+|---|---|---|---|
+| 22 | TCP | SSH | Avec clé seulement, mieux par VPN |
+| 25, 465, 587 | TCP | E-mail (SMTP) | Serveur de messagerie seulement |
+| 53 | TCP/UDP | DNS | **Non** pour un résolveur |
+| 67, 68 | UDP | DHCP | **Non** |
+| 80, 443 | TCP | Web | Oui |
+| 123 | UDP | Heure (NTP) | **Non** |
+| 161, 162 | UDP | SNMP | **Non** |
+| 514 | UDP | Syslog | **Non** |
+
+## Windows et Active Directory
+
+| Port | Protocole | Service | Exposable |
+|---|---|---|---|
+| 88 | TCP/UDP | Kerberos | **Non** |
+| 135, 49152-65535 | TCP | RPC | **Non** |
+| 389, 636 | TCP | LDAP, LDAPS | **Non** |
+| 445 | TCP | Partages (SMB) | **Jamais** |
+| 464 | TCP/UDP | Changement de mot de passe | **Non** |
+| 3268, 3269 | TCP | Catalogue global | **Non** |
+| 3389 | TCP/UDP | Bureau à distance | **Jamais** |
+| 5985, 5986 | TCP | PowerShell à distance | **Non** |
+| 8530, 8531 | TCP | WSUS | **Non** |
+
+## Lab et services
+
+| Port | Protocole | Service | Exposable |
+|---|---|---|---|
+| 8006 | TCP | Proxmox VE | **Jamais** |
+| 8007 | TCP | Proxmox Backup Server | **Jamais** |
+| 51820 | UDP | WireGuard | Oui, fait pour ça |
+| 8080 | TCP | Pelican Wings | Oui, en HTTPS |
+| 2022 | TCP | Pelican SFTP | Oui |
+| 25565 | TCP | Minecraft Java | Oui |
+| 19132 | UDP | Minecraft Bedrock | Oui |
+| 27015 | TCP/UDP | Jeux Source | Oui |
+| 81 | TCP | Admin Nginx Proxy Manager | **Non** |
+| 3000 | TCP | Grafana | Derrière un proxy |
+| 3001 | TCP | Uptime Kuma | Derrière un proxy |
+| 9090 | TCP | Prometheus, Cockpit | **Non** |
+| 9100, 9182 | TCP | Exporters | **Non** |
+
+## Bases de données
+
+| Port | Service | Exposable |
+|---|---|---|
+| 3306 | MariaDB, MySQL | **Jamais** |
+| 5432 | PostgreSQL | **Jamais** |
+| 6379 | Redis | **Jamais** |
+| 27017 | MongoDB | **Jamais** |
+
+<Aside type="tip" title="Voir ce qui est ouvert chez vous">Depuis une connexion extérieure et vers votre propre adresse : `nmap -Pn votre-adresse-publique`. Ne scannez que ce qui vous appartient.</Aside>

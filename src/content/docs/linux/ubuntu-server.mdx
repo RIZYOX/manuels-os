@@ -1,0 +1,96 @@
+---
+title: Installer Ubuntu Server 26.04
+description: Installation LTS, réseau avec Netplan et différences avec Debian.
+---
+import { Fiche, Ecran, Etapes, Aside } from '@c';
+
+<Fiche hote="ubuntu01" ip="10.10.10.27" version="Ubuntu Server 26.04.1 LTS" niveau={1} vm="2 cœurs, 2 Go, 25 Go"
+  prerequis={[['Clé USB ou VM','/commencer/cle-usb/']]}
+  sources={[['Télécharger','https://ubuntu.com/download/server'],['Notes de version','https://documentation.ubuntu.com/release-notes/26.04/']]} />
+
+Prenez toujours une version **LTS** : elle reçoit cinq ans de mises à jour. Les autres s'arrêtent au bout de neuf mois.
+
+## 1. Installer
+
+L'installateur est en mode texte : flèches pour se déplacer, <kbd>Espace</kbd> pour cocher, <kbd>Entrée</kbd> pour valider.
+
+<Etapes>
+1. Langue et clavier **French**.
+
+2. Type d'installation : **Ubuntu Server**. La version *minimized* retire des outils dont vous aurez besoin.
+
+3. Réseau : sélectionnez la carte, puis **Edit IPv4 → Manual**.
+
+   <Ecran genre="texte" titre="Edit ens18 IPv4 configuration" champs={[['Subnet','10.10.10.0/24'],['Address','10.10.10.27'],['Gateway','10.10.10.1'],['Name servers','10.10.10.1']]} boutons={['*Save','Cancel']} />
+
+4. Disque : **Use an entire disk**, avec LVM.
+
+   <Aside type="caution" title="Le piège du disque à moitié utilisé">Sur un grand disque, l'installateur ne donne qu'une partie de l'espace à `/`. Dans le résumé, éditez `ubuntu-lv` et mettez la taille maximale.</Aside>
+
+5. Profil : votre nom, `ubuntu01`, `adminlab` et un mot de passe.
+
+6. Cochez **Install OpenSSH server**. Vous pouvez importer directement vos clés depuis GitHub.
+
+7. Ne cochez aucun *snap*, puis redémarrez.
+</Etapes>
+
+## 2. Changer l'adresse plus tard
+
+Ubuntu utilise **Netplan**. L'indentation compte : des espaces, jamais de tabulations.
+
+```yaml title="/etc/netplan/01-lab.yaml"
+network:
+  version: 2
+  ethernets:
+    ens18:
+      dhcp4: false
+      addresses: [10.10.10.27/24]
+      routes:
+        - to: default
+          via: 10.10.10.1
+      nameservers:
+        addresses: [10.10.10.1]
+        search: [ad.exemple.fr]
+```
+
+```bash
+sudo chmod 600 /etc/netplan/01-lab.yaml
+sudo netplan try
+```
+
+`netplan try` annule tout au bout de deux minutes si vous ne confirmez pas : parfait à distance. S'il existe un fichier `50-cloud-init.yaml`, supprimez-le et empêchez son retour :
+
+```bash
+echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-sans-reseau.cfg
+sudo rm /etc/netplan/50-cloud-init.yaml
+```
+
+## 3. Récupérer l'espace oublié
+
+```bash
+sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+df -h /
+```
+
+## 4. Ce qui change par rapport à Debian
+
+| | Debian 13 | Ubuntu 26.04 |
+|---|---|---|
+| Réseau | `/etc/network/interfaces` | Netplan |
+| DNS local | Aucun | `systemd-resolved`, occupe le port 53 |
+| `sudo` | Classique | `sudo-rs`, réécrit en Rust |
+| Paquets en plus | Backports | PPA et snaps |
+| Support | 3 ans, puis LTS jusqu'à 5 | 5 ans, 10 avec Ubuntu Pro |
+
+`sudo-rs` ne gère pas toutes les options rares de `sudoers`. Si une ancienne configuration est refusée, l'ancien programme reste disponible sous le nom `sudo.ws`.
+
+Tout le reste est commun : suivez [les premiers réglages](/linux/premiers-reglages/).
+
+## 5. Passer de 24.04 à 26.04
+
+Faites d'abord un instantané ou une sauvegarde.
+
+```bash
+sudo apt update && sudo apt full-upgrade -y
+sudo do-release-upgrade
+```

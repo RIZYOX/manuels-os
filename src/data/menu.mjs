@@ -1,0 +1,77 @@
+/** Menu latéral. Chaque entrée = [titre, chemin]. Ordre = ordre de lecture conseillé. */
+const g = (label, entrees, collapsed = true) => ({
+  label,
+  collapsed,
+  items: entrees.map(([l, slug]) => ({ label: l, slug })),
+});
+
+export const menu = [
+  g('Commencer ici', [
+    ['Quel système pour quoi ?', 'commencer/choisir'],
+    ['Plan du lab et adresses IP', 'commencer/plan-du-lab'],
+    ['Boîte à outils expliquée', 'commencer/boite-a-outils'],
+    ['Préparer une clé USB', 'commencer/cle-usb'],
+  ], false),
+  g('Proxmox', [
+    ['Installer Proxmox VE', 'proxmox/installation'],
+    ['Créer VM et conteneurs', 'proxmox/vm-et-conteneurs'],
+    ['Déployer tout le lab par script', 'proxmox/deployer-le-lab'],
+    ['Sauvegarder avec PBS', 'proxmox/sauvegardes'],
+  ]),
+  g('Windows', [
+    ['Installer Windows Server 2025', 'windows/installation'],
+    ['Active Directory', 'windows/active-directory'],
+    ['DNS et DHCP', 'windows/dns-dhcp'],
+    ['Stratégies de groupe (GPO)', 'windows/gpo'],
+    ['Serveur de fichiers', 'windows/fichiers'],
+    ['IIS et certificats', 'windows/iis-certificats'],
+    ['Hyper-V', 'windows/hyper-v'],
+    ['Bureau à distance (RDS)', 'windows/rds'],
+    ['Mises à jour (WSUS)', 'windows/wsus'],
+    ['Administrer à distance', 'windows/administration'],
+    ['Sécuriser le serveur', 'windows/securite'],
+    ['Sauvegarder et restaurer', 'windows/sauvegarde'],
+    ['Poste client Windows 11', 'windows/client-windows-11'],
+  ]),
+  g('Linux', [
+    ['Installer Debian 13', 'linux/debian-installation'],
+    ['Premiers réglages et SSH', 'linux/premiers-reglages'],
+    ['Serveur DHCP (Kea)', 'linux/dhcp-kea'],
+    ['Serveur DNS (Unbound)', 'linux/dns-unbound'],
+    ['Serveur web (Nginx, PHP, MariaDB)', 'linux/serveur-web'],
+    ['Partage de fichiers (Samba)', 'linux/samba'],
+    ['Installer Ubuntu Server 26.04', 'linux/ubuntu-server'],
+    ['Installer AlmaLinux ou Rocky 10', 'linux/alma-rocky'],
+  ]),
+  g('Pare-feu', [
+    ['Installer OPNsense', 'pare-feu/opnsense-installation'],
+    ['VLAN, règles, DHCP et DNS', 'pare-feu/opnsense-configuration'],
+    ['VPN WireGuard', 'pare-feu/wireguard'],
+    ['IDS, blocage et haute dispo', 'pare-feu/opnsense-avance'],
+    ['Et pfSense ?', 'pare-feu/pfsense'],
+  ]),
+  g('Services', [
+    ['Docker et Compose', 'services/docker'],
+    ['Pelican Panel', 'services/pelican-panel'],
+    ['Pelican Wings et serveurs de jeu', 'services/pelican-wings'],
+    ['Reverse proxy et HTTPS', 'services/reverse-proxy'],
+    ['Bloquer la pub (AdGuard Home)', 'services/adguard-home'],
+    ['Cloud privé (Nextcloud)', 'services/nextcloud'],
+    ['Mots de passe (Vaultwarden)', 'services/vaultwarden'],
+    ['Supervision', 'services/supervision'],
+    ['NAS avec TrueNAS', 'services/truenas'],
+  ]),
+  g('Outils interactifs', [
+    ['Calculateur de sous-réseau', 'outils/sous-reseau'],
+    ['Générateur DHCP Kea', 'outils/dhcp-kea'],
+    ['Générateur IP fixe', 'outils/ip-fixe'],
+    ['Générateur de VM Proxmox', 'outils/proxmox'],
+  ]),
+  g('Dépannage et mémos', [
+    ['Méthode de dépannage réseau', 'memo/reseau'],
+    ['Commandes Linux', 'memo/linux'],
+    ['Commandes PowerShell', 'memo/powershell'],
+    ['Ports à connaître', 'memo/ports'],
+    ['Glossaire', 'memo/glossaire'],
+  ]),
+];

@@ -1,0 +1,150 @@
+---
+title: Serveur DHCP (Kea)
+description: Distribuer les adresses IP avec Kea sur Debian 13, réservations, VLAN et haute disponibilité.
+---
+import { Fiche, Echange, Etapes, Aside, LinkCard } from '@c';
+
+<Fiche hote="dhcp01" ip="10.10.10.20" version="Kea 2.6 (paquets Debian 13)" niveau={2} vm="1 cœur, 1 Go, 16 Go"
+  prerequis={[['Debian avec IP fixe','/linux/debian-installation/#5-mettre-une-ip-fixe']]}
+  sources={[['Manuel Kea','https://kea.readthedocs.io/']]} />
+
+<Aside title="Et isc-dhcp-server ?">Beaucoup de tutoriels l'utilisent encore, mais son éditeur a arrêté son développement fin 2022. Kea est son remplaçant, du même éditeur.</Aside>
+
+<Aside type="caution">Coupez d'abord le DHCP de votre box ou d'OPNsense sur ce réseau. Deux serveurs en même temps, ce sont des pannes au hasard.</Aside>
+
+<Echange titre="Comment un appareil obtient son adresse" gauche="Appareil" droite="dhcp01" messages={[
+  ['>','Discover','qui a une adresse pour moi ?'],
+  ['<','Offer','je propose 10.10.10.100'],
+  ['>','Request','je prends celle-ci'],
+  ['<','Ack','elle est à toi pour un jour'],
+]} />
+
+## 1. Installer
+
+```bash
+sudo apt update
+sudo apt install -y kea-dhcp4-server
+```
+
+## 2. Configurer
+
+<LinkCard title="Générateur DHCP Kea" description="Remplissez un formulaire et copiez le fichier complet, réservations comprises." href="/outils/dhcp-kea/" />
+
+Gardez l'exemple d'origine, puis écrivez votre fichier :
+
+```bash
+sudo mv /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp4.conf.origine
+sudo nano /etc/kea/kea-dhcp4.conf
+```
+
+```json title="/etc/kea/kea-dhcp4.conf"
+{
+  "Dhcp4": {
+    "interfaces-config": { "interfaces": ["ens18"] },
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "name": "/var/lib/kea/kea-leases4.csv",
+      "lfc-interval": 3600
+    },
+    "valid-lifetime": 86400,
+    "renew-timer": 43200,
+    "rebind-timer": 75600,
+    "authoritative": true,
+    "option-data": [
+      { "name": "domain-name", "data": "ad.exemple.fr" },
+      { "name": "domain-name-servers", "data": "10.10.10.1" }
+    ],
+    "subnet4": [
+      {
+        "id": 1,
+        "subnet": "10.10.10.0/24",
+        "pools": [{ "pool": "10.10.10.100 - 10.10.10.199" }],
+        "option-data": [{ "name": "routers", "data": "10.10.10.1" }],
+        "reservations": [
+          {
+            "hw-address": "00:11:22:33:44:55",
+            "ip-address": "10.10.10.90",
+            "hostname": "imprimante"
+          }
+        ]
+      }
+    ],
+    "loggers": [
+      {
+        "name": "kea-dhcp4",
+        "severity": "INFO",
+        "output-options": [{ "output": "stdout" }]
+      }
+    ]
+  }
+}
+```
+
+| Réglage | Rôle |
+|---|---|
+| `interfaces` | La carte qui écoute. Trouvez son nom avec `ip -br a` |
+| `pools` | Les adresses à distribuer. Laissez vos serveurs en dehors |
+| `valid-lifetime` | Durée du bail : 86400 secondes, soit un jour |
+| `routers` | La passerelle |
+| `authoritative` | Répond « non » à une adresse invalide au lieu de l'ignorer |
+| `reservations` | Même adresse à chaque fois pour cet appareil |
+
+## 3. Vérifier puis démarrer
+
+```bash
+sudo chown root:_kea /etc/kea/kea-dhcp4.conf
+sudo chmod 640 /etc/kea/kea-dhcp4.conf
+sudo kea-dhcp4 -t /etc/kea/kea-dhcp4.conf
+sudo systemctl enable kea-dhcp4-server
+sudo systemctl restart kea-dhcp4-server
+systemctl status kea-dhcp4-server --no-pager
+```
+
+`kea-dhcp4 -t` contrôle le fichier sans toucher au service. Une virgule en trop est l'erreur la plus courante, et le message donne le numéro de ligne.
+
+Si `ufw` est actif : `sudo ufw allow 67/udp`.
+
+## 4. Tester
+
+Sur un client Windows, `ipconfig /release` puis `ipconfig /renew`. Sur le serveur, regardez les demandes arriver :
+
+```bash
+sudo journalctl -u kea-dhcp4-server -f
+column -s, -t /var/lib/kea/kea-leases4.csv | less -S
+```
+
+## 5. Servir plusieurs VLAN
+
+Ajoutez un bloc par réseau dans `subnet4`, avec un `id` différent. Sur le routeur, activez un **relais DHCP** vers `10.10.10.20` : Kea reconnaît le VLAN grâce à l'adresse du relais.
+
+```json
+{
+  "id": 20,
+  "subnet": "10.10.20.0/24",
+  "pools": [{ "pool": "10.10.20.100 - 10.10.20.199" }],
+  "option-data": [{ "name": "routers", "data": "10.10.20.1" }]
+}
+```
+
+## 6. Démarrer des PC par le réseau (PXE)
+
+Dans le bloc du réseau concerné :
+
+```json
+"next-server": "10.10.10.25",
+"boot-file-name": "netboot.xyz.efi"
+```
+
+[netboot.xyz](https://netboot.xyz/) propose alors un menu pour installer la plupart des Linux sans clé USB.
+
+## 7. Deux serveurs en secours
+
+Kea sait synchroniser deux serveurs grâce à ses modules `libdhcp_lease_cmds` et `libdhcp_ha`. En mode *hot-standby*, le second prend le relais si le premier ne répond plus. Le chapitre [High Availability](https://kea.readthedocs.io/en/stable/arm/hooks.html#libdhcp-ha-so-high-availability-outage-resilience-for-kea-servers) du manuel donne un exemple complet à recopier sur chaque machine.
+
+## Si ça ne marche pas
+
+- **« DHCPSRV_NO_SOCKETS_OPEN ».** Mauvais nom de carte dans `interfaces`, ou carte sans adresse IP au démarrage.
+- **« Permission denied » sur le fichier.** Refaites les commandes `chown` et `chmod` de l'étape 3.
+- **« no suitable subnet ».** L'adresse du serveur, ou celle du relais, n'est dans aucun `subnet`.
+- **Les clients gardent une ancienne adresse.** Ils attendent la fin de leur bail : renouvelez à la main ou redémarrez-les.

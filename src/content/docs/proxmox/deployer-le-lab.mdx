@@ -1,0 +1,62 @@
+---
+title: Déployer tout le lab par script
+description: Un script qui crée en une fois les VM Debian et les coquilles Windows et OPNsense.
+---
+import { Fiche, Etapes, Aside, Schema } from '@c';
+
+<Fiche hote="pve01" ip="10.10.10.2" version="Proxmox VE 9.3" niveau={2} vm="32 Go de mémoire conseillés pour tout démarrer"
+  prerequis={[['Proxmox installé','/proxmox/installation/'],['Pont vmbr1 créé','/proxmox/installation/#5-comprendre-et-préparer-le-réseau']]} />
+
+Le script crée le modèle Debian, clone les machines Linux déjà configurées (nom, IP, clé SSH), puis prépare des VM vides aux bons réglages pour Windows et OPNsense.
+
+| ID | Machine | Système | Cœurs | Mémoire | Disque |
+|---|---|---|---|---|---|
+| 101 | fw01 | OPNsense, à installer | 2 | 4 Go | 32 Go |
+| 110 | dc01 | Windows Server, à installer | 2 | 4 Go | 60 Go |
+| 120 | dhcp01 | Debian, prêt | 1 | 1 Go | 16 Go |
+| 130 | docker01 | Debian, prêt | 4 | 8 Go | 60 Go |
+| 140 | panel01 | Debian, prêt | 2 | 2 Go | 24 Go |
+| 141 | node01 | Debian, prêt | 4 | 8 Go | 80 Go |
+
+## Lancer le script
+
+<Etapes>
+1. Placez votre clé publique SSH sur Proxmox, dans `/root/lab.pub`. [Créer une clé](/linux/premiers-reglages/#2-se-connecter-avec-une-clé-ssh).
+
+2. Envoyez [creer-lab.sh](/scripts/creer-lab.sh) sur Proxmox, puis lisez-le : c'est une bonne habitude pour tout script lancé en `root`.
+
+   ```bash
+   less creer-lab.sh
+   ```
+
+3. Faites un essai à blanc. Rien n'est créé, les commandes s'affichent.
+
+   ```bash
+   RESEAU=10.10.10 UTILISATEUR=adminlab bash creer-lab.sh --essai
+   ```
+
+4. Lancez-le pour de vrai.
+
+   ```bash
+   RESEAU=10.10.10 UTILISATEUR=adminlab bash creer-lab.sh
+   ```
+</Etapes>
+
+<Aside title="Sans risque pour l'existant">Le script saute toute VM dont l'identifiant est déjà pris. Il ne supprime et n'écrase rien, et vous pouvez le relancer après un échec.</Aside>
+
+## Réglages
+
+| Variable | Par défaut | Rôle |
+|---|---|---|
+| `RESEAU` | `10.10.10` | Trois premiers nombres du réseau |
+| `UTILISATEUR` | `adminlab` | Compte créé sur les Debian |
+| `STOCKAGE` | `local-lvm` | Où ranger les disques (`local-zfs` si vous avez choisi ZFS) |
+| `PONT_LAN` | `vmbr1` | Réseau privé du lab |
+| `PONT_WAN` | `vmbr0` | Réseau de la box |
+| `CLE_SSH` | `/root/lab.pub` | Votre clé publique |
+
+## Et après
+
+1. [Installez OPNsense](/pare-feu/opnsense-installation/) sur `fw01` en premier : les autres machines en ont besoin pour accéder à Internet.
+2. Démarrez les Debian avec `for id in 120 130 140 141; do qm start "$id"; done`.
+3. Connectez-vous avec `ssh adminlab@10.10.10.30`.

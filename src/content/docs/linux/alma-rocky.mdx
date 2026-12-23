@@ -1,0 +1,103 @@
+---
+title: Installer AlmaLinux ou Rocky 10
+description: La famille Red Hat sans abonnement, avec dnf, firewalld et SELinux.
+---
+import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="alma01" ip="10.10.10.28" version="AlmaLinux 10, Rocky Linux 10" niveau={2} vm="2 cœurs, 2 Go, 20 Go"
+  prerequis={[['Clé USB ou VM','/commencer/cle-usb/']]}
+  sources={[['AlmaLinux','https://wiki.almalinux.org/'],['Rocky Linux','https://docs.rockylinux.org/'],['Manuels RHEL 10','https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10']]} />
+
+Ces deux systèmes suivent Red Hat Enterprise Linux et offrent dix ans de correctifs. Choisissez-les si un logiciel exige RHEL ou pour préparer une certification Red Hat.
+
+<Aside type="caution" title="Vieux processeurs">RHEL 10 et Rocky 10 demandent un processeur **x86-64-v3** (Intel Haswell de 2013, AMD Zen ou plus récent). AlmaLinux publie aussi une version v2 pour les machines plus anciennes. Dans Proxmox, choisissez le processeur `host`.</Aside>
+
+## 1. Installer
+
+<Ecran titre="Résumé de l'installation" champs={[['Clavier, langue','Français'],["Destination d'installation",'Partitionnement automatique'],['Réseau et nom d’hôte','alma01, activé'],['Sélection de logiciels','Serveur (sans interface graphique)'],["Création de l'utilisateur",'adminlab, administrateur coché']]} boutons={['Quitter',"*Commencer l'installation"]} legende="Tout se règle depuis cet écran, dans l'ordre que vous voulez." />
+
+Cochez **Faire de cet utilisateur un administrateur** : il aura `sudo`.
+
+## 2. Réseau
+
+```bash
+nmcli device status
+sudo nmcli connection modify ens18 ipv4.method manual \
+  ipv4.addresses 10.10.10.28/24 ipv4.gateway 10.10.10.1 ipv4.dns 10.10.10.1
+sudo nmcli connection up ens18
+```
+
+## 3. Équivalences avec Debian
+
+| Action | Debian | Alma et Rocky |
+|---|---|---|
+| Mettre à jour | `apt update && apt full-upgrade` | `dnf upgrade` |
+| Installer | `apt install nginx` | `dnf install nginx` |
+| Chercher qui fournit un fichier | `apt-file search dig` | `dnf provides '*/dig'` |
+| Annuler la dernière opération | — | `dnf history undo last` |
+| Pare-feu | `ufw` | `firewall-cmd` |
+| Contrôle d'accès | AppArmor | SELinux |
+| Serveur web | `apache2`, utilisateur `www-data` | `httpd`, utilisateur `apache` |
+
+Ajoutez EPEL, qui apporte des milliers de paquets :
+
+```bash
+sudo dnf install -y epel-release
+sudo dnf upgrade -y
+```
+
+## 4. Pare-feu
+
+```bash
+sudo firewall-cmd --list-all
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --permanent --add-port=8080/tcp
+sudo firewall-cmd --reload
+```
+
+Sans `--permanent`, la règle disparaît au redémarrage : pratique pour un essai.
+
+## 5. Vivre avec SELinux
+
+SELinux limite chaque service à ce qu'il est censé toucher. Ne le désactivez pas : comprenez ce qu'il bloque.
+
+```bash
+getenforce
+sudo dnf install -y setroubleshoot-server policycoreutils-python-utils
+sudo ausearch -m avc -ts recent
+sudo sealert -a /var/log/audit/audit.log | less
+```
+
+Les trois cas les plus courants :
+
+```bash
+# Un site rangé dans un dossier inhabituel
+sudo semanage fcontext -a -t httpd_sys_content_t '/srv/web(/.*)?'
+sudo restorecon -Rv /srv/web
+
+# Nginx en reverse proxy : l'autoriser à se connecter ailleurs
+sudo setsebool -P httpd_can_network_connect on
+
+# Un service sur un port non standard
+sudo semanage port -a -t ssh_port_t -p tcp 2222
+```
+
+Pour confirmer que le problème vient de lui, passez en mode permissif avec `sudo setenforce 0`, testez, puis revenez avec `sudo setenforce 1`.
+
+## 6. Interface web
+
+```bash
+sudo dnf install -y cockpit
+sudo systemctl enable --now cockpit.socket
+sudo firewall-cmd --permanent --add-service=cockpit && sudo firewall-cmd --reload
+```
+
+Ouvrez `https://10.10.10.28:9090`.
+
+## 7. Mises à jour automatiques
+
+```bash
+sudo dnf install -y dnf-automatic
+sudo sed -i 's/^apply_updates = no/apply_updates = yes/; s/^upgrade_type = default/upgrade_type = security/' /etc/dnf/automatic.conf
+sudo systemctl enable --now dnf-automatic.timer
+```

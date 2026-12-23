@@ -1,0 +1,77 @@
+---
+/**
+ * Schéma en blocs sur une grille, dessiné à la construction du site (SVG, sans JavaScript).
+ * noeuds : { id, c: colonne, l: ligne, t: titre, s: sous-titre, k: type }
+ * liens  : [de, vers, texte?, 'tirets'?]
+ */
+interface Noeud { id: string; c: number; l: number; t: string; s?: string; k?: 'hote' | 'reseau' | 'externe' | 'service' | 'stock' }
+interface Props { titre: string; noeuds: Noeud[]; liens?: [string, string, string?, string?][]; legende?: string }
+const { titre, noeuds, liens = [], legende } = Astro.props;
+const W = 176, H = 60, PX = 292, PY = 126, M = 6;
+const par = Object.fromEntries(noeuds.map((n) => [n.id, { ...n, x: M + n.c * PX, y: M + n.l * PY }]));
+const largeur = M * 2 + W + PX * Math.max(...noeuds.map((n) => n.c));
+const hauteur = M * 2 + H + PY * Math.max(...noeuds.map((n) => n.l));
+const LT = 7.6, LS = 6.7, LL = 6.6;
+for (const n of noeuds) {
+  if (n.t.length * LT > W - 14) throw new Error(`Schéma « ${titre} » : titre trop long « ${n.t} »`);
+  if ((n.s ?? '').length * LS > W - 14) throw new Error(`Schéma « ${titre} » : sous-titre trop long « ${n.s} »`);
+}
+const traces = liens.map(([a, b, texte, style]) => {
+  const A = par[a], B = par[b];
+  if (!A || !B) throw new Error(`Schéma « ${titre} » : lien inconnu ${a} → ${b}`);
+  const ax = A.x + W / 2, ay = A.y + H / 2, bx = B.x + W / 2, by = B.y + H / 2;
+  let d: string, tx: number, ty: number;
+  if (A.l === B.l) {
+    const s = Math.sign(bx - ax);
+    d = `M${ax + (s * W) / 2} ${ay}H${bx - (s * W) / 2 - s * 3}`; tx = (ax + bx) / 2; ty = ay;
+    if (texte && texte.length * LL + 10 > Math.abs(bx - ax) - W - 8) throw new Error(`Schéma « ${titre} » : texte de lien trop long « ${texte} »`);
+  } else {
+    const s = Math.sign(by - ay);
+    const y1 = ay + (s * H) / 2, y2 = by - (s * H) / 2 - s * 3, my = (y1 + y2) / 2;
+    if (ax === bx) { d = `M${ax} ${y1}V${y2}`; tx = ax; ty = my; }
+    else { d = `M${ax} ${y1}V${my}H${bx}V${y2}`; tx = bx; ty = (my + y2) / 2 - s * 2; }
+  }
+  const l = (texte ?? '').length * LL + 10;
+  tx = Math.max(l / 2, Math.min(largeur - l / 2, tx));
+  return { d, texte, tx, ty, l, tirets: style === 'tirets' };
+});
+const idf = 'f' + titre.replace(/[^a-z0-9]/gi, '').slice(0, 24) + noeuds.length;
+---
+<figure class="schema not-content">
+  <div class="defile" tabindex="0" role="group" aria-label={titre}>
+    <svg viewBox={`0 0 ${largeur} ${hauteur}`} style={`min-width:${Math.min(largeur * 0.72, 620)}px;max-width:${largeur}px`} role="img" aria-label={`${titre}. ${liens.map(([a, b, t]) => `${par[a].t} vers ${par[b].t}${t ? ` : ${t}` : ''}`).join('. ')}`}>
+      <defs><marker id={idf} viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" class="pointe" /></marker></defs>
+      {traces.map((t) => <path d={t.d} class:list={['fil', { tirets: t.tirets }]} marker-end={`url(#${idf})`} />)}
+      {Object.values(par).map((n) => (
+        <g class={n.k ?? 'hote'}>
+          <rect x={n.x} y={n.y} width={W} height={H} rx={n.k === 'externe' || n.k === 'reseau' ? 30 : 4} />
+          <text x={n.x + W / 2} y={n.y + (n.s ? 26 : 35)} class="t">{n.t}</text>
+          {n.s && <text x={n.x + W / 2} y={n.y + 45} class="s">{n.s}</text>}
+        </g>
+      ))}
+      {traces.filter((t) => t.texte).map((t) => (
+        <g><rect x={t.tx - t.l / 2} y={t.ty - 10} width={t.l} height="20" class="fond" /><text x={t.tx} y={t.ty + 4.5} class="l">{t.texte}</text></g>
+      ))}
+    </svg>
+  </div>
+  <figcaption>{legende ?? titre}</figcaption>
+</figure>
+<style>
+  .schema { margin: 1.5rem 0; }
+  .defile { overflow-x: auto; padding-block: 2px; }
+  svg { display: block; width: 100%; height: auto; }
+  rect { fill: var(--sl-color-gray-6); stroke: var(--sl-color-gray-4); stroke-width: 1.5; }
+  .externe rect { fill: none; stroke-dasharray: 5 4; }
+  .reseau rect { fill: var(--sl-color-accent-low); stroke: var(--sl-color-accent); }
+  .service rect { fill: var(--sl-color-black); stroke: var(--sl-color-accent); }
+  .stock rect { fill: var(--sl-color-black); stroke: var(--sl-color-gray-3); stroke-width: 2.5; }
+  rect.fond { fill: var(--sl-color-bg); stroke: none; }
+  text { text-anchor: middle; fill: var(--sl-color-white); font-family: var(--__sl-font); }
+  .t { font-size: 14.5px; font-weight: 700; }
+  .s { font-size: 12.5px; fill: var(--sl-color-gray-2); }
+  .l { font-size: 12.5px; fill: var(--sl-color-gray-2); }
+  .fil { fill: none; stroke: var(--sl-color-gray-3); stroke-width: 1.6; }
+  .fil.tirets { stroke-dasharray: 5 4; }
+  .pointe { fill: var(--sl-color-gray-3); }
+  figcaption { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); margin-top: 0.6rem; }
+</style>

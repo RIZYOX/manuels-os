@@ -1,0 +1,40 @@
+---
+import { categories, outils } from '@data/outils.mjs';
+---
+<div class="catalogue not-content">
+  <div class="filtres" role="group" aria-label="Filtrer par catégorie">
+    <button type="button" class="bouton" data-cat="" aria-pressed="true">Tous ({outils.length})</button>
+    {categories.map((c) => <button type="button" class="bouton" data-cat={c} aria-pressed="false">{c}</button>)}
+  </div>
+  <div class="defile" tabindex="0" role="region" aria-label="Outils">
+    <table>
+      <thead><tr><th>Outil</th><th>À quoi ça sert</th><th>Quand s’en servir</th><th>Tourne sur</th></tr></thead>
+      <tbody>
+        {outils.map(([nom, cat, quoi, quand, ou, url, guide]) => (
+          <tr data-cat={cat}>
+            <th scope="row"><a href={url}>{nom}</a>{guide && <a class="guide" href={guide}>Voir le guide<span class="sr-only"> pour {nom}</span></a>}</th>
+            <td>{quoi}</td><td>{quand}</td><td>{ou}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</div>
+<script>
+  const boutons = [...document.querySelectorAll('.filtres [data-cat]')];
+  boutons.forEach((b) => b.addEventListener('click', () => {
+    boutons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll('.catalogue tbody tr').forEach((l) => { l.hidden = !!b.dataset.cat && l.dataset.cat !== b.dataset.cat; });
+  }));
+</script>
+<style>
+  .filtres { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }
+  .filtres [aria-pressed='true'] { background: var(--sl-color-white); color: var(--sl-color-black); border-color: var(--sl-color-white); }
+  .defile { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 40rem; font-size: var(--sl-text-sm); line-height: 1.45; }
+  thead th { text-align: start; color: var(--sl-color-gray-3); font-weight: 400; border-bottom: 2px solid var(--sl-color-white); padding: 0.4rem 1rem 0.4rem 0; }
+  tbody :is(th, td) { text-align: start; vertical-align: top; padding: 0.7rem 1rem 0.7rem 0; border-bottom: 1px solid var(--sl-color-gray-5); }
+  tbody th { width: 11rem; }
+  tbody th a { color: var(--sl-color-white); font-weight: 700; font-size: var(--sl-text-base); }
+  .guide { display: block; font-size: var(--sl-text-sm) !important; font-weight: 400 !important; color: var(--sl-color-text-accent) !important; }
+</style>

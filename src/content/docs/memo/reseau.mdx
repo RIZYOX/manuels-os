@@ -1,0 +1,88 @@
+---
+title: Méthode de dépannage réseau
+description: Six questions dans l'ordre pour trouver où ça coince, sous Windows et Linux.
+---
+import { Schema, Aside, Tabs, TabItem } from '@c';
+
+Avancez dans l'ordre et arrêtez-vous à la première étape qui échoue : le problème est là.
+
+<Schema titre="Du câble jusqu'à l'application" noeuds={[
+  {id:'a',c:0,l:0,t:'1. Lien',s:'câble, Wi-Fi'},
+  {id:'b',c:1,l:0,t:'2. Adresse',s:'IP et masque'},
+  {id:'c',c:2,l:0,t:'3. Passerelle',s:'ping 10.10.10.1'},
+  {id:'d',c:2,l:1,t:'4. Internet',s:'ping 1.1.1.1'},
+  {id:'e',c:1,l:1,t:'5. DNS',s:'nom vers adresse'},
+  {id:'f',c:0,l:1,t:'6. Port',s:'service ouvert ?'},
+]} liens={[['a','b'],['b','c'],['c','d'],['d','e'],['e','f']]} />
+
+<Tabs syncKey="poste">
+<TabItem label="Windows">
+```powershell
+Get-NetAdapter                                   # 1. Status = Up ?
+Get-NetIPConfiguration                           # 2. adresse, passerelle, DNS
+Test-Connection 10.10.10.1 -Count 2              # 3.
+Test-Connection 1.1.1.1 -Count 2                 # 4.
+Resolve-DnsName www.debian.org                   # 5.
+Test-NetConnection www.debian.org -Port 443      # 6.
+```
+</TabItem>
+<TabItem label="Linux">
+```bash
+ip -br link                        # 1. UP ?
+ip -br address; ip route           # 2. adresse et passerelle
+ping -c 2 10.10.10.1               # 3.
+ping -c 2 1.1.1.1                  # 4.
+dig +short www.debian.org          # 5.
+nc -vz www.debian.org 443          # 6.
+```
+</TabItem>
+</Tabs>
+
+## Lire le résultat
+
+| Ce que vous voyez | Cause probable | Où agir |
+|---|---|---|
+| Adresse en `169.254.x.x` | Aucun DHCP n'a répondu | Serveur DHCP, VLAN, relais |
+| La passerelle ne répond pas | Mauvais VLAN, câble ou masque | Switch, pont Proxmox |
+| `1.1.1.1` ne répond pas, la passerelle oui | Pas de route ou pas de NAT | Pare-feu, box |
+| `1.1.1.1` répond, les noms non | DNS | `nslookup www.debian.org 1.1.1.1` pour confirmer |
+| « Connection refused » | Machine jointe, mais service arrêté | `systemctl status`, `ss -tulpn` |
+| « Timed out » | Un pare-feu jette le paquet | Règles du serveur, puis d'OPNsense |
+| Marche par IP, pas par nom | DNS ou suffixe de domaine | Enregistrement, option DHCP 15 |
+| Marche une fois sur deux | Adresse en double | `arping`, baux DHCP |
+
+<Aside type="tip" title="« Refused » ou « timed out » ?">La différence fait gagner beaucoup de temps. *Refused* : la machine a répondu non, donc le réseau fonctionne. *Timed out* : personne n'a répondu.</Aside>
+
+## Regarder les paquets passer
+
+Quand la configuration semble juste, vérifiez si le paquet arrive :
+
+```bash
+sudo tcpdump -ni any port 53
+sudo tcpdump -ni ens18 'port 67 or port 68'
+sudo tcpdump -ni ens18 host 10.10.10.10 -w capture.pcap
+```
+
+- Rien n'arrive : le problème est **avant** cette machine.
+- La demande arrive sans réponse : le problème est **sur** cette machine.
+- La réponse part et n'arrive pas : cherchez la **route de retour**.
+
+Le fichier `.pcap` s'ouvre dans [Wireshark](https://www.wireshark.org/). Sur OPNsense : *Interfaces → Diagnostics → Packet capture*.
+
+## Chercher où ça s'arrête
+
+```bash
+mtr -n 1.1.1.1
+tracepath -n 1.1.1.1
+```
+
+Un saut qui ne répond pas n'est pas forcément en panne : beaucoup de routeurs ignorent ces paquets. Seul compte le dernier saut atteint.
+
+## Vitesse
+
+```bash
+iperf3 -s                       # sur le serveur
+iperf3 -c 10.10.10.50 -P 4      # sur le client
+```
+
+Autour de 940 Mbit/s, un lien gigabit est en pleine forme. Autour de 94, un câble abîmé l'a fait retomber à 100 Mbit/s.

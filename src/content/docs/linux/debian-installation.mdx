@@ -1,0 +1,100 @@
+---
+title: Installer Debian 13
+description: Installation minimale pas à pas, partitions, IP fixe et premier démarrage.
+---
+import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="dhcp01" ip="10.10.10.20" version="Debian 13.8 « Trixie »" niveau={1} vm="1 à 2 cœurs, 1 Go, 16 Go"
+  prerequis={[['Clé USB ou VM','/commencer/cle-usb/']]}
+  sources={[["Manuel d'installation",'https://www.debian.org/releases/trixie/amd64/'],['Télécharger','https://www.debian.org/CD/netinst/']]} />
+
+Prenez l'image **netinst** : elle tient sur une petite clé et télécharge des paquets déjà à jour.
+
+## 1. Langue et réseau
+
+<Etapes>
+1. Au démarrage, choisissez **Graphical install**.
+
+   <Ecran genre="texte" titre="Debian GNU/Linux installer menu" choix={['*Graphical install','Install','Advanced options']} />
+
+2. Langue **Français**, pays **France**, clavier **Français**.
+
+3. Donnez un nom à la machine et votre domaine.
+
+   <Ecran titre="Configurer le réseau" champs={[['Nom de machine','dhcp01'],['Domaine','ad.exemple.fr']]} boutons={['Revenir en arrière','*Continuer']} />
+</Etapes>
+
+## 2. Comptes
+
+**Laissez le mot de passe de `root` vide.** Debian installe alors `sudo` et donne les droits d'administration à votre compte. C'est plus sûr, et les guides de ce site partent de là.
+
+<Ecran titre="Créer les utilisateurs et choisir les mots de passe" champs={[['Mot de passe du superutilisateur','(laisser vide)'],["Identifiant pour le compte utilisateur",'adminlab'],['Mot de passe','••••••••••••']]} boutons={['*Continuer']} />
+
+## 3. Disque
+
+<Ecran titre="Partitionner les disques" choix={['Assisté - utiliser un disque entier','*Assisté - utiliser tout un disque avec LVM','Assisté - utiliser tout un disque avec LVM chiffré','Manuel']} boutons={['*Continuer']} legende="LVM permet d'agrandir le disque plus tard sans réinstaller." />
+
+| Schéma | Quand |
+|---|---|
+| Tout dans une seule partition | Petite VM, début facile |
+| Partition `/home` séparée | Poste de travail |
+| Partitions `/home`, `/var` et `/tmp` séparées | Serveur : des journaux trop gros ne bloquent pas le système |
+
+Le chiffrement demande une phrase secrète **à chaque démarrage**. Parfait pour un portable, gênant pour un serveur sans écran.
+
+## 4. Logiciels
+
+<Ecran titre="Sélection des logiciels" champs={[['Environnement de bureau Debian','non'],['… GNOME','non'],['Serveur web','non'],['Serveur SSH','oui'],['Utilitaires usuels du système','oui']]} boutons={['*Continuer']} legende="Un serveur n'a pas besoin de bureau : moins de mémoire, moins de failles." />
+
+Installez enfin **GRUB** sur le disque proposé, puis redémarrez.
+
+## 5. Mettre une IP fixe
+
+Connectez-vous et trouvez le nom de la carte :
+
+```bash
+ip -br address
+```
+
+Ici, elle s'appelle `ens18`. Remplacez le contenu de `/etc/network/interfaces` :
+
+```ini title="/etc/network/interfaces"
+source /etc/network/interfaces.d/*
+
+auto lo
+iface lo inet loopback
+
+auto ens18
+iface ens18 inet static
+    address 10.10.10.20/24
+    gateway 10.10.10.1
+```
+
+Puis le DNS, et on applique :
+
+```bash
+echo 'nameserver 10.10.10.1' | sudo tee /etc/resolv.conf
+sudo systemctl restart networking
+```
+
+<Aside type="caution" title="À distance, gardez une issue">Si l'adresse change, votre connexion SSH se coupe : reconnectez-vous sur la nouvelle. En cas d'erreur, utilisez la console de Proxmox. Le [générateur IP fixe](/outils/ip-fixe/) évite les fautes de frappe.</Aside>
+
+## 6. Vérifier
+
+```bash
+cat /etc/debian_version
+ping -c 3 1.1.1.1
+ping -c 3 deb.debian.org
+sudo apt update && sudo apt full-upgrade -y
+```
+
+- Le premier `ping` échoue : problème d'adresse ou de passerelle.
+- Seul le second échoue : problème de DNS.
+
+## Si ça ne marche pas
+
+- **« sudo : commande introuvable ».** Vous aviez mis un mot de passe à `root`. Connectez-vous avec `su -`, puis `apt install sudo` et `adduser adminlab sudo`. Reconnectez-vous.
+- **Le Wi-Fi n'est pas détecté.** Depuis Debian 12, les micrologiciels sont inclus. Utilisez tout de même un câble pour un serveur.
+- **`apt` cherche un CD.** Supprimez la ligne `cdrom` dans `/etc/apt/sources.list`.
+
+**Ensuite :** [premiers réglages et SSH](/linux/premiers-reglages/).

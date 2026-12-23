@@ -1,0 +1,98 @@
+---
+title: Serveur DNS (Unbound)
+description: Un résolveur privé, rapide et validé par DNSSEC, avec vos noms internes.
+---
+import { Fiche, Schema, Aside } from '@c';
+
+<Fiche hote="dhcp01" ip="10.10.10.20" version="Unbound 1.26 (paquets Debian 13)" niveau={2} vm="1 cœur, 512 Mo"
+  prerequis={[['Debian installé','/linux/debian-installation/']]} sources={[['Unbound','https://unbound.docs.nlnetlabs.nl/']]} />
+
+Unbound interroge directement les serveurs qui font autorité, sans passer par Google ou votre fournisseur. Il garde les réponses en mémoire, donc la deuxième demande est immédiate.
+
+<Schema titre="Le trajet d'une question DNS" noeuds={[
+  {id:'pc',c:0,l:0,t:'PC',s:'www.debian.org ?',k:'externe'},
+  {id:'u',c:1,l:0,t:'Unbound',s:'cache + DNSSEC'},
+  {id:'r',c:2,l:0,t:'Racine',s:'qui gère .org ?',k:'service'},
+  {id:'t',c:2,l:1,t:'Serveur .org',s:'qui gère debian ?',k:'service'},
+  {id:'a',c:1,l:1,t:'Serveur debian.org',s:"voici l'adresse",k:'service'},
+]} liens={[['pc','u'],['u','r','1'],['r','t','2'],['t','a','3'],['a','u','réponse']]} />
+
+## 1. Installer
+
+```bash
+sudo apt install -y unbound dns-root-data dnsutils
+```
+
+## 2. Configurer
+
+```yaml title="/etc/unbound/unbound.conf.d/lab.conf"
+server:
+    interface: 0.0.0.0
+    interface: ::0
+    access-control: 127.0.0.0/8 allow
+    access-control: 10.10.10.0/24 allow
+    access-control: 0.0.0.0/0 refuse
+
+    # Confidentialité
+    hide-identity: yes
+    hide-version: yes
+    qname-minimisation: yes
+
+    # Performance
+    prefetch: yes
+    cache-min-ttl: 60
+    msg-cache-size: 64m
+    rrset-cache-size: 128m
+
+    # Refuser qu'un domaine public pointe vers une adresse privée
+    private-address: 10.0.0.0/8
+    private-address: 172.16.0.0/12
+    private-address: 192.168.0.0/16
+    private-domain: "exemple.fr"
+
+    # Vos noms internes
+    local-zone: "lab.exemple.fr." static
+    local-data: "nas.lab.exemple.fr. IN A 10.10.10.50"
+    local-data: "docker.lab.exemple.fr. IN A 10.10.10.30"
+    local-data-ptr: "10.10.10.50 nas.lab.exemple.fr"
+```
+
+<Aside type="danger" title="Ne l'ouvrez pas à Internet">Un résolveur public sert à amplifier des attaques contre d'autres. Les lignes `access-control` limitent les réponses à votre réseau, et votre pare-feu ne doit pas laisser entrer le port 53.</Aside>
+
+## 3. Vérifier et démarrer
+
+```bash
+sudo unbound-checkconf
+sudo systemctl restart unbound
+dig @127.0.0.1 www.debian.org +short
+dig @127.0.0.1 nas.lab.exemple.fr +short
+```
+
+Contrôlez DNSSEC : le premier nom doit répondre, le second doit échouer avec `SERVFAIL`.
+
+```bash
+dig @127.0.0.1 internetsociety.org +dnssec | grep flags     # cherchez « ad »
+dig @127.0.0.1 dnssec-failed.org | grep status              # SERVFAIL attendu
+```
+
+Si `ufw` est actif : `sudo ufw allow from 10.10.10.0/24 to any port 53`. Indiquez ensuite `10.10.10.20` comme DNS dans votre [DHCP](/linux/dhcp-kea/).
+
+## 4. Avec Active Directory
+
+Les PC du domaine doivent interroger le contrôleur. Pour qu'Unbound sache aussi résoudre le domaine, ajoutez :
+
+```yaml title="/etc/unbound/unbound.conf.d/ad.conf"
+server:
+    domain-insecure: "ad.exemple.fr"
+    private-domain: "ad.exemple.fr"
+
+stub-zone:
+    name: "ad.exemple.fr"
+    stub-addr: 10.10.10.10
+```
+
+## Si ça ne marche pas
+
+- **« address already in use ».** Un autre service occupe le port 53 : `sudo ss -tulpn | grep ':53 '`. Sur Ubuntu, c'est `systemd-resolved`.
+- **« REFUSED ».** L'adresse du client n'est dans aucun `access-control`.
+- **Tout renvoie `SERVFAIL`.** L'heure du serveur est fausse, ce qui invalide les signatures : `timedatectl`.

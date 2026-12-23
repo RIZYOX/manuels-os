@@ -1,0 +1,99 @@
+---
+title: Commandes PowerShell
+description: Les commandes Windows les plus utiles, avec la méthode pour trouver les autres.
+---
+
+## Trouver une commande
+
+```powershell
+Get-Command *Dhcp*Scope*
+Get-Help New-ADUser -Examples
+Get-ADUser amartin -Properties * | Get-Member
+```
+
+Trois commandes suffisent pour découvrir toutes les autres : **Get-Command** cherche, **Get-Help** explique, **Get-Member** montre ce que contient un objet.
+
+## Système
+
+| Je veux | Commande |
+|---|---|
+| Version de Windows | `Get-ComputerInfo OsName, OsBuildNumber` |
+| Dernier démarrage | `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime` |
+| Place disque | `Get-Volume` |
+| Programmes gourmands | `Get-Process \| Sort-Object CPU -Descending \| Select-Object -First 10` |
+| Services arrêtés qui devraient tourner | `Get-Service \| Where-Object { $_.StartType -eq 'Automatic' -and $_.Status -ne 'Running' }` |
+| Rôles installés | `Get-WindowsFeature \| Where-Object Installed` |
+| Correctifs récents | `Get-HotFix \| Sort-Object InstalledOn -Descending` |
+
+## Journaux
+
+```powershell
+# Erreurs système des dernières 24 heures
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-1) } |
+  Select-Object TimeCreated, ProviderName, Id, Message | Format-List
+
+# Pourquoi le serveur a redémarré
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1074, 6008 } -MaxEvents 10
+```
+
+## Réseau
+
+| Je veux | Commande |
+|---|---|
+| Ma configuration | `Get-NetIPConfiguration` |
+| Tester un port | `Test-NetConnection dc01 -Port 389` |
+| Ports en écoute | `Get-NetTCPConnection -State Listen \| Sort-Object LocalPort` |
+| Quel programme tient ce port | `Get-Process -Id (Get-NetTCPConnection -LocalPort 443).OwningProcess` |
+| Vider le cache DNS | `Clear-DnsClientCache` |
+| Ouvrir un port | `New-NetFirewallRule -DisplayName 'App' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow` |
+
+## Active Directory
+
+| Je veux | Commande |
+|---|---|
+| Comptes verrouillés | `Search-ADAccount -LockedOut` |
+| Débloquer | `Unlock-ADAccount amartin` |
+| Changer un mot de passe | `Set-ADAccountPassword amartin -Reset -NewPassword (Read-Host -AsSecureString)` |
+| Comptes inactifs depuis 90 jours | `Search-ADAccount -AccountInactive -TimeSpan 90 -UsersOnly` |
+| Groupes d'une personne | `Get-ADPrincipalGroupMembership amartin \| Select-Object Name` |
+| État de la réplication | `repadmin /replsummary` |
+
+## Écrire un script propre
+
+```powershell title="C:\Scripts\exemple.ps1"
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [Parameter(Mandatory)][string]$Dossier,
+    [ValidateRange(1, 3650)][int]$Jours = 30
+)
+$ErrorActionPreference = 'Stop'
+
+$limite = (Get-Date).AddDays(-$Jours)
+Get-ChildItem -LiteralPath $Dossier -File -Recurse |
+    Where-Object LastWriteTime -lt $limite |
+    ForEach-Object {
+        if ($PSCmdlet.ShouldProcess($_.FullName, 'Supprimer')) {
+            Remove-Item -LiteralPath $_.FullName
+        }
+    }
+```
+
+Lancez-le d'abord avec `-WhatIf` : il montre ce qu'il supprimerait, sans rien toucher.
+
+## Programmer une tâche
+
+```powershell
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument '-NoProfile -File C:\Scripts\exemple.ps1 -Dossier D:\Temp -Jours 30'
+$quand = New-ScheduledTaskTrigger -Daily -At 03:00
+Register-ScheduledTask -TaskName 'Nettoyage' -Action $action -Trigger $quand -User 'SYSTEM' -RunLevel Highest
+```
+
+## « L'exécution de scripts est désactivée »
+
+```powershell
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+Unblock-File C:\Scripts\exemple.ps1
+```

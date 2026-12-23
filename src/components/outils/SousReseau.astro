@@ -1,0 +1,64 @@
+<div class="outil not-content" id="outil-sr">
+  <form>
+    <div class="champs">
+      <label>Adresse et masque<input name="cidr" value="10.10.10.0/24" spellcheck="false" autocomplete="off" /></label>
+      <label>Découper en<select name="parts"><option value="1">Ne pas découper</option><option value="2">2 sous-réseaux</option><option value="4">4 sous-réseaux</option><option value="8">8 sous-réseaux</option><option value="16">16 sous-réseaux</option></select></label>
+    </div>
+  </form>
+  <p class="erreur" role="alert"></p>
+  <div data-resultat>
+    <dl>
+      <div><dt>Réseau</dt><dd data-r="reseau"></dd></div>
+      <div><dt>Masque</dt><dd data-r="masque"></dd></div>
+      <div><dt>Première machine</dt><dd data-r="premiere"></dd></div>
+      <div><dt>Dernière machine</dt><dd data-r="derniere"></dd></div>
+      <div><dt>Diffusion</dt><dd data-r="fin"></dd></div>
+      <div><dt>Machines possibles</dt><dd data-r="hotes"></dd></div>
+      <div><dt>Masque inversé</dt><dd data-r="inverse"></dd></div>
+      <div><dt>Type d’adresse</dt><dd data-r="nature"></dd></div>
+    </dl>
+    <div class="table" hidden><table><thead><tr><th>Sous-réseau</th><th>Machines</th><th>Nombre</th></tr></thead><tbody></tbody></table></div>
+  </div>
+</div>
+<script>
+  import { analyserCidr, decouper, nature, nombreVersIp } from '@lib/reseau.js';
+  import { adapter, lireLab } from '@lib/lab.js';
+  const racine = document.getElementById('outil-sr');
+  const form = racine.querySelector('form');
+  const champ = form.elements.cidr;
+  const table = racine.querySelector('.table');
+  const nb = new Intl.NumberFormat('fr-FR');
+  function maj() {
+    const r = analyserCidr(champ.value);
+    const parts = Number(form.elements.parts.value);
+    const morceaux = r && parts > 1 ? decouper(r, parts) : [];
+    racine.querySelector('.erreur').textContent = !r ? 'Écrivez une adresse IPv4 et son masque, comme 192.168.1.0/24.' : morceaux === null ? 'Ce réseau est trop petit pour ce découpage.' : '';
+    racine.querySelector('[data-resultat]').hidden = !r;
+    if (!r) return;
+    const v = {
+      reseau: `${nombreVersIp(r.reseau)}/${r.prefixe}`, masque: r.masque, inverse: r.inverse,
+      premiere: nombreVersIp(r.premiere), derniere: nombreVersIp(r.derniere),
+      fin: r.prefixe >= 31 ? 'aucune' : nombreVersIp(r.fin), hotes: nb.format(r.hotes), nature: nature(r.reseau),
+    };
+    for (const [c, t] of Object.entries(v)) racine.querySelector(`[data-r="${c}"]`).textContent = t;
+    table.hidden = !morceaux?.length;
+    table.querySelector('tbody').replaceChildren(...(morceaux ?? []).map((m) => {
+      const tr = document.createElement('tr');
+      for (const t of [`${nombreVersIp(m.reseau)}/${m.prefixe}`, `${nombreVersIp(m.premiere)} à ${nombreVersIp(m.derniere)}`, nb.format(m.hotes)]) tr.append(Object.assign(document.createElement('td'), { textContent: t }));
+      return tr;
+    }));
+  }
+  let touche = false;
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('input', (e) => { if (e.target === champ) touche = true; maj(); });
+  const poser = (lab) => { if (!touche) champ.value = adapter(champ.defaultValue, lab); maj(); };
+  document.addEventListener('lab:change', (e) => poser(e.detail));
+  poser(lireLab());
+</script>
+<style>
+  .table { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--sl-text-sm); }
+  th { text-align: start; color: var(--sl-color-gray-3); font-weight: 400; }
+  :is(th, .table :global(td)) { padding: 0.4rem 0.9rem 0.4rem 0; border-bottom: 1px solid var(--sl-color-gray-5); }
+  .table :global(td) { font-family: var(--__sl-font-mono); white-space: nowrap; }
+</style>

@@ -1,0 +1,89 @@
+---
+title: Commandes Linux
+description: L'essentiel pour administrer un serveur, classé par ce que vous voulez faire.
+---
+
+## Fichiers
+
+| Je veux | Commande |
+|---|---|
+| Trouver un fichier par son nom | `sudo find / -xdev -iname '*kea*'` |
+| Trouver un texte dans un dossier | `grep -rn 'server_name' /etc/nginx/` |
+| Voir les dossiers les plus lourds | `sudo du -xh --max-depth=1 / \| sort -h` |
+| Suivre un journal en direct | `tail -f /var/log/nginx/error.log` |
+| Copier vers un serveur, en reprenant si ça coupe | `rsync -avP dossier/ adminlab@10.10.10.30:/srv/` |
+| Comparer deux fichiers | `diff -u ancien nouveau` |
+
+## Droits
+
+| Je veux | Commande |
+|---|---|
+| Donner un dossier à un compte | `sudo chown -R alice:famille dossier` |
+| Lecture et écriture au groupe | `chmod -R g+rwX dossier` |
+| Comprendre un chemin refusé | `namei -l /srv/web/index.html` |
+
+`chmod 777` n'est jamais la bonne réponse : cherchez plutôt quel compte fait tourner le service.
+
+## Services
+
+| Je veux | Commande |
+|---|---|
+| Voir l'état d'un service | `systemctl status nginx` |
+| Le démarrer maintenant et à chaque démarrage | `sudo systemctl enable --now nginx` |
+| Lire ses journaux récents | `journalctl -u nginx -e --since '1 hour ago'` |
+| Lister ce qui a échoué | `systemctl --failed` |
+| Voir les tâches planifiées | `systemctl list-timers` et `crontab -l` |
+| Limiter la taille des journaux | `sudo journalctl --vacuum-size=500M` |
+
+## Ressources
+
+| Je veux | Commande |
+|---|---|
+| Voir la charge | `htop` |
+| Mémoire libre (colonne *available*) | `free -h` |
+| Place disque et inodes | `df -h` et `df -i` |
+| Quel programme écrit sur le disque | `sudo iotop -o` |
+| Pourquoi la machine a redémarré | `last -x \| head` et `journalctl -b -1 -e` |
+| Un programme a-t-il été tué faute de mémoire | `journalctl -k -g 'out of memory'` |
+
+## Réseau
+
+| Je veux | Commande |
+|---|---|
+| Adresses et routes | `ip -br a` et `ip r` |
+| Ports ouverts et leur programme | `sudo ss -tulpn` |
+| Mon adresse publique | `curl -4 ifconfig.me` |
+| Tester une page avec ses en-têtes | `curl -vI https://www.exemple.fr` |
+| Voir un certificat | `openssl s_client -connect www.exemple.fr:443 -servername www.exemple.fr </dev/null \| openssl x509 -noout -dates` |
+
+## Paquets (Debian, Ubuntu)
+
+| Je veux | Commande |
+|---|---|
+| Tout mettre à jour | `sudo apt update && sudo apt full-upgrade` |
+| Savoir quel paquet a posé ce fichier | `dpkg -S /usr/sbin/nginx` |
+| Bloquer une version | `sudo apt-mark hold docker-ce` |
+| Réparer une installation interrompue | `sudo dpkg --configure -a && sudo apt -f install` |
+| Voir l'historique | `less /var/log/apt/history.log` |
+
+## Le disque est plein
+
+```bash
+df -h
+sudo du -xh --max-depth=2 /var | sort -h | tail
+sudo journalctl --vacuum-size=200M
+sudo apt clean && sudo apt autoremove --purge
+sudo lsof +L1        # fichiers supprimés mais encore ouverts
+```
+
+Si `df` et `du` ne donnent pas le même total, la dernière commande trouve le responsable : redémarrez le service concerné.
+
+## Travailler sans perdre sa session
+
+`tmux` garde vos commandes en vie si la connexion coupe.
+
+| Touches | Effet |
+|---|---|
+| `tmux new -s maj` | Ouvrir une session nommée |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> puis <kbd>D</kbd> | S'en détacher |
+| `tmux attach -t maj` | La retrouver |

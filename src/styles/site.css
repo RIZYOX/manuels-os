@@ -1,0 +1,126 @@
+/* Identité : manuel d'atelier + étiquettes Dymo collées sur les machines. */
+:root {
+  --sl-font: 'Atkinson Hyperlegible Next Variable';
+  --sl-font-mono: 'Atkinson Hyperlegible Mono Variable';
+  --titre: 'Archivo Variable', var(--__sl-font);
+  --ruban: #ffd21f;
+  --ruban-encre: #17190f;
+  --ok: #2fbf78;
+  --sl-content-width: 50rem;
+  --sl-sidebar-width: 18.5rem;
+  --sl-text-h1: 2.5rem;
+}
+:root, :root[data-theme='dark'] {
+  --sl-color-accent-low: #10313a;
+  --sl-color-accent: #1f7f93;
+  --sl-color-accent-high: #8fd8e6;
+  --sl-color-white: #f3f7f6;
+  --sl-color-gray-1: #dfe7e5;
+  --sl-color-gray-2: #b9c5c2;
+  --sl-color-gray-3: #8a9995;
+  --sl-color-gray-4: #4c5a57;
+  --sl-color-gray-5: #2b3735;
+  --sl-color-gray-6: #1b2523;
+  --sl-color-gray-7: #151d1c;
+  --sl-color-black: #111817;
+  --chassis: #1b2523;
+  --chassis-bord: #34423f;
+  --ok-texte: #5fdd9e;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #d3ebf0;
+  --sl-color-accent: #0c6478;
+  --sl-color-accent-high: #0a4654;
+  --sl-color-white: #15201e;
+  --sl-color-gray-1: #202d2a;
+  --sl-color-gray-2: #33423f;
+  --sl-color-gray-3: #566562;
+  --sl-color-gray-4: #84928f;
+  --sl-color-gray-5: #c3cdca;
+  --sl-color-gray-6: #e6ecea;
+  --sl-color-gray-7: #f1f5f4;
+  --sl-color-black: #fbfcfc;
+  --chassis: #e6ecea;
+  --chassis-bord: #b4c0bd;
+  --ok-texte: #11663f;
+}
+
+h1, h2, h3, h4, .site-title {
+  font-family: var(--titre);
+  font-stretch: 88%;
+  letter-spacing: -0.012em;
+  word-spacing: 0.08em;
+  text-wrap: balance;
+}
+h1 { font-weight: 780; }
+h2, h3 { font-weight: 700; }
+.site-title { font-weight: 800; color: var(--sl-color-white); }
+.sl-markdown-content .sl-heading-wrapper.level-h2 {
+  border-top: 2px solid var(--sl-color-white);
+  padding-top: 0.7rem;
+  margin-top: 3.25rem !important;
+}
+.sl-markdown-content :is(th, td) { vertical-align: top; }
+.sl-markdown-content table { font-size: var(--sl-text-sm); font-variant-numeric: tabular-nums; }
+.sl-markdown-content a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--ruban); outline-offset: 2px; border-radius: 2px; }
+
+/* L'étiquette : seul usage du jaune dans le site. */
+.etiquette {
+  display: inline-flex;
+  gap: 0.9em;
+  background: var(--ruban);
+  color: var(--ruban-encre);
+  font-family: var(--__sl-font-mono);
+  font-weight: 650;
+  font-size: 0.8125rem;
+  line-height: 1;
+  padding: 0.45em 0.7em;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.bouton {
+  font: inherit;
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--sl-color-white);
+  background: transparent;
+  border: 1.5px solid var(--sl-color-gray-4);
+  border-radius: 4px;
+  padding: 0.45rem 0.8rem;
+  line-height: 1.2;
+}
+.bouton:hover { border-color: var(--sl-color-white); }
+.bouton.plein { background: var(--sl-color-white); color: var(--sl-color-black); border-color: var(--sl-color-white); }
+
+/* Formulaires (outils + fenêtre « Mon lab ») */
+.champs { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); }
+.champs label { display: grid; gap: 0.25rem; font-size: var(--sl-text-sm); font-weight: 600; margin: 0 !important; align-content: start; }
+.champs small { font-weight: 400; color: var(--sl-color-gray-3); }
+.champs :is(input, select) {
+  font: inherit; font-weight: 400; font-family: var(--__sl-font-mono);
+  color: var(--sl-color-white); background: var(--sl-color-black);
+  border: 1.5px solid var(--sl-color-gray-4); border-radius: 4px; padding: 0.5rem 0.6rem; min-width: 0; width: 100%;
+}
+.champs [aria-invalid='true'] { border-color: #d4483b; }
+.outil { border: 1.5px solid var(--chassis-bord); border-radius: 6px; padding: clamp(1rem, 3vw, 1.5rem); background: var(--sl-color-gray-7); }
+.outil > * + * { margin-top: 1rem !important; }
+.outil .erreur { color: #b8372b; font-weight: 600; font-size: var(--sl-text-sm); }
+:root[data-theme='dark'] .outil .erreur { color: #ff9d92; }
+.outil .erreur:empty { display: none; }
+.outil pre.sortie {
+  background: var(--sl-color-black); border: 1px solid var(--chassis-bord); border-radius: 4px;
+  padding: 0.9rem 1rem; overflow-x: auto; font-size: 0.85rem; line-height: 1.55; font-family: var(--__sl-font-mono); tab-size: 2;
+}
+.outil dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.75rem 1.25rem; }
+.outil dl > div { margin: 0 !important; }
+.outil dt { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); font-weight: 400; }
+.outil dd { margin: 0; font-family: var(--__sl-font-mono); font-size: 1.05rem; overflow-wrap: anywhere; }
+
+/* Coche des guides terminés dans le menu */
+.sidebar-content a[data-fini]::after { content: '✓'; color: var(--ok-texte); font-weight: 700; margin-inline-start: 0.4em; }
+.sidebar-content a[aria-current='page'][data-fini]::after { color: inherit; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

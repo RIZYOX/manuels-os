@@ -1,0 +1,116 @@
+---
+title: IIS et certificats
+description: Héberger un site, passer en HTTPS et monter une autorité de certification interne.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025, IIS 10" niveau={2}
+  prerequis={[['Windows Server installé','/windows/installation/']]}
+  sources={[['IIS','https://learn.microsoft.com/iis/'],['AD CS','https://learn.microsoft.com/windows-server/identity/ad-cs/']]} />
+
+## 1. Installer IIS
+
+```powershell
+Install-WindowsFeature Web-Server -IncludeManagementTools
+Get-Service W3SVC
+```
+
+Ouvrez `http://10.10.10.12` : la page bleue d'IIS s'affiche.
+
+## 2. Créer un site
+
+```powershell
+Import-Module WebAdministration
+$racine = 'D:\Sites\intranet'
+New-Item $racine -ItemType Directory -Force
+Set-Content "$racine\index.html" '<h1>Intranet</h1>' -Encoding UTF8
+
+New-WebAppPool -Name 'intranet'
+New-Website -Name 'intranet' -PhysicalPath $racine -ApplicationPool 'intranet' `
+  -Port 80 -HostHeader 'intranet.ad.exemple.fr'
+
+# Le pool n'a besoin que de lire
+icacls $racine /grant 'IIS AppPool\intranet:(OI)(CI)RX'
+```
+
+Un **pool d'applications** par site : si l'un plante, les autres continuent. Le **nom d'hôte** permet à plusieurs sites de partager le port 80.
+
+Pensez à créer le nom dans le DNS : [ajouter des noms](/windows/dns-dhcp/#2-dns--ajouter-des-noms).
+
+## 3. HTTPS : quel certificat ?
+
+| Site | Certificat | Coût |
+|---|---|---|
+| Visible depuis Internet | Let's Encrypt, avec [win-acme](https://www.win-acme.com/) | Gratuit |
+| Interne, PC du domaine | Autorité interne AD CS, ci-dessous | Inclus dans Windows |
+| Test | Auto-signé | Gratuit, avec alerte du navigateur |
+
+## 4. Monter une autorité interne
+
+Les PC du domaine lui font confiance automatiquement.
+
+<Schema titre="L'autorité interne signe, les postes font confiance" noeuds={[
+  {id:'ca',c:0,l:0,t:'Autorité AD CS',s:'certificat racine',k:'reseau'},
+  {id:'web',c:1,l:0,t:'IIS',s:'certificat serveur'},
+  {id:'ad',c:0,l:1,t:'Active Directory',s:'diffuse la racine'},
+  {id:'pc',c:1,l:1,t:'PC du domaine',s:'cadenas sans alerte',k:'externe'},
+]} liens={[['ca','web','signe'],['ca','ad','publie'],['ad','pc','GPO'],['pc','web','HTTPS']]} />
+
+<Aside type="caution" title="Pas sur un contrôleur de domaine">Une autorité de certification s'installe sur un serveur dédié : elle complique sinon toute migration du contrôleur. En entreprise, on sépare même une racine hors ligne et une autorité émettrice.</Aside>
+
+```powershell
+Install-WindowsFeature AD-Certificate -IncludeManagementTools
+Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName 'EXEMPLE-CA' `
+  -KeyLength 4096 -HashAlgorithmName SHA256 -ValidityPeriod Years -ValidityPeriodUnits 10
+```
+
+### Autoriser le serveur web à demander un certificat
+
+<Etapes>
+1. Ouvrez `certtmpl.msc`, clic droit sur **Serveur Web → Dupliquer le modèle**.
+2. Onglet *Général* : nommez-le `ServeurWebInterne`.
+3. Onglet *Sécurité* : ajoutez le compte ordinateur `fs01$` avec **Lecture** et **Inscrire**. N'ajoutez pas *Utilisateurs authentifiés*.
+4. Dans `certsrv.msc`, clic droit sur **Modèles de certificats → Nouveau → Modèle à délivrer**, puis choisissez-le.
+</Etapes>
+
+<Aside type="danger" title="Un modèle trop ouvert donne le domaine">Un modèle qui laisse le demandeur choisir le nom **et** que tout le monde peut utiliser permet de se faire passer pour un administrateur. Limitez toujours le droit *Inscrire* aux machines concernées.</Aside>
+
+### Demander et installer le certificat
+
+```powershell
+$nom = 'intranet.ad.exemple.fr'
+$c = Get-Certificate -Template 'ServeurWebInterne' -SubjectName "CN=$nom" -DnsName $nom `
+  -CertStoreLocation Cert:\LocalMachine\My
+
+New-WebBinding -Name 'intranet' -Protocol https -Port 443 -HostHeader $nom -SslFlags 1
+(Get-WebBinding -Name 'intranet' -Protocol https).AddSslCertificate($c.Certificate.Thumbprint, 'My')
+```
+
+## 5. Rediriger vers HTTPS
+
+Installez le module [URL Rewrite](https://www.iis.net/downloads/microsoft/url-rewrite), puis placez ce `web.config` à la racine du site :
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <system.webServer>
+    <rewrite>
+      <rules>
+        <rule name="HTTPS" stopProcessing="true">
+          <match url="(.*)" />
+          <conditions><add input="{HTTPS}" pattern="off" /></conditions>
+          <action type="Redirect" url="https://{HTTP_HOST}/{R:1}" redirectType="Permanent" />
+        </rule>
+      </rules>
+    </rewrite>
+    <directoryBrowse enabled="false" />
+  </system.webServer>
+</configuration>
+```
+
+## Si ça ne marche pas
+
+- **Erreur 503.** Le pool est arrêté : `Get-IISAppPool`, puis consultez l'Observateur d'événements.
+- **Erreur 403.14.** Aucune page par défaut dans le dossier.
+- **Erreur 500.19.** Le `web.config` est invalide, ou URL Rewrite n'est pas installé.
+- **Les journaux** sont dans `C:\inetpub\logs\LogFiles`. Purgez-les : ils finissent par remplir le disque.

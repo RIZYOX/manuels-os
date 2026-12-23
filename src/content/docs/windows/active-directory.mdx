@@ -1,0 +1,211 @@
+---
+title: Active Directory
+description: Créer un domaine, l'organiser, ajouter des comptes, joindre un PC et doubler le contrôleur.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025, AD DS" niveau={2} vm="2 cœurs, 4 Go"
+  prerequis={[['Windows Server installé, IP fixe','/windows/installation/']]}
+  sources={[['Déployer AD DS','https://learn.microsoft.com/windows-server/identity/ad-ds/deploy/ad-ds-deployment']]} />
+
+Active Directory est l'annuaire central : un compte par personne, utilisable sur tous les PC, avec les droits gérés à un seul endroit.
+
+<Schema titre="Ce que fait le contrôleur de domaine" noeuds={[
+  {id:'dc',c:1,l:0,t:'dc01',s:'annuaire, DNS, Kerberos'},
+  {id:'dc2',c:2,l:0,t:'dc02',s:'copie permanente'},
+  {id:'pc',c:0,l:1,t:'PC du domaine',s:'ouverture de session',k:'externe'},
+  {id:'fs',c:1,l:1,t:'fs01',s:'droits sur les dossiers'},
+  {id:'app',c:2,l:1,t:'Applications',s:'connexion LDAPS',k:'service'},
+]} liens={[['dc','dc2','réplication'],['pc','dc'],['fs','dc'],['app','dc']]} />
+
+## 1. Créer le domaine
+
+<Aside type="caution" title="Le nom est presque définitif">Renommer un domaine est risqué, et impossible avec certains produits. Prenez un sous-domaine d'un nom qui vous appartient, comme `ad.exemple.fr`.</Aside>
+
+<Tabs syncKey="methode">
+<TabItem label="PowerShell">
+```powershell
+Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
+
+Install-ADDSForest `
+  -DomainName 'ad.exemple.fr' `
+  -DomainNetbiosName 'EXEMPLE' `
+  -InstallDns `
+  -SafeModeAdministratorPassword (Read-Host -AsSecureString 'Mot de passe DSRM')
+```
+</TabItem>
+<TabItem label="Interface graphique">
+<Etapes>
+1. **Gestionnaire de serveur → Gérer → Ajouter des rôles et fonctionnalités**.
+2. Cochez **Services AD DS**, puis installez.
+3. Cliquez sur le drapeau en haut à droite, puis **Promouvoir ce serveur en contrôleur de domaine**.
+
+   <Ecran titre="Configuration de déploiement" choix={['Ajouter un contrôleur de domaine à un domaine existant','Ajouter un nouveau domaine à une forêt existante','*Ajouter une nouvelle forêt']} champs={[['Nom de domaine racine','ad.exemple.fr']]} boutons={['Précédent','*Suivant']} />
+4. Gardez **Serveur DNS** coché et saisissez le mot de passe DSRM.
+</Etapes>
+</TabItem>
+</Tabs>
+
+Le serveur redémarre. Le mot de passe **DSRM** sert à réparer l'annuaire quand il ne démarre plus : rangez-le dans votre gestionnaire de mots de passe.
+
+L'avertissement « délégation DNS impossible » est normal pour un domaine interne.
+
+## 2. Vérifier
+
+```powershell
+Get-ADDomain | Select-Object DNSRoot, NetBIOSName, PDCEmulator
+Get-Service ADWS, DNS, KDC, Netlogon
+dcdiag /q          # n'affiche que les erreurs
+```
+
+Faites ensuite pointer le DNS du serveur sur lui-même, et ses redirecteurs vers l'extérieur :
+
+```powershell
+$carte = (Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1).Name
+Set-DnsClientServerAddress -InterfaceAlias $carte -ServerAddresses 10.10.10.10, 127.0.0.1
+Set-DnsServerForwarder -IPAddress 10.10.10.1
+```
+
+## 3. Activer la corbeille
+
+Elle permet de restaurer un compte supprimé par erreur avec ses groupes. Une fois activée, elle ne se désactive plus.
+
+```powershell
+Enable-ADOptionalFeature 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target 'ad.exemple.fr' -Confirm:$false
+```
+
+## 4. Organiser l'annuaire
+
+Ne laissez pas les comptes dans `Users` et `Computers` : les GPO ne s'appliquent pas à ces conteneurs. Créez vos propres unités d'organisation (OU).
+
+<Schema titre="Une arborescence simple qui tient dans le temps" noeuds={[
+  {id:'r',c:1,l:0,t:'ad.exemple.fr',k:'reseau'},
+  {id:'o',c:1,l:1,t:'OU Societe'},
+  {id:'u',c:0,l:2,t:'Utilisateurs',s:'personnes',k:'service'},
+  {id:'g',c:1,l:2,t:'Groupes',s:'droits',k:'service'},
+  {id:'p',c:2,l:2,t:'Ordinateurs',s:'postes, serveurs',k:'service'},
+]} liens={[['r','o'],['o','u'],['o','g'],['o','p']]} />
+
+```powershell
+$racine = 'DC=ad,DC=exemple,DC=fr'
+New-ADOrganizationalUnit -Name 'Societe' -Path $racine
+foreach ($ou in 'Utilisateurs', 'Groupes', 'Ordinateurs', 'Administration') {
+    New-ADOrganizationalUnit -Name $ou -Path "OU=Societe,$racine"
+}
+foreach ($ou in 'Postes', 'Serveurs') {
+    New-ADOrganizationalUnit -Name $ou -Path "OU=Ordinateurs,OU=Societe,$racine"
+}
+
+# Les PC qui rejoignent le domaine arriveront directement ici
+redircmp "OU=Postes,OU=Ordinateurs,OU=Societe,$racine"
+```
+
+## 5. Créer des comptes et des groupes
+
+```powershell
+$racine = 'DC=ad,DC=exemple,DC=fr'
+$mdp = Read-Host -AsSecureString 'Mot de passe provisoire'
+
+New-ADUser -Name 'Alice Martin' -GivenName 'Alice' -Surname 'Martin' `
+  -SamAccountName 'amartin' -UserPrincipalName 'amartin@ad.exemple.fr' `
+  -Path "OU=Utilisateurs,OU=Societe,$racine" `
+  -AccountPassword $mdp -ChangePasswordAtLogon $true -Enabled $true
+
+New-ADGroup -Name 'GG_Comptabilite' -GroupScope Global -Path "OU=Groupes,OU=Societe,$racine"
+Add-ADGroupMember -Identity 'GG_Comptabilite' -Members 'amartin'
+```
+
+### Plusieurs comptes depuis un CSV
+
+Fichier `C:\Scripts\comptes.csv` :
+
+```csv
+Prenom;Nom;Login;Groupe
+Karim;Benali;kbenali;GG_Comptabilite
+Lea;Dubois;ldubois;GG_Comptabilite
+```
+
+```powershell
+$racine = 'DC=ad,DC=exemple,DC=fr'
+$mdp = Read-Host -AsSecureString 'Mot de passe provisoire commun'
+
+Import-Csv 'C:\Scripts\comptes.csv' -Delimiter ';' -Encoding UTF8 | ForEach-Object {
+    $login = $_.Login
+    if (Get-ADUser -Filter "SamAccountName -eq '$login'") {
+        Write-Warning "$login existe déjà, ignoré"
+        return
+    }
+    New-ADUser -Name "$($_.Prenom) $($_.Nom)" -GivenName $_.Prenom -Surname $_.Nom `
+      -SamAccountName $login -UserPrincipalName "$login@ad.exemple.fr" `
+      -Path "OU=Utilisateurs,OU=Societe,$racine" `
+      -AccountPassword $mdp -ChangePasswordAtLogon $true -Enabled $true
+    Add-ADGroupMember -Identity $_.Groupe -Members $login
+}
+```
+
+### Votre compte d'administration
+
+N'utilisez pas `Administrateur` au quotidien. Créez un compte dédié, différent de votre compte de bureautique :
+
+```powershell
+New-ADUser -Name 'Admin Lab' -SamAccountName 'adminlab' -UserPrincipalName 'adminlab@ad.exemple.fr' `
+  -Path 'OU=Administration,OU=Societe,DC=ad,DC=exemple,DC=fr' `
+  -AccountPassword (Read-Host -AsSecureString 'Mot de passe') -Enabled $true
+
+# Le groupe est trouvé par son identifiant : son nom change selon la langue de Windows
+$sid = "$((Get-ADDomain).DomainSID)-512"
+Add-ADGroupMember -Identity (Get-ADGroup -Identity $sid) -Members 'adminlab'
+```
+
+## 6. Joindre un PC au domaine
+
+Le PC doit utiliser `dc01` comme **DNS** : c'est la cause de presque tous les échecs. Windows Famille ne peut pas rejoindre un domaine.
+
+```powershell
+Resolve-DnsName ad.exemple.fr          # doit répondre 10.10.10.10
+Add-Computer -DomainName 'ad.exemple.fr' -Credential 'EXEMPLE\adminlab' -Restart
+```
+
+<Ecran titre="Modification du nom ou du domaine de l'ordinateur" champs={[["Nom de l'ordinateur",'pc-alice'],['Membre du domaine','ad.exemple.fr']]} boutons={['*OK','Annuler']} legende="En graphique : Win + R, puis sysdm.cpl, puis Modifier." />
+
+## 7. Ajouter un second contrôleur
+
+Avec un seul contrôleur, sa panne bloque toutes les connexions. Installez un autre Windows Server nommé `dc02` (`10.10.10.11`, DNS `10.10.10.10`), puis :
+
+```powershell
+Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
+Install-ADDSDomainController -DomainName 'ad.exemple.fr' -InstallDns `
+  -Credential (Get-Credential 'EXEMPLE\adminlab') `
+  -SafeModeAdministratorPassword (Read-Host -AsSecureString 'Mot de passe DSRM')
+```
+
+Contrôlez la réplication :
+
+```powershell
+repadmin /replsummary
+netdom query fsmo
+```
+
+Chaque contrôleur utilise l'autre comme premier DNS et lui-même (`127.0.0.1`) comme second. Donnez les deux adresses aux postes via le [DHCP](/windows/dns-dhcp/).
+
+<Aside type="caution" title="Contrôleurs virtuels">Ne revenez pas à un ancien instantané sur un contrôleur quand il y en a plusieurs. Restaurez plutôt une sauvegarde, ou supprimez-le proprement et recréez-le.</Aside>
+
+## 8. Régler l'heure
+
+Kerberos refuse les connexions au-delà de 5 minutes d'écart. Le premier contrôleur prend l'heure sur Internet, les autres machines la prennent sur lui.
+
+```powershell
+w32tm /config /manualpeerlist:"0.fr.pool.ntp.org,0x8 1.fr.pool.ntp.org,0x8" /syncfromflags:manual /reliable:yes /update
+Restart-Service w32time
+w32tm /resync
+w32tm /query /source
+```
+
+## Si ça ne marche pas
+
+- **« Un contrôleur de domaine n'a pas pu être contacté ».** Le PC interroge le DNS de la box. Mettez `10.10.10.10`.
+- **« La relation d'approbation a échoué ».** Sur le PC, en administrateur local : `Test-ComputerSecureChannel -Repair -Credential 'EXEMPLE\adminlab'`.
+- **Compte verrouillé.** `Unlock-ADAccount amartin`. Pour les trouver tous : `Search-ADAccount -LockedOut`.
+- **Compte supprimé par erreur.** `Get-ADObject -Filter 'SamAccountName -eq "amartin"' -IncludeDeletedObjects | Restore-ADObject`
+
+**Ensuite :** [DNS et DHCP](/windows/dns-dhcp/), puis [les GPO](/windows/gpo/).

@@ -1,0 +1,49 @@
+---
+import Defaut from '@astrojs/starlight/components/Pagination.astro';
+const { id, entry } = Astro.locals.starlightRoute;
+const accueil = entry.data.template === 'splash';
+const sansSuivi = accueil || id.startsWith('outils/');
+---
+{!sansSuivi && (
+  <p class="fin"><button type="button" class="bouton" data-terminer={id} aria-pressed="false">Marquer ce guide comme terminé</button></p>
+)}
+{!accueil && <Defaut />}
+
+<dialog id="mon-lab" aria-labelledby="mon-lab-titre">
+  <form novalidate>
+    <h2 id="mon-lab-titre">Mon lab</h2>
+    <p>Entrez vos valeurs une fois : les commandes, écrans et schémas de tous les guides s’y adaptent, y compris le bouton Copier. Elles restent dans ce navigateur.</p>
+    <div class="champs">
+      <label>Réseau local (3 premiers nombres)<input name="reseau" autocomplete="off" spellcheck="false" inputmode="decimal" /><small class="err" data-erreur="reseau" aria-live="polite"></small></label>
+      <label>Domaine public<input name="domaine" autocomplete="off" spellcheck="false" /><small class="err" data-erreur="domaine" aria-live="polite"></small></label>
+      <label>Domaine Active Directory<input name="ad" autocomplete="off" spellcheck="false" /><small class="err" data-erreur="ad" aria-live="polite"></small></label>
+      <label>Nom NetBIOS<input name="netbios" autocomplete="off" spellcheck="false" /><small class="err" data-erreur="netbios" aria-live="polite"></small></label>
+      <label>Compte administrateur<input name="admin" autocomplete="off" spellcheck="false" /><small class="err" data-erreur="admin" aria-live="polite"></small></label>
+    </div>
+    <div class="actions">
+      <button type="submit" class="bouton plein">Appliquer aux guides</button>
+      <button type="button" class="bouton" data-defauts>Valeurs d’exemple</button>
+      <button type="button" class="bouton" data-fermer>Annuler</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import '@lib/page.js';
+</script>
+
+<style>
+  .fin { margin: 0; }
+  [data-terminer][aria-pressed='true'] { border-color: var(--ok); color: var(--ok-texte); }
+  dialog {
+    width: min(42rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; margin: auto;
+    color: var(--sl-color-gray-2); background: var(--sl-color-gray-7);
+    border: 1.5px solid var(--sl-color-gray-4); border-radius: 8px; padding: clamp(1.1rem, 4vw, 1.75rem);
+  }
+  dialog::backdrop { background: rgb(8 14 13 / 0.6); }
+  form { display: grid; gap: 1.1rem; }
+  form h2 { font-size: var(--sl-text-h3); color: var(--sl-color-white); }
+  .err { color: #b8372b !important; }
+  :global(:root[data-theme='dark']) .err { color: #ff9d92 !important; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+</style>

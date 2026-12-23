@@ -1,0 +1,153 @@
+---
+title: Docker et Compose
+description: Installer Docker proprement, écrire un fichier Compose, mettre à jour, sauvegarder, dépanner.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Docker Engine 29" niveau={1} vm="4 cœurs, 8 Go, 60 Go"
+  prerequis={[['Premiers réglages Linux','/linux/premiers-reglages/']]}
+  sources={[['Docker sur Debian','https://docs.docker.com/engine/install/debian/'],['Compose','https://docs.docker.com/compose/']]} />
+
+Un conteneur contient une application et tout ce dont elle a besoin. On la remplace par une version plus récente sans toucher au système, et on la supprime sans laisser de traces.
+
+<Schema titre="Trois mots à connaître" noeuds={[
+  {id:'i',c:0,l:0,t:'Image',s:'le modèle, figé',k:'service'},
+  {id:'c',c:1,l:0,t:'Conteneur',s:'en marche, jetable'},
+  {id:'v',c:2,l:0,t:'Volume',s:'vos données',k:'stock'},
+]} liens={[['i','c','démarre'],['c','v','écrit']]} legende="On peut toujours recréer un conteneur. Le volume, lui, doit être sauvegardé." />
+
+## 1. Installer
+
+N'utilisez pas le paquet `docker.io` de Debian, souvent en retard. Ajoutez le dépôt officiel :
+
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo docker run --rm hello-world
+```
+
+Sur Ubuntu, remplacez `debian` par `ubuntu` dans les deux adresses.
+
+<Aside type="caution" title="Le groupe docker vaut root">`sudo usermod -aG docker adminlab` évite de taper `sudo`, mais donne à ce compte un contrôle total de la machine. Réservez-le à votre compte d'administration.</Aside>
+
+## 2. Limiter la taille des journaux
+
+Par défaut, ils grossissent jusqu'à remplir le disque.
+
+```bash
+sudo tee /etc/docker/daemon.json > /dev/null <<'EOF'
+{
+  "log-driver": "local",
+  "log-opts": { "max-size": "10m", "max-file": "3" },
+  "live-restore": true
+}
+EOF
+sudo systemctl restart docker
+```
+
+`live-restore` garde les conteneurs en marche pendant une mise à jour de Docker. Retirez cette ligne si vous utilisez Swarm, comme le fait le script d'installation de [Pelican](/services/pelican-panel/).
+
+## 3. Un premier service
+
+Un dossier par application : tout est au même endroit, facile à sauvegarder.
+
+```bash
+sudo mkdir -p /opt/uptime-kuma && cd /opt/uptime-kuma
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/uptime-kuma/compose.yaml"
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./data:/app/data
+    security_opt:
+      - no-new-privileges:true
+```
+
+```bash
+sudo docker compose up -d
+sudo docker compose ps
+sudo docker compose logs -f
+```
+
+Ouvrez `http://10.10.10.30:3001`.
+
+## 4. Mettre les secrets à part
+
+Placez les mots de passe dans un fichier `.env` à côté du `compose.yaml`, puis utilisez `${NOM}`.
+
+```bash
+echo "MOT_DE_PASSE_BASE=$(openssl rand -hex 24)" | sudo tee .env > /dev/null
+sudo chmod 600 .env
+```
+
+## 5. Ports et pare-feu
+
+Docker écrit ses propres règles et **ignore `ufw`**. Un port publié est ouvert à tout le réseau.
+
+| Écriture | Qui peut se connecter |
+|---|---|
+| `"3001:3001"` | Tout le monde |
+| `"127.0.0.1:3001:3001"` | Seulement cette machine, donc le reverse proxy |
+| Pas de `ports:` | Seulement les conteneurs du même réseau |
+
+Une base de données n'a jamais besoin de `ports:`.
+
+## 6. Mettre à jour
+
+```bash
+cd /opt/uptime-kuma
+sudo docker compose pull
+sudo docker compose up -d
+sudo docker image prune -f
+```
+
+Fixez au moins la version majeure (`:2` et non `:latest`) : une mise à jour majeure ne vous prendra pas par surprise. Lisez les notes de version avant de changer ce chiffre.
+
+## 7. Sauvegarder
+
+```bash
+cd /opt/uptime-kuma
+sudo docker compose stop
+sudo tar czf "/var/backups/uptime-kuma-$(date +%F).tar.gz" -C /opt uptime-kuma
+sudo docker compose start
+```
+
+L'arrêt évite de copier une base de données en pleine écriture. Avec [PBS](/proxmox/sauvegardes/), la VM entière est déjà couverte.
+
+## 8. Dépanner
+
+```bash
+sudo docker ps -a                          # état et code de sortie
+sudo docker compose logs --tail 50         # la cause est presque toujours ici
+sudo docker compose exec uptime-kuma sh    # entrer dans le conteneur
+sudo docker compose config                 # vérifier le fichier
+sudo docker system df                      # espace utilisé
+```
+
+- **« port is already allocated ».** Un autre programme l'utilise : `sudo ss -tulpn | grep 3001`.
+- **« permission denied » sur un volume.** Le conteneur n'écrit pas avec le même utilisateur : lisez sa documentation, puis corrigez avec `chown`.
+- **Le conteneur redémarre en boucle.** `docker compose logs` montre l'erreur, souvent une variable manquante.
+- **Le réseau du bureau ne répond plus.** Docker a pris la même plage d'adresses. Ajoutez `"default-address-pools": [{"base": "10.200.0.0/16", "size": 24}]` dans `daemon.json`.
+
+<Aside type="danger">`docker compose down -v` et `docker system prune --volumes` suppriment des données, sans retour possible.</Aside>

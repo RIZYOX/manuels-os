@@ -1,0 +1,92 @@
+---
+title: Mots de passe (Vaultwarden)
+description: Votre gestionnaire de mots de passe, compatible avec toutes les applications Bitwarden.
+---
+import { Fiche, Ecran, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Vaultwarden 1.38" niveau={2} vm="Moins de 100 Mo de mémoire"
+  prerequis={[['Reverse proxy avec HTTPS','/services/reverse-proxy/']]}
+  sources={[['Wiki Vaultwarden','https://github.com/dani-garcia/vaultwarden/wiki']]} />
+
+Vaultwarden est un serveur léger qui parle le même langage que Bitwarden. Vos coffres sont chiffrés sur vos appareils : le serveur ne peut pas les lire.
+
+## 1. Préparer le jeton d'administration
+
+Le jeton est stocké sous forme d'empreinte, pas en clair. Choisissez un mot de passe long quand la commande le demande :
+
+```bash
+sudo mkdir -p /opt/vaultwarden && cd /opt/vaultwarden
+sudo docker run --rm -it vaultwarden/server:1.38.0 /vaultwarden hash
+```
+
+Copiez la valeur `$argon2id$…` dans `.env`, **entre apostrophes** pour que Docker ne touche pas aux `$` :
+
+```ini title="/opt/vaultwarden/.env"
+ADMIN_TOKEN='$argon2id$v=19$m=65540,t=3,p=4$...'
+```
+
+## 2. Installer
+
+```yaml title="/opt/vaultwarden/compose.yaml"
+services:
+  vaultwarden:
+    image: vaultwarden/server:1.38.0
+    container_name: vaultwarden
+    restart: unless-stopped
+    environment:
+      DOMAIN: https://coffre.exemple.fr
+      SIGNUPS_ALLOWED: "true"
+      INVITATIONS_ALLOWED: "true"
+      SHOW_PASSWORD_HINT: "false"
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+    volumes:
+      - ./data:/data
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+```bash
+sudo chmod 600 .env
+sudo docker compose up -d
+```
+
+Dans le reverse proxy, faites pointer `coffre.exemple.fr` vers `vaultwarden`, port `80`, avec les websockets. HTTPS est obligatoire : sans lui, les applications refusent de se connecter.
+
+## 3. Créer votre compte, puis fermer la porte
+
+<Etapes>
+1. Ouvrez `https://coffre.exemple.fr` et créez votre compte. Le mot de passe principal n'est **pas récupérable** : écrivez-le sur papier et rangez-le en lieu sûr.
+2. Activez la double authentification dans **Paramètres → Sécurité**.
+3. Passez `SIGNUPS_ALLOWED` à `"false"`, puis relancez `sudo docker compose up -d`. Les proches seront invités depuis `/admin`.
+</Etapes>
+
+<Ecran titre="Application Bitwarden" champs={[['Serveur','Auto-hébergé'],['URL du serveur','https://coffre.exemple.fr'],['Adresse e-mail','vous@exemple.fr']]} boutons={['*Continuer']} legende="Dans l'application ou l'extension officielle, changez le serveur avant de vous connecter." />
+
+## 4. Sauvegarder
+
+C'est la sauvegarde la plus importante du lab.
+
+```bash
+sudo apt install -y sqlite3
+sudo mkdir -p /var/backups/vaultwarden
+cd /opt/vaultwarden
+sudo sqlite3 data/db.sqlite3 ".backup '/var/backups/vaultwarden/db-$(date +%F).sqlite3'"
+sudo tar czf "/var/backups/vaultwarden/fichiers-$(date +%F).tar.gz" --exclude='data/db.sqlite3*' data .env compose.yaml
+```
+
+`.backup` copie la base sans arrêter le service. Une fois par mois, exportez aussi votre coffre en format **chiffré** depuis l'application, et gardez ce fichier ailleurs.
+
+<Aside type="tip" title="Et si le serveur tombe ?">Les applications gardent une copie locale : vous pourrez lire vos mots de passe, mais pas en ajouter. Vérifiez-le une fois en mode avion.</Aside>
+
+## 5. Mettre à jour
+
+Changez le numéro de version dans `compose.yaml` après avoir lu les notes, puis :
+
+```bash
+sudo docker compose pull && sudo docker compose up -d
+```
+
+Des applications Bitwarden récentes peuvent refuser un serveur trop ancien : ne laissez pas traîner les mises à jour.

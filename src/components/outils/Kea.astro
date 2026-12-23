@@ -1,0 +1,28 @@
+<div class="outil not-content" id="outil-kea">
+  <form>
+    <div class="champs">
+      <label>Carte réseau<input name="carte" value="ens18" spellcheck="false" autocomplete="off" /><small>Visible avec <code>ip -br a</code></small></label>
+      <label>Réseau<input name="reseau" value="10.10.10.0/24" spellcheck="false" autocomplete="off" /></label>
+      <label>Passerelle<input name="passerelle" value="10.10.10.1" spellcheck="false" autocomplete="off" /></label>
+      <label>Première adresse à donner<input name="debut" value="10.10.10.100" spellcheck="false" autocomplete="off" /></label>
+      <label>Dernière adresse<input name="fin" value="10.10.10.199" spellcheck="false" autocomplete="off" /></label>
+      <label>Serveurs DNS<input name="dns" value="10.10.10.1" spellcheck="false" autocomplete="off" /><small>Séparés par des virgules</small></label>
+      <label>Domaine<input name="domaine" value="ad.exemple.fr" spellcheck="false" autocomplete="off" /><small>Facultatif</small></label>
+      <label>Durée du bail (heures)<input name="bail" value="24" inputmode="numeric" autocomplete="off" /></label>
+    </div>
+    <label class="zone">Réservations<textarea name="reservations" rows="3" spellcheck="false" placeholder="00:11:22:33:44:55 10.10.10.90 imprimante"></textarea><small>Une par ligne : adresse MAC, adresse IP, nom.</small></label>
+  </form>
+  <p class="erreur" role="alert"></p>
+  <pre class="sortie" tabindex="0"></pre>
+  <button type="button" class="bouton plein" data-copier="Copier le fichier">Copier le fichier</button>
+</div>
+<script>
+  import { relier } from '@lib/formulaire.js';
+  import { configKea } from '@lib/reseau.js';
+  relier(document.getElementById('outil-kea'), configKea);
+</script>
+<style>
+  .zone { display: grid; gap: 0.25rem; font-size: var(--sl-text-sm); font-weight: 600; margin-top: 0.9rem; }
+  textarea { font: inherit; font-weight: 400; font-family: var(--__sl-font-mono); color: var(--sl-color-white); background: var(--sl-color-black); border: 1.5px solid var(--sl-color-gray-4); border-radius: 4px; padding: 0.5rem 0.6rem; resize: vertical; }
+  small { font-weight: 400; color: var(--sl-color-gray-3); }
+</style>

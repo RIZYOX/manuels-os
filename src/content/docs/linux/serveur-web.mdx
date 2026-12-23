@@ -1,0 +1,118 @@
+---
+title: Serveur web (Nginx, PHP, MariaDB)
+description: Héberger un site PHP avec base de données et certificat HTTPS gratuit.
+---
+import { Fiche, Schema, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="web01" ip="10.10.10.25" version="Debian 13 : Nginx 1.26, PHP 8.4, MariaDB 11.8" niveau={2} vm="2 cœurs, 2 Go, 32 Go"
+  prerequis={[['Premiers réglages','/linux/premiers-reglages/']]}
+  sources={[['Nginx','https://nginx.org/en/docs/'],['Certbot','https://certbot.eff.org/']]} />
+
+<Schema titre="Le chemin d'une page PHP" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',k:'externe'},
+  {id:'x',c:1,l:0,t:'Nginx',s:'ports 80 et 443'},
+  {id:'f',c:1,l:1,t:'Fichiers',s:'images, CSS',k:'stock'},
+  {id:'p',c:2,l:0,t:'PHP-FPM',s:'exécute le code',k:'service'},
+  {id:'m',c:2,l:1,t:'MariaDB',s:'base de données',k:'stock'},
+]} liens={[['n','x','HTTPS'],['x','f'],['x','p','.php'],['p','m','SQL']]} />
+
+## 1. Installer
+
+```bash
+sudo apt install -y nginx mariadb-server php-fpm php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip
+php -v
+sudo ufw allow 'Nginx Full'
+```
+
+## 2. Sécuriser MariaDB et créer une base
+
+```bash
+sudo mariadb-secure-installation
+sudo mariadb
+```
+
+Gardez l'authentification par `unix_socket`, puis répondez oui pour supprimer les comptes anonymes et la base de test. Dans la console `MariaDB` :
+
+```sql
+CREATE DATABASE monsite CHARACTER SET utf8mb4;
+CREATE USER 'monsite'@'localhost' IDENTIFIED BY 'remplacez-moi';
+GRANT ALL PRIVILEGES ON monsite.* TO 'monsite'@'localhost';
+EXIT;
+```
+
+Un compte par site, jamais `root` : si un site est piraté, les autres bases restent à l'abri. Générez le mot de passe avec `openssl rand -base64 24`.
+
+## 3. Créer le site
+
+```bash
+sudo mkdir -p /var/www/monsite/public
+echo '<?php echo "PHP fonctionne : " . PHP_VERSION;' | sudo tee /var/www/monsite/public/index.php
+sudo chown -R root:www-data /var/www/monsite
+sudo chmod -R u=rwX,g=rX,o= /var/www/monsite
+```
+
+Nginx et PHP peuvent lire, pas modifier. Donnez l'écriture à `www-data` seulement sur les dossiers d'envoi de fichiers.
+
+```nginx title="/etc/nginx/sites-available/monsite"
+server {
+    listen 80;
+    listen [::]:80;
+    server_name www.exemple.fr;
+    root /var/www/monsite/public;
+    index index.php index.html;
+
+    server_tokens off;
+    client_max_body_size 32m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php-fpm.sock;
+    }
+
+    # Fichiers cachés : .env, .git…
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/monsite /etc/nginx/sites-enabled/
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+## 4. HTTPS gratuit
+
+Il faut que `www.exemple.fr` pointe vers votre IP publique et que les ports 80 et 443 arrivent jusqu'au serveur.
+
+```bash
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d www.exemple.fr
+sudo certbot renew --dry-run
+```
+
+Certbot modifie Nginx, redirige vers HTTPS et renouvelle seul le certificat.
+
+<Aside type="tip" title="Plusieurs services derrière une seule IP ?">Utilisez plutôt un [reverse proxy](/services/reverse-proxy/), qui gère les certificats de tout le monde.</Aside>
+
+## 5. Sauvegarder
+
+```bash
+sudo mkdir -p /var/backups/monsite
+sudo sh -c 'mariadb-dump --single-transaction monsite | gzip > /var/backups/monsite/base-$(date +%F).sql.gz'
+sudo tar czf "/var/backups/monsite/fichiers-$(date +%F).tar.gz" -C /var/www monsite
+```
+
+## Si ça ne marche pas
+
+- **502 Bad Gateway.** PHP est arrêté, ou le chemin du socket est faux : `ls /run/php/` et `systemctl status 'php*-fpm'`.
+- **403 Forbidden.** Droits trop stricts, ou pas de fichier d'index.
+- **404 sur toutes les pages sauf l'accueil.** La ligne `try_files` manque.
+- **Le détail est toujours ici :** `sudo tail -f /var/log/nginx/error.log`

@@ -1,0 +1,77 @@
+---
+title: Poste client Windows 11
+description: Installer, configurer, joindre au domaine et équiper un PC Windows 11.
+---
+import { Fiche, Ecran, Etapes, Aside } from '@c';
+
+<Fiche hote="pc-alice" ip="DHCP" version="Windows 11 Professionnel" niveau={1} vm="2 cœurs, 4 Go au moins, 64 Go, TPM 2.0"
+  sources={[['Télécharger Windows 11','https://www.microsoft.com/software-download/windows11'],['Configuration requise','https://learn.microsoft.com/windows/whats-new/windows-11-requirements']]} />
+
+## 1. Installer
+
+<Etapes>
+1. Créez la clé avec l'ISO officielle : [préparer une clé USB](/commencer/cle-usb/).
+2. Choisissez **Windows 11 Professionnel**. L'édition Famille ne peut ni rejoindre un domaine, ni recevoir de GPO.
+3. Sur Proxmox, chargez le pilote `vioscsi\w11\amd64` depuis le CD VirtIO pour voir le disque, puis `NetKVM\w11\amd64` pour avoir le réseau.
+4. À l'écran du compte, choisissez **Options de connexion → Joindre le domaine à la place** : vous créez ainsi un compte local, et vous rejoindrez le domaine après.
+</Etapes>
+
+## 2. Mettre à jour et équiper
+
+`winget` installe et met à jour les logiciels depuis leurs sources officielles.
+
+```powershell
+winget install --id Mozilla.Firefox -e
+winget install --id 7zip.7zip -e
+winget install --id Microsoft.PowerShell -e
+winget upgrade --all
+```
+
+Pour rejouer la même liste sur un autre PC :
+
+```powershell
+winget export -o C:\Temp\logiciels.json
+winget import -i C:\Temp\logiciels.json --accept-package-agreements --accept-source-agreements
+```
+
+## 3. Joindre le domaine
+
+```powershell
+Rename-Computer -NewName 'pc-alice' -Restart
+```
+
+Après le redémarrage :
+
+```powershell
+Resolve-DnsName ad.exemple.fr
+Add-Computer -DomainName 'ad.exemple.fr' -Credential 'EXEMPLE\adminlab' -Restart
+```
+
+## 4. Chiffrer le disque
+
+Un disque non chiffré se lit simplement en le branchant sur un autre PC.
+
+```powershell
+Add-BitLockerKeyProtector -MountPoint 'C:' -RecoveryPasswordProtector
+Enable-BitLocker -MountPoint 'C:' -EncryptionMethod XtsAes256 -UsedSpaceOnly -TpmProtector
+$cle = (Get-BitLockerVolume C:).KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword'
+Backup-BitLockerKeyProtector -MountPoint 'C:' -KeyProtectorId $cle.KeyProtectorId
+```
+
+La dernière ligne range la clé de récupération dans Active Directory. Vérifiez qu'elle y est avant de redémarrer.
+
+## 5. Réparer un Windows abîmé
+
+```powershell
+DISM /Online /Cleanup-Image /RestoreHealth
+sfc /scannow
+chkdsk C: /scan
+```
+
+Dans cet ordre : `DISM` répare la source que `sfc` utilise ensuite.
+
+## Si ça ne marche pas
+
+- **« Ce PC ne peut pas exécuter Windows 11 ».** Activez le TPM (*fTPM* ou *PTT*) et le Secure Boot dans le BIOS. Sur Proxmox, ajoutez un TPM v2.0 à la VM.
+- **Pas de réseau pendant l'installation.** Chargez le pilote de la carte depuis une clé USB.
+- **Le domaine est introuvable.** Le PC doit utiliser `10.10.10.10` comme DNS.

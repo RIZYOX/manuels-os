@@ -1,0 +1,64 @@
+---
+title: Bloquer la pub (AdGuard Home)
+description: Filtrer publicités et sites piégés pour toute la maison, au niveau du DNS.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="dns01" ip="10.10.10.21" version="AdGuard Home 1.x" niveau={1} vm="1 cœur, 512 Mo, 8 Go (LXC)"
+  prerequis={[['Un conteneur LXC Debian','/proxmox/vm-et-conteneurs/#5-créer-un-conteneur-lxc']]}
+  sources={[['Documentation','https://adguard-dns.io/kb/adguard-home/getting-started/'],['Code source','https://github.com/AdguardTeam/AdGuardHome']]} />
+
+Quand une page demande l'adresse d'un serveur publicitaire, AdGuard répond « il n'existe pas ». Rien à installer sur les appareils, téléviseurs compris.
+
+<Schema titre="Le filtre se place entre vos appareils et le DNS" noeuds={[
+  {id:'a',c:0,l:0,t:'Appareils',s:'PC, TV, téléphones',k:'externe'},
+  {id:'g',c:1,l:0,t:'AdGuard Home',s:'10.10.10.21:53'},
+  {id:'u',c:2,l:0,t:'Unbound ou Quad9',s:'réponse réelle',k:'service'},
+]} liens={[['a','g','question'],['g','u','si autorisé']]} />
+
+## 1. Installer
+
+```bash
+apt update && apt install -y curl
+curl -fsSL -o installer.sh https://raw.githubusercontent.com/AdguardTeam/AdGuardHome/master/scripts/install.sh
+less installer.sh
+sh installer.sh -v
+```
+
+Il se place dans `/opt/AdGuardHome`. Sur Ubuntu, libérez d'abord le port 53 : créez `/etc/systemd/resolved.conf.d/adguard.conf` avec `[Resolve]` puis `DNSStubListener=no`, et redémarrez `systemd-resolved`.
+
+## 2. L'assistant
+
+Ouvrez `http://10.10.10.21:3000`.
+
+<Ecran genre="web" url="http://10.10.10.21:3000" titre="AdGuard Home : configuration" champs={[["Interface web d'administration",'Toutes les interfaces, port 80'],['Serveur DNS','Toutes les interfaces, port 53'],["Nom d'utilisateur",'adminlab'],['Mot de passe','••••••••••••']]} boutons={['*Suivant']} />
+
+## 3. Régler
+
+<Etapes>
+1. **Paramètres → Paramètres DNS**, serveurs en amont : `https://dns.quad9.net/dns-query`, ou `10.10.10.20` si vous avez [Unbound](/linux/dns-unbound/).
+
+2. Avec un domaine Active Directory, ajoutez cette ligne pour que le domaine continue de marcher :
+
+   ```text
+   [/ad.exemple.fr/]10.10.10.10
+   ```
+
+3. **Filtres → Listes de blocage DNS** : gardez la liste par défaut, ajoutez-en une ou deux au plus. Empiler les listes casse surtout des sites.
+
+4. **Filtres → Réécritures DNS** pour vos noms locaux : `*.lab.exemple.fr` vers `10.10.10.30`.
+</Etapes>
+
+## 4. L'utiliser partout
+
+Dans votre serveur DHCP, donnez `10.10.10.21` comme **seul** DNS. Un second serveur, comme `8.8.8.8`, n'est pas un secours : les appareils l'utilisent quand ils veulent et la publicité revient.
+
+Pour un vrai secours, installez un deuxième AdGuard Home.
+
+<Aside title="Les navigateurs qui contournent">Firefox et Chrome peuvent utiliser leur propre DNS chiffré. Désactivez « DNS via HTTPS » dans leurs réglages, ou par [GPO](/windows/gpo/).</Aside>
+
+## Si ça ne marche pas
+
+- **Un site est cassé.** **Journal des requêtes** : trouvez la ligne rouge, cliquez sur **Débloquer**.
+- **Des publicités restent sur YouTube.** Elles viennent du même serveur que les vidéos : le DNS ne peut pas les séparer. Il faut une extension de navigateur.
+- **Plus rien ne marche.** Si AdGuard s'arrête, tout le réseau perd le DNS. Mettez temporairement `9.9.9.9` dans le DHCP.

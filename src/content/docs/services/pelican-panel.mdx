@@ -1,0 +1,195 @@
+---
+title: Pelican Panel
+description: Installer le panneau de gestion de serveurs de jeu, avec Docker ou directement sur Debian.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="panel01" ip="10.10.10.40" version="Pelican Panel 1.x" niveau={2} vm="2 cœurs, 2 Go, 24 Go"
+  prerequis={[['Debian 13 à jour','/linux/premiers-reglages/']]}
+  sources={[['Installer le Panel','https://pelican.dev/docs/panel/install/'],['Installation directe','https://pelican.dev/docs/panel/getting-started/']]} />
+
+Pelican est le successeur de Pterodactyl, créé par une partie de la même équipe. Le **Panel** est le site web où l'on clique. **Wings** est le programme qui fait tourner les jeux, sur la même machine ou sur d'autres.
+
+<Schema titre="Le Panel commande, Wings exécute" noeuds={[
+  {id:'j',c:0,l:0,t:'Vous',s:'navigateur',k:'externe'},
+  {id:'p',c:1,l:0,t:'Panel',s:'panel01, port 443'},
+  {id:'w',c:1,l:1,t:'Wings',s:'node01, port 8080'},
+  {id:'g',c:2,l:1,t:'Serveurs de jeu',s:'conteneurs Docker',k:'service'},
+  {id:'q',c:0,l:1,t:'Joueurs',s:'port du jeu',k:'externe'},
+]} liens={[['j','p','HTTPS'],['p','w','API'],['w','g','démarre'],['q','w']]} legende="Le navigateur parle aussi directement à Wings pour la console en direct." />
+
+## Quelle méthode ?
+
+| | Script Docker | Installation directe |
+|---|---|---|
+| Conseillée par Pelican | Oui | Pour ceux qui ne veulent pas de Docker |
+| HTTPS | Automatique | Certbot |
+| Machine | Dédiée : ports 80 et 443 libres | Peut partager Nginx |
+| Mise à jour | Une commande | Un script |
+
+## Méthode 1 : le script officiel
+
+Faites pointer `panel.exemple.fr` vers votre adresse publique et redirigez les ports 80 et 443 vers `10.10.10.40`. Lisez le script, simulez, puis installez :
+
+```bash
+curl -fsSL -o install.sh https://pelican.dev/install.sh
+less install.sh
+bash install.sh --dry-run --domain panel.exemple.fr --email admin@exemple.fr
+sudo bash install.sh --domain panel.exemple.fr --email admin@exemple.fr --profile production
+```
+
+| Option | Effet |
+|---|---|
+| `--profile quick` | Base SQLite, le plus léger. Choix par défaut |
+| `--profile production` | MariaDB et Redis, pour plus d'utilisateurs |
+| `--wings --wings-domain node.exemple.fr` | Installe aussi Wings sur la même machine |
+| `--skip-dns-check` | À ajouter derrière un NAT si la vérification du domaine échoue |
+| `--ip 10.10.10.40` | Sans domaine : panneau en HTTP sur le réseau local, pour tester |
+
+<Aside type="caution" title="Choisissez le profil tout de suite">On ne passe pas de `quick` à `production` en relançant le script : le nouveau profil démarre avec une base vide.</Aside>
+
+Tout se trouve dans `/opt/pelican`. **Copiez `pelican.env` ailleurs que sur le serveur** : il contient `APP_KEY`, sans laquelle les données chiffrées sont perdues, même avec une sauvegarde.
+
+Passez ensuite à [l'assistant web](#lassistant-web).
+
+## Méthode 2 : directement sur Debian 13
+
+### 1. PHP, Nginx et outils
+
+Debian 13 fournit PHP 8.4, que Pelican accepte.
+
+```bash
+sudo apt install -y nginx curl tar unzip certbot python3-certbot-nginx \
+  php8.4-{cli,fpm,gd,mysql,mbstring,bcmath,xml,curl,zip,intl,sqlite3}
+php -v
+```
+
+### 2. Les fichiers
+
+```bash
+sudo mkdir -p /var/www/pelican
+cd /var/www/pelican
+curl -L https://github.com/pelican/panel/releases/latest/download/panel.tar.gz | sudo tar -xzv
+curl -sS https://getcomposer.org/installer | sudo php -- --install-dir=/usr/local/bin --filename=composer
+sudo COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader
+```
+
+### 3. Le certificat, puis Nginx
+
+```bash
+sudo certbot certonly --nginx -d panel.exemple.fr
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nano /etc/nginx/sites-available/pelican.conf
+```
+
+```nginx title="/etc/nginx/sites-available/pelican.conf"
+server_tokens off;
+
+server {
+    listen 80;
+    server_name panel.exemple.fr;
+    return 301 https://$server_name$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name panel.exemple.fr;
+    root /var/www/pelican/public;
+    index index.php;
+
+    access_log /var/log/nginx/pelican.app-access.log;
+    error_log  /var/log/nginx/pelican.app-error.log error;
+
+    client_max_body_size 100m;
+    client_body_timeout 120s;
+    sendfile off;
+
+    ssl_certificate /etc/letsencrypt/live/panel.exemple.fr/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/panel.exemple.fr/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    add_header X-Content-Type-Options nosniff;
+    add_header Content-Security-Policy "frame-ancestors 'self'";
+    add_header Referrer-Policy same-origin;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        fastcgi_split_path_info ^(.+\.php)(/.+)$;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param PHP_VALUE "upload_max_filesize = 100M \n post_max_size=100M";
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTP_PROXY "";
+        fastcgi_read_timeout 300;
+    }
+
+    location ~ /\.ht {
+        deny all;
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/pelican.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl restart nginx
+```
+
+### 4. Préparer l'application
+
+```bash
+cd /var/www/pelican
+sudo php artisan p:environment:setup
+sudo chmod -R 755 storage/* bootstrap/cache/
+sudo chown -R www-data:www-data /var/www/pelican
+sudo grep APP_KEY .env          # à copier dans votre gestionnaire de mots de passe
+```
+
+### 5. Tâches de fond
+
+Sans elles, les tâches planifiées ne partent jamais et les installations restent en attente.
+
+```bash
+(sudo crontab -l -u www-data 2>/dev/null; echo "* * * * * php /var/www/pelican/artisan schedule:run >> /dev/null 2>&1") | sudo crontab -u www-data -
+sudo php /var/www/pelican/artisan p:environment:queue-service
+systemctl status pelican-queue --no-pager
+```
+
+## L'assistant web
+
+Ouvrez `https://panel.exemple.fr/installer`.
+
+<Ecran genre="web" url="https://panel.exemple.fr/installer" titre="Pelican Installer" champs={[['Base de données','SQLite, ou MariaDB si déjà prête'],['Cache','Filesystem'],['File d’attente','Database'],['Session','Filesystem'],['Compte administrateur','votre e-mail et un mot de passe unique']]} boutons={['*Finish']} legende="Ces choix suffisent jusqu'à quelques dizaines d'utilisateurs." />
+
+Activez tout de suite la **double authentification** dans votre profil : ce compte peut lancer du code sur vos machines de jeu.
+
+## Mettre à jour
+
+<Tabs>
+<TabItem label="Script Docker">
+```bash
+sudo /opt/pelican/deploy.sh
+```
+</TabItem>
+<TabItem label="Installation directe">
+```bash
+sudo bash -c "$(curl -fsSL https://pelican.dev/update-panel.sh)"
+```
+Le script vérifie PHP, sauvegarde l'ancienne version et garde votre `.env`.
+</TabItem>
+</Tabs>
+
+Mettez Wings à jour en même temps : un Panel 1.x attend un Wings 1.x.
+
+## Si ça ne marche pas
+
+- **Pas de certificat avec Docker.** `docker service logs pelican_traefik 2>&1 | grep -i acme`. Le domaine ne pointe pas ici, ou le port 80 n'arrive pas.
+- **Erreur 500.** Droits sur `storage`, ou `.env` absent. Lisez `/var/www/pelican/storage/logs/`.
+- **502 Bad Gateway.** Le socket PHP n'existe pas : `ls /run/php/`.
+- **Un service Docker reste à 0/1.** `docker service ps pelican_panel --no-trunc` donne la raison.
+
+**Ensuite :** [installer Wings et créer un serveur](/services/pelican-wings/).

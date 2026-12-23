@@ -1,0 +1,52 @@
+---
+title: Glossaire
+description: Les mots techniques du site expliqués en une phrase.
+---
+
+## Réseau
+
+- **Adresse MAC** : identifiant gravé dans une carte réseau, comme `00:11:22:33:44:55`.
+- **Bail** : durée pendant laquelle le DHCP prête une adresse.
+- **CGNAT** : votre fournisseur partage une adresse publique entre plusieurs clients. Aucun port ne peut être ouvert chez vous.
+- **CIDR** : écriture `/24` qui remplace `255.255.255.0`. Voir le [calculateur](/outils/sous-reseau/).
+- **DHCP** : distribue automatiquement adresse, passerelle et DNS.
+- **DMZ** : réseau à part pour les serveurs visibles depuis Internet.
+- **DNS** : traduit un nom en adresse IP.
+- **NAT** : fait partager une adresse publique par tout un réseau privé.
+- **Passerelle** : l'équipement qui mène hors du réseau local.
+- **Reverse proxy** : reçoit les visites et les distribue à plusieurs services selon le nom demandé.
+- **VLAN** : plusieurs réseaux séparés sur un même câble, grâce à un numéro.
+- **VPN** : tunnel chiffré qui vous place à distance dans un réseau.
+
+## Virtualisation et stockage
+
+- **Hyperviseur** : système qui fait tourner des machines virtuelles.
+- **Instantané** : photo de l'état d'une machine, pour revenir en arrière. Pas une sauvegarde.
+- **LXC** : conteneur contenant un Linux complet, sans son noyau.
+- **Passthrough** : donner un composant physique à une seule VM.
+- **Pont (bridge)** : commutateur réseau virtuel.
+- **RAID** : plusieurs disques qui supportent la panne de l'un d'eux. Pas une sauvegarde non plus.
+- **VirtIO** : périphériques virtuels rapides, qui demandent un pilote sous Windows.
+- **Volume** : emplacement où un conteneur garde ses données.
+- **ZFS** : système de fichiers qui vérifie et répare les données.
+
+## Windows
+
+- **AD DS** : l'annuaire des comptes et des machines.
+- **Contrôleur de domaine** : serveur qui porte cet annuaire.
+- **DSRM** : mode de réparation d'un contrôleur, avec son propre mot de passe.
+- **FSMO** : cinq rôles que porte un seul contrôleur à la fois.
+- **GPO** : réglages appliqués automatiquement à des PC ou à des personnes.
+- **Kerberos** : système de tickets qui prouve votre identité sans envoyer le mot de passe.
+- **LAPS** : change et range le mot de passe administrateur local de chaque machine.
+- **NTFS** : système de fichiers de Windows, avec droits détaillés.
+- **OU** : dossier de l'annuaire, sur lequel on lie des GPO.
+- **SYSVOL** : partage qui distribue les GPO.
+
+## Sécurité
+
+- **2FA, TOTP** : second code, changé toutes les 30 secondes, en plus du mot de passe.
+- **Autorité de certification** : signe les certificats auxquels vos machines font confiance.
+- **IDS, IPS** : le premier détecte une attaque, le second la bloque aussi.
+- **Moindre privilège** : ne donner que les droits nécessaires, pas un de plus.
+- **TLS** : le chiffrement derrière le « s » de `https`.

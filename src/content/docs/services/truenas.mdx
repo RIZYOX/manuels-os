@@ -1,0 +1,69 @@
+---
+title: NAS avec TrueNAS
+description: Choisir les disques, créer un pool ZFS, partager, prendre des instantanés et répliquer.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="nas01" ip="10.10.10.50" version="TrueNAS Community Edition 25.10" niveau={2} vm="4 cœurs, 8 Go au moins, 1 SSD système + 2 disques"
+  prerequis={[['Clé USB','/commencer/cle-usb/']]}
+  sources={[['Documentation','https://www.truenas.com/docs/'],['État des versions','https://www.truenas.com/docs/softwarereleases']]} />
+
+<Aside title="Quelle version ?">Une version 27 vient de sortir. Pour des données importantes, attendez une ou deux corrections et consultez la page *État des versions*, qui indique laquelle convient à quel usage.</Aside>
+
+## 1. Choisir les disques
+
+| Disques | Organisation | Panne supportée | Espace utile |
+|---|---|---|---|
+| 2 | Miroir | 1 disque | 50 % |
+| 4 | 2 miroirs | 1 par miroir | 50 %, le plus rapide |
+| 4 à 6 | RAIDZ2 | 2 disques | 50 à 66 % |
+
+- Prenez des disques **CMR**, pas **SMR** : ces derniers sont très lents lors d'une reconstruction ZFS.
+- Évitez les cartes RAID. ZFS doit voir les disques directement (mode HBA ou IT).
+- La mémoire **ECC** est un plus, pas une obligation.
+
+<Aside type="caution" title="TrueNAS dans Proxmox">Confiez-lui un contrôleur disque entier par *PCI Passthrough*. Lui donner des disques virtuels posés sur un autre ZFS dégrade les performances et complique toute réparation.</Aside>
+
+## 2. Installer
+
+Démarrez sur la clé, choisissez **Install/Upgrade** et sélectionnez le petit SSD **système**, jamais un disque de données. Choisissez le mot de passe de `truenas_admin`, puis redémarrez. L'adresse web s'affiche à l'écran.
+
+## 3. Créer le pool
+
+**Storage → Create Pool**
+
+<Ecran genre="web" url="https://10.10.10.50" titre="Pool Creation Wizard" champs={[['Name','tank'],['Encryption','oui'],['Layout','Mirror'],['Disk Size','4 TB'],['Width','2'],['Number of VDEVs','1']]} boutons={['*Save And Go To Review']} legende="Avec le chiffrement, téléchargez la clé et gardez-la ailleurs que sur le NAS." />
+
+Créez ensuite un **dataset** par usage : `tank/famille`, `tank/medias`, `tank/sauvegardes`. Chacun a ses droits, ses quotas et ses instantanés.
+
+## 4. Partager
+
+<Etapes>
+1. **Credentials → Users → Add** : un compte par personne, avec *SMB Access*.
+2. **Datasets → Add Dataset**, avec le préréglage **SMB**.
+3. **Shares → Windows (SMB) Shares → Add** : choisissez le dataset et acceptez de démarrer le service.
+4. **Edit Permissions** : donnez *Modify* au groupe concerné et retirez `everyone@`.
+</Etapes>
+
+Pour des machines Linux ou Proxmox, utilisez **NFS** et limitez-le à `10.10.10.0/24`.
+
+## 5. Instantanés
+
+Ils ne coûtent presque rien et protègent des erreurs et des rançongiciels.
+
+<Ecran genre="web" url="https://10.10.10.50" titre="Periodic Snapshot Task" champs={[['Dataset','tank/famille'],['Recursive','oui'],['Snapshot Lifetime','4 semaines'],['Schedule','Toutes les heures']]} boutons={['*Save']} />
+
+Sous Windows, ils apparaissent dans **Versions précédentes**.
+
+## 6. Envoyer une copie ailleurs
+
+**Data Protection → Replication Tasks** vers un autre TrueNAS, ou **Cloud Sync Tasks** vers un stockage S3, avec chiffrement. Un RAID protège d'une panne de disque, pas d'un vol, d'un incendie ni d'une erreur : c'est la copie distante qui le fait.
+
+## 7. Surveiller les disques
+
+- **Scrub** : une relecture complète chaque mois, programmée d'office. Elle répare les erreurs silencieuses.
+- **Alert Settings** : réglez l'e-mail et envoyez un test. Un disque en panne sans alerte ne sert à rien.
+
+### Remplacer un disque
+
+**Storage → Manage Devices**, sélectionnez le disque en erreur, **Offline**, remplacez-le, puis **Replace**. Notez à l'avance le numéro de série de chaque disque et son emplacement : retirer le mauvais peut coûter le pool.

@@ -1,0 +1,12 @@
+---
+title: Générateur de VM Proxmox
+description: La commande qm create avec les bons réglages pour Linux, Windows ou un pare-feu.
+tableOfContents: false
+---
+import { OutilVm } from '@c';
+
+Collez la commande dans **pve01 → Shell**. Les choix sont expliqués dans [Créer VM et conteneurs](/proxmox/vm-et-conteneurs/).
+
+<OutilVm />
+
+Pour Windows, placez aussi `virtio-win.iso` dans les ISO. Pour un pare-feu, ajoutez une seconde carte réseau : `qm set 101 --net1 virtio,bridge=vmbr1`.

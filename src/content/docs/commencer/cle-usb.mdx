@@ -1,0 +1,76 @@
+---
+title: Préparer une clé USB
+description: Télécharger une ISO, vérifier qu'elle est intacte et créer une clé qui démarre.
+---
+import { Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+
+À faire pour chaque machine **physique**. Pour une machine virtuelle, l'ISO suffit : pas besoin de clé.
+
+<Aside type="caution">La clé sera entièrement effacée. Prenez-en une de 8 Go ou plus, sans rien d'important dessus.</Aside>
+
+## 1. Vérifier l'ISO
+
+Chaque site officiel publie une empreinte SHA-256 à côté du téléchargement. Si la vôtre est identique, le fichier est complet et n'a pas été modifié.
+
+<Tabs syncKey="poste">
+<TabItem label="Windows">
+```powershell
+Get-FileHash .\debian-13-amd64-netinst.iso -Algorithm SHA256
+```
+</TabItem>
+<TabItem label="Linux">
+```bash
+sha256sum debian-13-amd64-netinst.iso
+```
+</TabItem>
+<TabItem label="macOS">
+```bash
+shasum -a 256 debian-13-amd64-netinst.iso
+```
+</TabItem>
+</Tabs>
+
+## 2. Écrire la clé
+
+<Tabs>
+<TabItem label="Rufus (une ISO)">
+Le plus simple sous Windows : [rufus.ie](https://rufus.ie/).
+
+<Ecran titre="Rufus" champs={[['Périphérique','Votre clé USB'],['Type de démarrage','debian-13-amd64-netinst.iso'],['Schéma de partition','GPT'],['Système de destination','UEFI (non CSM)']]} boutons={['*DÉMARRER','FERMER']} legende="Pour Proxmox, Rufus propose un mode : choisissez « Image DD »." />
+</TabItem>
+<TabItem label="Ventoy (plusieurs ISO)">
+[Ventoy](https://www.ventoy.net/) s'installe une fois sur la clé. Ensuite, vous copiez simplement vos ISO dessus et vous choisissez au démarrage. Idéal pour garder Windows, Debian et Proxmox sur la même clé.
+</TabItem>
+<TabItem label="Linux (dd)">
+Repérez d'abord la clé avec `lsblk`. Une erreur de lettre efface le mauvais disque.
+
+```bash
+lsblk -o NAME,SIZE,MODEL,TRAN
+sudo dd if=debian-13-amd64-netinst.iso of=/dev/sdX bs=4M status=progress conv=fsync
+```
+</TabItem>
+</Tabs>
+
+## 3. Démarrer dessus
+
+<Etapes>
+1. Branchez la clé et allumez la machine.
+2. Appuyez plusieurs fois sur la touche du menu de démarrage.
+
+   | Marque | Menu de démarrage | BIOS |
+   |---|---|---|
+   | Dell | F12 | F2 |
+   | HP | F9 | F10 |
+   | Lenovo | F12 | F1 ou F2 |
+   | ASUS | F8 ou Échap | Suppr ou F2 |
+   | MSI | F11 | Suppr |
+   | Gigabyte | F12 | Suppr |
+
+3. Choisissez la ligne qui commence par **UEFI:** suivie du nom de la clé.
+</Etapes>
+
+## Si ça ne marche pas
+
+- **La clé n'apparaît pas.** Désactivez le démarrage rapide (*Fast Boot*) dans le BIOS et essayez un port USB 2.
+- **« Secure Boot violation ».** Debian, Ubuntu, Windows et Proxmox démarrent avec le Secure Boot. OPNsense non : désactivez-le pour lui.
+- **Écran noir après le menu.** Recréez la clé avec un autre outil, puis vérifiez de nouveau l'empreinte de l'ISO.

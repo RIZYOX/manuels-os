@@ -1,0 +1,75 @@
+---
+title: Mises à jour (WSUS)
+description: Télécharger les mises à jour une seule fois et choisir quand les postes les installent.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025, WSUS" niveau={2} vm="4 cœurs, 8 Go, 200 Go pour les mises à jour"
+  prerequis={[['Serveur joint au domaine','/windows/active-directory/']]}
+  sources={[['WSUS','https://learn.microsoft.com/windows-server/administration/windows-server-update-services/get-started/windows-server-update-services-wsus']]} />
+
+<Aside type="caution" title="WSUS n'évolue plus">Microsoft l'a déclaré obsolète en septembre 2024. Il fonctionne et reste pris en charge dans Windows Server 2025, mais sans nouveauté. Pour un nouveau parc, regardez aussi **Windows Autopatch** ou **Azure Update Manager**.</Aside>
+
+<Schema titre="Un téléchargement, puis une diffusion par étapes" noeuds={[
+  {id:'ms',c:0,l:0,t:'Microsoft Update',k:'externe'},
+  {id:'w',c:1,l:0,t:'WSUS',s:'fs01, port 8530',k:'stock'},
+  {id:'p',c:1,l:1,t:'Groupe Pilote',s:'quelques PC'},
+  {id:'t',c:2,l:1,t:'Groupe Production',s:'une semaine après'},
+]} liens={[['ms','w','la nuit'],['w','p','J+0'],['w','t','J+7']]} />
+
+## 1. Installer
+
+```powershell
+Install-WindowsFeature UpdateServices -IncludeManagementTools
+New-Item 'D:\WSUS' -ItemType Directory -Force
+& 'C:\Program Files\Update Services\Tools\WsusUtil.exe' postinstall CONTENT_DIR=D:\WSUS
+```
+
+## 2. Régler le strict nécessaire
+
+Ouvrez la console WSUS. Dans l'assistant :
+
+<Ecran titre="Assistant de configuration WSUS" champs={[['Source','Microsoft Update'],['Langues','Français, Anglais'],['Produits','Windows 11, Windows Server 2025'],['Classifications','Critiques, Sécurité, Définitions'],['Synchronisation','Automatique, 03:00']]} boutons={['Précédent','*Terminer']} legende="Chaque produit ajouté prend des dizaines de Go. Ne cochez pas « Pilotes »." />
+
+Augmentez aussi la mémoire du pool IIS, trop faible par défaut :
+
+```powershell
+Import-Module WebAdministration
+Set-ItemProperty 'IIS:\AppPools\WsusPool' -Name recycling.periodicRestart.privateMemory -Value 0
+Set-ItemProperty 'IIS:\AppPools\WsusPool' -Name queueLength -Value 2000
+Restart-WebAppPool WsusPool
+```
+
+## 3. Diriger les postes vers WSUS
+
+Dans une GPO liée à l'OU **Postes** : *Configuration ordinateur → Modèles d'administration → Composants Windows → Windows Update*.
+
+| Réglage | Valeur |
+|---|---|
+| Spécifier l'emplacement intranet du service de mise à jour | `http://fs01.ad.exemple.fr:8530` (les deux champs) |
+| Configuration du service Mises à jour automatiques | 4 : télécharger et planifier l'installation |
+| Autoriser le ciblage côté client | `Pilote` ou `Production` |
+
+Créez les groupes `Pilote` et `Production` dans la console, et choisissez **Utiliser les paramètres de stratégie de groupe** dans *Options → Ordinateurs*.
+
+<Aside type="tip">Passez WSUS en HTTPS (port 8531) dès que vous avez [une autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne) : en HTTP, un attaquant sur le réseau peut injecter une fausse mise à jour.</Aside>
+
+## 4. Approuver
+
+<Etapes>
+1. **Options → Approbations automatiques** : approuvez les mises à jour de sécurité pour `Pilote`.
+2. Une semaine plus tard, si rien n'a cassé, approuvez-les pour `Production`.
+</Etapes>
+
+## 5. Nettoyer chaque mois
+
+```powershell
+Invoke-WsusServerCleanup -DeclineSupersededUpdates -DeclineExpiredUpdates `
+  -CleanupObsoleteUpdates -CleanupObsoleteComputers -CleanupUnneededContentFiles
+```
+
+## Si ça ne marche pas
+
+- **Un PC n'apparaît pas.** Sur ce PC : `gpupdate /force`, puis `usoclient StartScan`. Comptez jusqu'à 24 heures pour le premier rapport.
+- **Tous les clones partagent une ligne.** Ils ont le même identifiant. Sur chaque clone : arrêtez `wuauserv`, supprimez la valeur `SusClientId` dans `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate`, puis redémarrez le service.
+- **La console plante (« Réinitialiser le nœud serveur »).** Le pool IIS manque de mémoire : voir l'étape 2.

@@ -1,0 +1,79 @@
+---
+title: Sauvegarder et restaurer
+description: Windows Server Backup, état du système, restauration d'un compte ou d'un serveur entier.
+---
+import { Fiche, Ecran, Etapes, Aside } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={2} vm="Un disque ou un partage dédié"
+  sources={[['wbadmin','https://learn.microsoft.com/windows-server/administration/windows-commands/wbadmin'],['Restaurer une forêt','https://learn.microsoft.com/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-guide']]} />
+
+Si le serveur est une VM, sauvegardez-la entière avec [Proxmox Backup Server](/proxmox/sauvegardes/) : c'est le plus simple à restaurer. Ajoutez l'outil intégré à Windows sur au moins un contrôleur de domaine.
+
+## 1. Installer et programmer
+
+```powershell
+Install-WindowsFeature Windows-Server-Backup
+
+$p = New-WBPolicy
+Add-WBSystemState -Policy $p
+Add-WBBareMetalRecovery -Policy $p
+Add-WBBackupTarget -Policy $p -Target (New-WBBackupTarget -NetworkPath '\\nas01\sauvegardes\dc01' -Credential (Get-Credential))
+Set-WBSchedule -Policy $p -Schedule 21:00
+Set-WBPolicy -Policy $p -Force
+```
+
+<Aside type="caution">Vers un partage réseau, seule la **dernière** sauvegarde est gardée. Vers un disque dédié, Windows conserve un historique tant qu'il y a de la place.</Aside>
+
+Lancer une sauvegarde tout de suite :
+
+```powershell
+wbadmin start systemstatebackup -backupTarget:E: -quiet
+wbadmin get versions
+```
+
+## 2. Que restaurer, et comment ?
+
+| Situation | Solution |
+|---|---|
+| Fichier supprimé | [Versions précédentes](/windows/fichiers/#5-versions-précédentes), puis la sauvegarde |
+| Compte AD supprimé | [Corbeille Active Directory](/windows/active-directory/#si-ça-ne-marche-pas) |
+| Mise à jour qui casse tout | Désinstaller la mise à jour, ou revenir à la sauvegarde de la veille |
+| Un contrôleur sur deux est mort | Le supprimer de l'annuaire et en installer un neuf |
+| Le seul contrôleur est mort | Restaurer l'état du système, ci-dessous |
+
+## 3. Restaurer l'état du système d'un contrôleur
+
+<Etapes>
+1. Passez en mode réparation, puis redémarrez.
+
+   ```powershell
+   bcdedit /set safeboot dsrepair
+   Restart-Computer
+   ```
+
+2. Connectez-vous avec `.\Administrateur` et le mot de passe **DSRM**.
+
+3. Trouvez la version, puis restaurez-la.
+
+   ```powershell
+   wbadmin get versions -backupTarget:E:
+   wbadmin start systemstaterecovery -version:12/20/2026-21:00 -backupTarget:E: -quiet
+   ```
+
+4. Revenez au démarrage normal.
+
+   ```powershell
+   bcdedit /deletevalue safeboot
+   Restart-Computer
+   ```
+</Etapes>
+
+<Aside type="caution" title="S'il reste un autre contrôleur en vie">N'utilisez pas cette méthode : installez simplement un nouveau contrôleur, qui recopiera l'annuaire. Et n'ajoutez jamais `-authsysvol` sans savoir pourquoi.</Aside>
+
+## 4. Restaurer un serveur entier
+
+Démarrez sur l'ISO de Windows Server : **Réparer l'ordinateur → Dépannage → Récupération de l'image système**. L'option exige que *Récupération complète* (bare metal) ait été incluse, ce que fait l'étape 1.
+
+## 5. S'entraîner
+
+Restaurez une fois par trimestre dans un réseau isolé et notez les étapes et le temps passé. Le jour de la panne, vous suivrez vos propres notes.

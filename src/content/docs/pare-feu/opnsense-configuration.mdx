@@ -1,0 +1,109 @@
+---
+title: VLAN, règles, DHCP et DNS
+description: Découper le réseau, écrire de bonnes règles, distribuer les adresses et publier un service.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7" niveau={2}
+  prerequis={[['OPNsense installé','/pare-feu/opnsense-installation/']]}
+  sources={[['Pare-feu','https://docs.opnsense.org/manual/firewall.html'],['Dnsmasq','https://docs.opnsense.org/manual/dnsmasq.html']]} />
+
+<Aside title="Les tutoriels d'avant 2026 ne correspondent plus">Les règles sont dans **Firewall → Rules** avec une nouvelle page, *Port Forward* s'appelle **Destination NAT**, et l'ancien DHCP d'ISC est devenu un module en option. Ce guide suit les nouveaux menus.</Aside>
+
+## 1. Découper en VLAN
+
+Un VLAN sépare des réseaux sur le même câble. Une caméra piratée ne voit alors ni votre NAS ni vos PC.
+
+<Schema titre="Trois réseaux, un seul pare-feu" noeuds={[
+  {id:'f',c:1,l:0,t:'fw01',s:'filtre entre VLAN'},
+  {id:'a',c:0,l:1,t:'LAN',s:'10.10.10.0/24',k:'reseau'},
+  {id:'b',c:1,l:1,t:'VLAN 20 : Invités',s:'10.10.20.0/24',k:'reseau'},
+  {id:'c',c:2,l:1,t:'VLAN 30 : Objets',s:'10.10.30.0/24',k:'reseau'},
+]} liens={[['f','a','tout'],['f','b','Internet'],['f','c','rien']]} legende="Ce que chaque réseau a le droit de joindre." />
+
+<Etapes>
+1. **Interfaces → Devices → VLAN → +**
+
+   <Ecran genre="web" url="https://10.10.10.1" titre="Edit VLAN" champs={[['Parent','vtnet1 (LAN)'],['VLAN tag','20'],['Description','Invites']]} boutons={['Cancel','*Save']} />
+
+2. **Interfaces → Assignments** : ajoutez le nouveau périphérique et nommez-le `INVITES`.
+
+3. Ouvrez l'interface créée : cochez **Enable**, IPv4 *Static*, adresse `10.10.20.1/24`.
+
+4. Sur votre switch ou votre borne Wi-Fi, déclarez le VLAN 20. Dans Proxmox, mettez **VLAN Tag** 20 sur la carte de la VM : le pont doit être *VLAN aware*.
+</Etapes>
+
+## 2. Écrire des règles
+
+Trois principes suffisent :
+
+- La règle s'écrit sur l'interface par laquelle le trafic **entre** dans le pare-feu.
+- La première règle qui correspond gagne. Ce qui n'est pas autorisé est bloqué.
+- Les réponses passent toutes seules : inutile d'écrire la règle du retour.
+
+Créez d'abord un alias, plus lisible que des adresses répétées. **Firewall → Aliases → +** :
+
+<Ecran genre="web" url="https://10.10.10.1" titre="Edit Alias" champs={[['Name','reseaux_prives'],['Type','Network(s)'],['Content','10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16']]} boutons={['Cancel','*Save']} />
+
+Puis, dans **Firewall → Rules**, sur l'interface `INVITES`, dans cet ordre :
+
+| Ordre | Action | Protocole | Source | Destination | Port | But |
+|---|---|---|---|---|---|---|
+| 1 | Pass | TCP/UDP | INVITES net | INVITES address | 53 | Résoudre les noms |
+| 2 | Block | any | INVITES net | `reseaux_prives` | any | Rien vers les réseaux internes |
+| 3 | Pass | any | INVITES net | any | any | Tout Internet |
+
+Cliquez sur **Apply** : une règle enregistrée mais non appliquée ne fait rien.
+
+<Aside type="tip" title="Voir ce qui est bloqué">**Firewall → Log Files → Live View**, filtré sur l'adresse du client. C'est le premier endroit où regarder quand « ça ne passe pas ».</Aside>
+
+## 3. DHCP
+
+Le serveur par défaut est **Dnsmasq**, adapté à un petit réseau. **Kea** est aussi proposé : il gère mieux les grands réseaux et la haute disponibilité. N'en activez qu'un par interface.
+
+<Etapes>
+1. **Services → Dnsmasq DNS & DHCP → General**
+
+   <Ecran genre="web" url="https://10.10.10.1" titre="Dnsmasq: General" champs={[['Enable','oui'],['Interface','LAN, INVITES'],['Listen Port','53053'],['Do not forward to system defined DNS servers','oui'],['DHCP fqdn','oui'],['DHCP register firewall rules','oui']]} boutons={['*Apply']} legende="Le port 53053 laisse le port 53 à Unbound, qui reste le DNS des clients." />
+
+2. Onglet **DHCP ranges → +**, une plage par interface : `10.10.20.100` à `10.10.20.199`, domaine `invites.internal`.
+
+3. Pour une adresse fixe, onglet **Hosts → +** : nom, adresse IP et adresse MAC.
+</Etapes>
+
+Si Windows ou Kea sur Debian distribue les adresses, laissez Dnsmasq coupé et configurez un **relais DHCP** dans *Services → DHCRelay* vers `10.10.10.10` ou `10.10.10.20`.
+
+## 4. DNS
+
+Unbound répond aux clients et transmet à Dnsmasq les noms appris par le DHCP.
+
+<Etapes>
+1. **Services → Unbound DNS → General** : *Enable*, port 53. Cochez **DNSSEC**.
+
+2. **Query Forwarding → +** : domaine `invites.internal`, serveur `127.0.0.1`, port `53053`.
+
+3. Avec Active Directory, ajoutez une ligne : domaine `ad.exemple.fr`, serveur `10.10.10.10`, port `53`.
+
+4. **Overrides → +** pour un nom à vous : `nas.exemple.fr` vers `10.10.10.50`.
+</Etapes>
+
+## 5. Rendre un service visible depuis Internet
+
+Exemple : le port 443 vers votre [reverse proxy](/services/reverse-proxy/).
+
+**Firewall → NAT → Destination NAT → +**
+
+<Ecran genre="web" url="https://10.10.10.1" titre="Edit Destination NAT rule" champs={[['Interface','WAN'],['Protocol','TCP'],['Destination','WAN address'],['Destination port','443'],['Redirect target IP','10.10.10.30'],['Redirect target port','443'],['Description','HTTPS vers proxy']]} boutons={['Cancel','*Save']} />
+
+Ajoutez ensuite la règle **Firewall → Rules → WAN** qui l'autorise : *Pass*, TCP, destination `10.10.10.30`, port `443`. Si OPNsense est derrière une box, ouvrez aussi le port sur la box, vers l'adresse WAN d'OPNsense.
+
+<Aside type="danger" title="Ne publiez jamais">L'interface d'OPNsense, celle de Proxmox (8006), le bureau à distance (3389) ni les partages (445). Utilisez [WireGuard](/pare-feu/wireguard/).</Aside>
+
+## Vérifier
+
+Depuis un PC du réseau Invités :
+
+```powershell
+Test-NetConnection 1.1.1.1 -Port 443        # doit réussir
+Test-NetConnection 10.10.10.10 -Port 445    # doit échouer
+```

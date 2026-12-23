@@ -1,0 +1,24 @@
+<div class="outil not-content" id="outil-vm">
+  <form>
+    <div class="champs">
+      <label>Système à installer<select name="systeme"><option value="linux">Linux</option><option value="windows">Windows</option><option value="opnsense">OPNsense, pfSense</option></select></label>
+      <label>Identifiant<input name="id" value="120" inputmode="numeric" autocomplete="off" /></label>
+      <label>Nom<input name="nom" value="srv01" spellcheck="false" autocomplete="off" /></label>
+      <label>Cœurs<input name="coeurs" value="2" inputmode="numeric" autocomplete="off" /></label>
+      <label>Mémoire (Go)<input name="memoire" value="4" inputmode="numeric" autocomplete="off" /></label>
+      <label>Disque (Go)<input name="disque" value="32" inputmode="numeric" autocomplete="off" /></label>
+      <label>Stockage<input name="stockage" value="local-lvm" spellcheck="false" autocomplete="off" /><small>Souvent <code>local-lvm</code> ou <code>local-zfs</code></small></label>
+      <label>Pont réseau<input name="pont" value="vmbr0" spellcheck="false" autocomplete="off" /></label>
+      <label>VLAN<input name="vlan" value="" inputmode="numeric" autocomplete="off" /><small>Vide si aucun</small></label>
+      <label>Fichier ISO<input name="iso" value="debian-13-amd64-netinst.iso" spellcheck="false" autocomplete="off" /><small>Nom exact dans <code>local</code></small></label>
+    </div>
+  </form>
+  <p class="erreur" role="alert"></p>
+  <pre class="sortie" tabindex="0"></pre>
+  <button type="button" class="bouton plein" data-copier="Copier la commande">Copier la commande</button>
+</div>
+<script>
+  import { relier } from '@lib/formulaire.js';
+  import { commandeVm } from '@lib/reseau.js';
+  relier(document.getElementById('outil-vm'), commandeVm);
+</script>

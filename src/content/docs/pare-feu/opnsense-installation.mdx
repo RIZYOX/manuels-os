@@ -1,0 +1,98 @@
+---
+title: Installer OPNsense
+description: Du téléchargement à la première connexion, sur Proxmox ou sur un boîtier dédié.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7" niveau={2} vm="2 cœurs, 4 Go, 32 Go, 2 cartes réseau"
+  prerequis={[['Pont vmbr1 créé','/proxmox/installation/#5-comprendre-et-préparer-le-réseau']]}
+  sources={[["Guide d'installation",'https://docs.opnsense.org/manual/install.html'],['Télécharger','https://opnsense.org/download/']]} />
+
+OPNsense se place entre Internet et votre réseau. Il décide de ce qui entre, de ce qui sort et de ce qui circule entre vos réseaux internes.
+
+<Schema titre="WAN d'un côté, LAN de l'autre" noeuds={[
+  {id:'i',c:0,l:0,t:'Box Internet',s:'192.168.1.1',k:'externe'},
+  {id:'f',c:1,l:0,t:'fw01',s:'filtre et route'},
+  {id:'l',c:2,l:0,t:'LAN du lab',s:'10.10.10.0/24',k:'reseau'},
+]} liens={[['i','f','WAN vtnet0'],['f','l','LAN vtnet1']]} />
+
+## 1. Préparer
+
+<Tabs syncKey="cible">
+<TabItem label="VM Proxmox">
+Téléchargez l'image **dvd**, décompressez le `.bz2` (7-Zip le fait), puis envoyez l'ISO sur Proxmox.
+
+```bash
+qm create 101 --name fw01 --ostype other --machine q35 --bios ovmf \
+  --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=0 \
+  --cpu host --cores 2 --memory 4096 \
+  --scsihw virtio-scsi-single --scsi0 local-lvm:32,discard=on,iothread=1,ssd=1 \
+  --net0 virtio,bridge=vmbr0 --net1 virtio,bridge=vmbr1 \
+  --cdrom local:iso/OPNsense-26.7-dvd-amd64.iso --boot 'order=scsi0;ide2' --onboot 1
+qm start 101
+```
+
+`pre-enrolled-keys=0` désactive le Secure Boot, qu'OPNsense ne prend pas en charge.
+</TabItem>
+<TabItem label="Boîtier dédié">
+Téléchargez l'image **vga**, décompressez-la et écrivez-la sur une clé avec Rufus ou `dd`. Prenez une machine avec deux ports réseau, de préférence **Intel**, les mieux gérés par FreeBSD.
+</TabItem>
+</Tabs>
+
+## 2. Installer sur le disque
+
+Le système démarre d'abord en mode *live*, sans rien écrire.
+
+<Etapes>
+1. Attendez l'invite `login:`, puis connectez-vous avec l'utilisateur `installer` et le mot de passe `opnsense`.
+
+2. Clavier : **French**.
+
+3. Système de fichiers : **Install (ZFS)**, puis `stripe` pour un seul disque.
+
+   <Ecran genre="texte" titre="OPNsense Installer" choix={['*Install (ZFS)','Install (UFS)','Other Modes','Import Config','Force Reboot']} boutons={['*OK','Cancel']} />
+
+4. Cochez le disque avec <kbd>Espace</kbd>, validez et confirmez l'effacement.
+
+5. Choisissez le mot de passe de `root`, puis **Complete Install**. Retirez l'ISO au redémarrage.
+</Etapes>
+
+## 3. Attribuer les cartes et l'adresse
+
+Sur la console, connectez-vous en `root`. Le menu s'affiche.
+
+<Etapes>
+1. Choix **1) Assign interfaces**. Refusez LAGG et VLAN. WAN = `vtnet0`, LAN = `vtnet1`.
+
+2. Choix **2) Set interface IP address**, puis LAN.
+
+   <Ecran genre="texte" titre="Set interface IP address — LAN" champs={[['Configure IPv4 via DHCP?','n'],['IPv4 address','10.10.10.1'],['Subnet bit count','24'],['Upstream gateway','(vide)'],['Enable DHCP server on LAN?','y'],['Start / end address','10.10.10.100 / 10.10.10.199'],['Change web GUI to HTTP?','n']]} legende="Répondez « n » au DHCP si Windows ou Kea s'en charge." />
+</Etapes>
+
+<Aside title="Quelle carte est laquelle ?">Dans Proxmox, comparez l'adresse MAC affichée par OPNsense avec celle de **Hardware → Network Device**. Sur un boîtier, débranchez un câble et regardez lequel passe à *down*.</Aside>
+
+## 4. Se connecter à l'interface web
+
+Depuis une machine du LAN, ouvrez `https://10.10.10.1`, avec `root` et votre mot de passe. L'assistant démarre.
+
+<Ecran genre="web" url="https://10.10.10.1" titre="System: Wizard" champs={[['Hostname','fw01'],['Domain','ad.exemple.fr'],['Timezone','Europe/Paris'],['Primary DNS Server','9.9.9.9'],['Block private networks (WAN)','non'],['Block bogon networks (WAN)','oui']]} boutons={['*Next']} />
+
+<Aside type="caution" title="Derrière une box, décochez « Block private networks »">Votre WAN a alors une adresse privée, comme `192.168.1.x`. Laissez l'option cochée seulement si OPNsense reçoit directement l'adresse publique.</Aside>
+
+## 5. Mettre à jour
+
+**System → Firmware → Status → Check for updates**. Recommencez après le redémarrage jusqu'à ce que tout soit à jour.
+
+## 6. Avant d'aller plus loin
+
+- **Sauvegardez la configuration** : *System → Configuration → Backups → Download*. Un seul fichier suffit à tout reconstruire.
+- **Dans Proxmox**, coupez l'accélération matérielle côté OPNsense : *Interfaces → Settings*, cochez les trois cases *Disable hardware…*. Elle provoque des lenteurs avec VirtIO.
+- **Créez un compte à votre nom** avec double authentification dans *System → Access*, et n'utilisez plus `root`.
+
+## Si ça ne marche pas
+
+- **La VM redémarre en boucle ou affiche « Access Denied ».** Le Secure Boot est actif. Recréez le disque EFI avec `pre-enrolled-keys=0`.
+- **Pas d'Internet depuis le LAN.** Testez dans l'ordre depuis *Interfaces → Diagnostics → Ping* : la box, puis `1.1.1.1`, puis un nom.
+- **Enfermé dehors après une règle.** Dans la console, choix 8, puis `pfctl -d` coupe le filtrage. Corrigez la règle, puis `pfctl -e`.
+
+**Ensuite :** [VLAN, règles, DHCP et DNS](/pare-feu/opnsense-configuration/).

@@ -1,0 +1,45 @@
+---
+title: Et pfSense ?
+description: Les différences avec OPNsense, comment l'installer et où retrouver les mêmes menus.
+---
+import { Fiche, Ecran, Etapes, Aside } from '@c';
+
+<Fiche hote="fw01" ip="10.10.10.1" version="pfSense CE" niveau={2} vm="2 cœurs, 2 Go, 16 Go, 2 cartes réseau"
+  sources={[['Documentation pfSense','https://docs.netgate.com/pfsense/en/latest/'],['Télécharger','https://www.pfsense.org/download/']]} />
+
+OPNsense est né d'une copie de pfSense en 2015. Les deux reposent sur FreeBSD et font le même travail.
+
+## Lequel choisir ?
+
+| | OPNsense | pfSense CE |
+|---|---|---|
+| Rythme des versions | Deux par an, correctifs fréquents | Plus espacé |
+| API | Presque toute l'interface | Limitée |
+| Installation | ISO classique | Installateur en ligne, compte Netgate gratuit |
+| Documentation et tutoriels | Bons | Très nombreux |
+| Version payante | Business Edition | pfSense Plus |
+
+Pour une nouvelle installation, ce site conseille OPNsense. Si vous connaissez déjà pfSense ou que votre entreprise l'utilise, inutile de changer.
+
+## Installer
+
+<Etapes>
+1. Récupérez le *Netgate Installer* sur [pfsense.org](https://www.pfsense.org/download/). Il a besoin d'Internet pendant l'installation.
+2. Créez la VM comme pour [OPNsense](/pare-feu/opnsense-installation/#1-préparer), avec deux cartes réseau.
+3. Attribuez le WAN et le LAN, choisissez l'édition **CE**, puis ZFS.
+4. Ouvrez `https://192.168.1.1` avec `admin` et `pfsense`, et changez ce mot de passe tout de suite.
+</Etapes>
+
+## Retrouver les menus
+
+| Action | OPNsense | pfSense |
+|---|---|---|
+| Règles | Firewall → Rules | Firewall → Rules → onglet de l'interface |
+| Ouvrir un port | Firewall → NAT → Destination NAT | Firewall → NAT → Port Forward |
+| VLAN | Interfaces → Devices → VLAN | Interfaces → Assignments → VLANs |
+| DHCP | Services → Dnsmasq ou Kea | Services → DHCP Server |
+| Modules | System → Firmware → Plugins | System → Package Manager |
+| Sauvegarde | System → Configuration → Backups | Diagnostics → Backup & Restore |
+| Bloquer la pub | Unbound → Blocklist | Paquet pfBlockerNG |
+
+<Aside>Les fichiers de configuration des deux produits ne sont pas compatibles. Pour migrer, réinstallez puis recréez les règles : c'est aussi l'occasion de supprimer celles qui ne servent plus.</Aside>

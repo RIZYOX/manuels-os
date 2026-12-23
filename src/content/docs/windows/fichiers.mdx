@@ -1,0 +1,111 @@
+---
+title: Serveur de fichiers
+description: Partages, droits NTFS bien conçus, quotas, versions précédentes et DFS.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025" niveau={2} vm="2 cœurs, 4 Go, 60 Go + un disque de données"
+  prerequis={[['Serveur joint au domaine','/windows/active-directory/#6-joindre-un-pc-au-domaine']]}
+  sources={[['Services de fichiers','https://learn.microsoft.com/windows-server/storage/file-server/file-server-smb-overview']]} />
+
+## 1. Préparer un disque de données
+
+Gardez les fichiers hors du disque système : un partage plein ne doit pas arrêter Windows.
+
+```powershell
+# Prépare les disques neufs uniquement (jamais initialisés)
+Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1 |
+  Initialize-Disk -PartitionStyle GPT -PassThru |
+  New-Partition -DriveLetter D -UseMaximumSize |
+  Format-Volume -FileSystem NTFS -NewFileSystemLabel 'Donnees'
+```
+
+## 2. Comprendre les droits
+
+Deux verrous s'additionnent : le **partage** et **NTFS**. Le plus restrictif gagne. La méthode simple : ouvrir le partage, et régler finement en NTFS seulement.
+
+La règle **AGDLP** évite d'attribuer des droits personne par personne :
+
+<Schema titre="AGDLP : du compte jusqu'au dossier" noeuds={[
+  {id:'a',c:0,l:0,t:'Alice',s:'compte'},
+  {id:'g',c:1,l:0,t:'GG_Comptabilite',s:'groupe global : métier',k:'service'},
+  {id:'dl',c:1,l:1,t:'DL_Compta_RW',s:'groupe local : droit',k:'service'},
+  {id:'p',c:2,l:1,t:'D:\\Partages\\Compta',s:'modification',k:'stock'},
+]} liens={[['a','g','membre de'],['g','dl','membre de'],['dl','p','permission']]} legende="Alice change de service ? On la change de groupe global, sans toucher aux dossiers." />
+
+## 3. Créer un partage
+
+```powershell
+Install-WindowsFeature FS-FileServer, RSAT-AD-PowerShell
+$ou = 'OU=Groupes,OU=Societe,DC=ad,DC=exemple,DC=fr'
+
+# Groupes de droits
+New-ADGroup 'DL_Compta_RW' -GroupScope DomainLocal -Path $ou
+New-ADGroup 'DL_Compta_RO' -GroupScope DomainLocal -Path $ou
+Add-ADGroupMember 'DL_Compta_RW' -Members 'GG_Comptabilite'
+
+# Dossier : on coupe l'héritage, puis on n'autorise que le nécessaire
+$d = 'D:\Partages\Compta'
+New-Item $d -ItemType Directory -Force
+icacls $d /inheritance:r
+icacls $d /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+icacls $d /grant 'EXEMPLE\DL_Compta_RW:(OI)(CI)M' 'EXEMPLE\DL_Compta_RO:(OI)(CI)RX'
+
+# Partage : ouvert aux utilisateurs authentifiés, NTFS fait le tri
+$auth = ([Security.Principal.SecurityIdentifier]'S-1-5-11').Translate([Security.Principal.NTAccount]).Value
+New-SmbShare -Name 'Compta' -Path $d -FullAccess $auth `
+  -FolderEnumerationMode AccessBased -EncryptData $true
+```
+
+`S-1-5-18` est le système et `S-1-5-32-544` le groupe des administrateurs : ces identifiants marchent quelle que soit la langue de Windows. L'**énumération basée sur l'accès** cache les dossiers auxquels une personne n'a pas droit.
+
+## 4. Quotas et filtres
+
+```powershell
+Install-WindowsFeature FS-Resource-Manager -IncludeManagementTools
+New-FsrmQuota -Path 'D:\Partages\Compta' -Size 50GB
+New-FsrmFileGroup -Name 'Executables' -IncludePattern '*.exe', '*.bat', '*.ps1', '*.vbs'
+New-FsrmFileScreen -Path 'D:\Partages\Compta' -IncludeGroup 'Executables' -Active
+```
+
+## 5. Versions précédentes
+
+Les utilisateurs récupèrent eux-mêmes un fichier écrasé : clic droit → **Versions précédentes**.
+
+<Etapes>
+1. Dans l'Explorateur, clic droit sur `D:` → **Configurer les clichés instantanés**.
+2. Sélectionnez le volume, puis **Paramètres** : limitez l'espace à environ 10 % du disque.
+3. Dans **Planification**, gardez 7 h et 12 h du lundi au vendredi.
+4. Cliquez sur **Activer**.
+</Etapes>
+
+<Aside type="caution">Ces copies sont sur le même disque et un rançongiciel les efface en premier. Elles complètent [une vraie sauvegarde](/windows/sauvegarde/), sans la remplacer.</Aside>
+
+## 6. DFS : un chemin qui ne change jamais
+
+Avec DFS, les postes utilisent `\\ad.exemple.fr\Partages\Compta`. Si le serveur est remplacé, le chemin reste le même.
+
+```powershell
+Install-WindowsFeature FS-DFS-Namespace, FS-DFS-Replication -IncludeManagementTools
+New-Item 'D:\DFS\Partages' -ItemType Directory -Force
+New-SmbShare -Name 'Partages' -Path 'D:\DFS\Partages' -ReadAccess $auth
+New-DfsnRoot -Path '\\ad.exemple.fr\Partages' -TargetPath '\\fs01\Partages' -Type DomainV2
+New-DfsnFolder -Path '\\ad.exemple.fr\Partages\Compta' -TargetPath '\\fs01\Compta'
+```
+
+## 7. Vérifier
+
+```powershell
+Get-SmbShare
+Get-SmbShareAccess Compta
+Get-SmbOpenFile | Select-Object ClientUserName, Path
+Get-SmbServerConfiguration | Select-Object EnableSMB1Protocol
+```
+
+`EnableSMB1Protocol` doit valoir `False`. Ouvrez ensuite le partage avec un compte autorisé, puis avec un compte qui ne l'est pas.
+
+## Si ça ne marche pas
+
+- **« Accès refusé » juste après l'ajout à un groupe.** Les groupes sont lus à l'ouverture de session : la personne doit se déconnecter puis se reconnecter.
+- **Droits incompréhensibles.** Propriétés du dossier → **Sécurité → Avancé → Accès effectif** montre le résultat réel pour un compte.
+- **Un vieux copieur ne trouve plus le partage.** Il ne parle que SMB1. Mettez-le à jour ou utilisez l'envoi par e-mail, mais ne réactivez pas SMB1.

@@ -1,0 +1,89 @@
+---
+title: Hyper-V
+description: Faire tourner des machines virtuelles sur Windows Server, réseau et réplication compris.
+---
+import { Fiche, Ecran, Schema, Aside } from '@c';
+
+<Fiche hote="hv01" version="Windows Server 2025" niveau={2} vm="Machine physique, VT-x ou AMD-V activé"
+  prerequis={[['Windows Server installé','/windows/installation/']]}
+  sources={[['Hyper-V','https://learn.microsoft.com/windows-server/virtualization/hyper-v/overview']]} />
+
+Hyper-V est l'hyperviseur de Microsoft. Choisissez-le si votre parc est entièrement Windows. Pour un lab à la maison, [Proxmox](/proxmox/installation/) est plus souple.
+
+<Aside title="Tester Hyper-V dans Proxmox">C'est possible : donnez à la VM le processeur `host`, et vérifiez que `cat /sys/module/kvm_intel/parameters/nested` (ou `kvm_amd`) répond `Y` ou `1` sur Proxmox.</Aside>
+
+## 1. Installer
+
+```powershell
+Install-WindowsFeature Hyper-V -IncludeManagementTools -Restart
+```
+
+N'ajoutez pas d'autres rôles sur cette machine : l'hôte héberge, les VM travaillent.
+
+## 2. Les commutateurs virtuels
+
+| Type | Les VM voient | Usage |
+|---|---|---|
+| Externe | Le réseau physique et Internet | Production |
+| Interne | L'hôte et les autres VM | Lab avec NAT |
+| Privé | Seulement les autres VM | Réseau isolé |
+
+```powershell
+Get-NetAdapter -Physical
+New-VMSwitch -Name 'LAN' -NetAdapterName 'Ethernet' -AllowManagementOS $true
+```
+
+La connexion coupe quelques secondes : évitez de le faire à distance sans accès à l'écran.
+
+## 3. Créer une VM
+
+```powershell
+$nom = 'srv-test'
+New-VM -Name $nom -Generation 2 -MemoryStartupBytes 4GB `
+  -NewVHDPath "D:\VM\$nom\$nom.vhdx" -NewVHDSizeBytes 60GB -SwitchName 'LAN'
+Set-VM -Name $nom -ProcessorCount 2 -DynamicMemory -MemoryMinimumBytes 2GB -MemoryMaximumBytes 8GB `
+  -AutomaticStartAction Start -AutomaticStopAction ShutDown -CheckpointType Production
+
+Add-VMDvdDrive -VMName $nom -Path 'D:\ISO\WindowsServer2025.iso'
+Set-VMFirmware -VMName $nom -FirstBootDevice (Get-VMDvdDrive -VMName $nom)
+Start-VM $nom
+vmconnect localhost $nom
+```
+
+**Génération 2** pour tout système récent. Pour Linux, changez le modèle de démarrage sécurisé :
+
+```powershell
+Set-VMFirmware -VMName $nom -SecureBootTemplate MicrosoftUEFICertificateAuthority
+```
+
+## 4. Points de contrôle
+
+```powershell
+Checkpoint-VM -Name $nom -SnapshotName 'avant-maj'
+Restore-VMCheckpoint -VMName $nom -Name 'avant-maj' -Confirm:$false
+Get-VMCheckpoint -VMName $nom | Remove-VMCheckpoint
+```
+
+Supprimez-les vite : chaque point de contrôle ralentit la VM et grossit sans limite. Et ne touchez jamais aux fichiers `.avhdx` à la main.
+
+## 5. Répliquer vers un second hôte
+
+Hyper-V copie la VM toutes les 30 secondes, 5 ou 15 minutes vers un autre serveur.
+
+```powershell
+# Sur l'hôte de secours
+Set-VMReplicationServer -ReplicationEnabled $true -AllowedAuthenticationType Kerberos `
+  -ReplicationAllowedFromAnyServer $true -DefaultStorageLocation 'D:\Replica'
+Enable-NetFirewallRule -Name 'VIRT-HVRHTTPL-In-TCP-NoScope'
+
+# Sur l'hôte principal
+Enable-VMReplication -VMName 'srv-test' -ReplicaServerName 'hv02.ad.exemple.fr' `
+  -ReplicaServerPort 80 -AuthenticationType Kerberos -ReplicationFrequencySec 300
+Start-VMInitialReplication -VMName 'srv-test'
+```
+
+## Si ça ne marche pas
+
+- **« Hyper-V ne peut pas être installé ».** VT-x ou AMD-V est coupé dans le BIOS.
+- **La VM démarre sur le réseau au lieu de l'ISO.** Appuyez sur une touche dès l'ouverture de la console, ou revérifiez `FirstBootDevice`.
+- **Linux affiche « Secure Boot Violation ».** Changez le modèle comme à l'étape 3.

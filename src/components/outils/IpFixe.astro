@@ -1,0 +1,28 @@
+<div class="outil not-content" id="outil-ip">
+  <form>
+    <div class="champs">
+      <label>Système<select name="systeme"><option value="debian">Debian</option><option value="ubuntu">Ubuntu Server</option><option value="alma">AlmaLinux, Rocky</option><option value="windows">Windows</option></select></label>
+      <label>Carte réseau<input name="carte" value="ens18" spellcheck="false" autocomplete="off" /><small data-aide>Visible avec <code>ip -br a</code></small></label>
+      <label>Adresse et masque<input name="adresse" value="10.10.10.20/24" spellcheck="false" autocomplete="off" /></label>
+      <label>Passerelle<input name="passerelle" value="10.10.10.1" spellcheck="false" autocomplete="off" /></label>
+      <label>Serveurs DNS<input name="dns" value="10.10.10.1" spellcheck="false" autocomplete="off" /><small>Séparés par des virgules</small></label>
+    </div>
+  </form>
+  <p class="erreur" role="alert"></p>
+  <pre class="sortie" tabindex="0"></pre>
+  <button type="button" class="bouton plein" data-copier="Copier">Copier</button>
+</div>
+<script>
+  import { relier } from '@lib/formulaire.js';
+  import { configIp } from '@lib/reseau.js';
+  const racine = document.getElementById('outil-ip');
+  const form = racine.querySelector('form');
+  const maj = relier(racine, configIp);
+  form.elements.systeme.addEventListener('change', () => {
+    const win = form.elements.systeme.value === 'windows';
+    const carte = form.elements.carte;
+    if (['ens18', 'Ethernet'].includes(carte.value)) carte.value = win ? 'Ethernet' : 'ens18';
+    racine.querySelector('[data-aide]').textContent = win ? 'Visible avec Get-NetAdapter' : 'Visible avec ip -br a';
+    maj();
+  });
+</script>

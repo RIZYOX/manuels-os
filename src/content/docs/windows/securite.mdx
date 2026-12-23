@@ -1,0 +1,120 @@
+---
+title: Sécuriser le serveur
+description: LAPS, comptes séparés, protocoles anciens, pare-feu, audit et liste de contrôle.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={3}
+  prerequis={[['Domaine et GPO','/windows/gpo/']]}
+  sources={[['Windows LAPS','https://learn.microsoft.com/windows-server/identity/laps/laps-overview'],['Guides ANSSI','https://cyber.gouv.fr/']]} />
+
+Appliquez une étape à la fois, sur quelques machines d'abord. Certains réglages coupent de vieux appareils.
+
+## 1. Séparer les comptes d'administration
+
+Un mot de passe d'administrateur du domaine tapé sur un PC infecté donne tout le réseau. D'où trois niveaux qui ne se mélangent pas :
+
+<Schema titre="Trois niveaux, trois comptes" noeuds={[
+  {id:'t0',c:1,l:0,t:'Niveau 0',s:'contrôleurs, PKI',k:'reseau'},
+  {id:'t1',c:1,l:1,t:'Niveau 1',s:'serveurs, données'},
+  {id:'t2',c:1,l:2,t:'Niveau 2',s:'postes de travail'},
+  {id:'a',c:0,l:0,t:'adm0-tim',s:'jamais ailleurs',k:'service'},
+  {id:'b',c:0,l:1,t:'adm1-tim',k:'service'},
+  {id:'c',c:0,l:2,t:'adm2-tim',k:'service'},
+]} liens={[['a','t0'],['b','t1'],['c','t2']]} />
+
+Ajoutez les comptes de niveau 0 au groupe **Protected Users** : leurs identifiants ne restent plus en mémoire. Gardez un compte de secours en dehors.
+
+```powershell
+Add-ADGroupMember -Identity (Get-ADGroup "$((Get-ADDomain).DomainSID)-525") -Members 'adminlab'
+```
+
+## 2. LAPS : un mot de passe local différent par machine
+
+Sans LAPS, le même mot de passe d'administrateur local ouvre tous les postes. LAPS le change tout seul et le range dans Active Directory. Il est intégré à Windows.
+
+```powershell
+Update-LapsADSchema -Confirm:$false
+Set-LapsADComputerSelfPermission -Identity 'OU=Ordinateurs,OU=Societe,DC=ad,DC=exemple,DC=fr'
+```
+
+Puis dans une GPO : *Configuration ordinateur → Modèles d'administration → Système → LAPS*.
+
+| Réglage | Valeur |
+|---|---|
+| Configurer le répertoire de sauvegarde des mots de passe | Active Directory |
+| Paramètres du mot de passe | 20 caractères, 30 jours |
+| Activer le chiffrement du mot de passe | Activé |
+
+Lire un mot de passe : `Get-LapsADPassword 'pc-alice' -AsPlainText`
+
+## 3. Couper les protocoles anciens
+
+```powershell
+# SMB1, à retirer partout
+Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force
+Uninstall-WindowsFeature FS-SMB1 -ErrorAction SilentlyContinue
+
+# Signature SMB obligatoire (déjà le cas sur un 2025 neuf)
+Set-SmbServerConfiguration -RequireSecuritySignature $true -Force
+Set-SmbClientConfiguration -RequireSecuritySignature $true -Force
+
+# Service d'impression : inutile et dangereux sur un contrôleur de domaine
+Stop-Service Spooler
+Set-Service Spooler -StartupType Disabled
+```
+
+Par GPO, coupez aussi **LLMNR** et **NetBIOS**, qui permettent de voler des mots de passe sur le réseau local.
+
+## 4. Pare-feu et antivirus
+
+```powershell
+Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Block -LogBlocked True
+Set-MpPreference -PUAProtection Enabled -EnableNetworkProtection Enabled
+Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusSignatureLastUpdated
+```
+
+Les règles de réduction de la surface d'attaque bloquent des techniques courantes. Commencez en mode audit :
+
+```powershell
+# Vol d'identifiants dans LSASS
+Add-MpPreference -AttackSurfaceReductionRules_Ids 9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2 `
+  -AttackSurfaceReductionRules_Actions AuditMode
+```
+
+## 5. Garder des traces
+
+```powershell
+# Les catégories sont désignées par leur GUID, valable dans toutes les langues
+auditpol /set /subcategory:"{0CCE9215-69AE-11D9-BED3-505054503030}" /success:enable /failure:enable   # connexions
+auditpol /set /subcategory:"{0CCE9237-69AE-11D9-BED3-505054503030}" /success:enable                   # groupes modifiés
+wevtutil sl Security /ms:1073741824
+```
+
+| Événement | Signification |
+|---|---|
+| 4625 | Échec de connexion |
+| 4740 | Compte verrouillé |
+| 4720 / 4726 | Compte créé / supprimé |
+| 4728, 4732, 4756 | Ajout à un groupe |
+| 1102 | Journal de sécurité effacé : à traiter tout de suite |
+
+```powershell
+Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625; StartTime = (Get-Date).AddDays(-1) } |
+  Select-Object TimeCreated, @{ n = 'Compte'; e = { $_.Properties[5].Value } }, @{ n = 'IP'; e = { $_.Properties[19].Value } }
+```
+
+## 6. Auditer son domaine
+
+[PingCastle](https://www.pingcastle.com/) analyse Active Directory en quelques minutes et rend un rapport noté, avec quoi corriger en premier. À relancer après chaque série de changements.
+
+## Liste de contrôle
+
+- [ ] Mises à jour installées et redémarrage fait
+- [ ] Compte personnel et compte d'administration séparés
+- [ ] LAPS actif sur les postes et les serveurs
+- [ ] SMB1, LLMNR et Spooler coupés
+- [ ] Aucun port 3389 ou 445 ouvert sur Internet
+- [ ] BitLocker sur les portables, clés rangées dans l'annuaire
+- [ ] Sauvegarde hors ligne testée
+- [ ] Rapport PingCastle relu

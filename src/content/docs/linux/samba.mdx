@@ -1,0 +1,112 @@
+---
+title: Partage de fichiers (Samba)
+description: Partager un dossier avec Windows, macOS et Linux, avec corbeille et droits par groupe.
+---
+import { Fiche, Ecran, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="smb01" ip="10.10.10.26" version="Samba 4.22 (paquets Debian 13)" niveau={2} vm="2 cœurs, 2 Go, un disque de données"
+  prerequis={[['Debian installé','/linux/debian-installation/']]} sources={[['Samba','https://wiki.samba.org/']]} />
+
+Samba parle le même langage que les partages Windows. Il suffit pour une maison ou une petite équipe. Pour des dizaines de comptes, préférez [un serveur Windows](/windows/fichiers/) ou [TrueNAS](/services/truenas/).
+
+## 1. Installer et créer le dossier
+
+```bash
+sudo apt install -y samba
+sudo groupadd famille
+sudo mkdir -p /srv/partages/commun
+sudo chown root:famille /srv/partages/commun
+sudo chmod 2770 /srv/partages/commun
+```
+
+Le `2` de `2770` fait hériter le groupe : tout nouveau fichier appartient à `famille`.
+
+## 2. Créer les comptes
+
+Samba garde ses propres mots de passe, séparés de ceux de Linux. Ces comptes ne peuvent pas ouvrir de session sur le serveur.
+
+```bash
+sudo useradd -M -s /usr/sbin/nologin -G famille alice
+sudo smbpasswd -a alice
+```
+
+## 3. Configurer
+
+```bash
+sudo cp /etc/samba/smb.conf /etc/samba/smb.conf.origine
+sudo nano /etc/samba/smb.conf
+```
+
+```ini title="/etc/samba/smb.conf"
+[global]
+   workgroup = WORKGROUP
+   server string = Fichiers
+   server role = standalone server
+   server min protocol = SMB3
+   server signing = mandatory
+   map to guest = Never
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+
+   # Meilleure prise en charge de macOS
+   vfs objects = catia fruit streams_xattr
+   fruit:metadata = stream
+
+[Commun]
+   path = /srv/partages/commun
+   valid users = @famille
+   read only = no
+   force group = famille
+   create mask = 0660
+   directory mask = 2770
+   vfs objects = catia fruit streams_xattr recycle
+   recycle:repository = .corbeille/%U
+   recycle:keeptree = yes
+   recycle:versions = yes
+```
+
+```bash
+testparm -s
+sudo systemctl restart smbd
+sudo ufw allow from 10.10.10.0/24 to any app Samba
+```
+
+## 4. Se connecter
+
+<Tabs>
+<TabItem label="Windows">
+```powershell
+New-SmbMapping -LocalPath 'S:' -RemotePath '\\10.10.10.26\Commun' -UserName 'alice' -Password (Read-Host 'Mot de passe') -Persistent $true
+```
+</TabItem>
+<TabItem label="macOS">
+Finder → **Aller → Se connecter au serveur** → `smb://10.10.10.26/Commun`
+</TabItem>
+<TabItem label="Linux">
+```bash
+sudo apt install -y cifs-utils
+sudo mkdir -p /mnt/commun
+sudo mount -t cifs //10.10.10.26/Commun /mnt/commun -o username=alice,uid=$(id -u)
+```
+</TabItem>
+</Tabs>
+
+## 5. Vider la corbeille
+
+Les fichiers supprimés vont dans `.corbeille`. Effacez ceux de plus de 30 jours chaque nuit :
+
+```bash
+sudo tee /etc/cron.daily/corbeille-samba > /dev/null <<'EOF'
+#!/bin/sh
+[ -d /srv/partages/commun/.corbeille ] || exit 0
+find /srv/partages/commun/.corbeille -type f -ctime +30 -delete
+find /srv/partages/commun/.corbeille -mindepth 1 -type d -empty -delete
+EOF
+sudo chmod +x /etc/cron.daily/corbeille-samba
+```
+
+## Si ça ne marche pas
+
+- **Windows refuse le mot de passe.** Il réutilise d'anciens identifiants : `net use * /delete`, puis réessayez.
+- **On voit le partage mais on ne peut pas écrire.** Le compte n'est pas dans le groupe : `id alice`.
+- **Le serveur n'apparaît pas dans « Réseau ».** Installez `wsdd`, ou tapez directement l'adresse.

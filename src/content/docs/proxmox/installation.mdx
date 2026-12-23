@@ -1,0 +1,126 @@
+---
+title: Installer Proxmox VE
+description: De l'ISO à un hyperviseur à jour, avec le bon stockage, le réseau et les bons dépôts.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="pve01" ip="10.10.10.2" version="Proxmox VE 9.3 (Debian 13)" niveau={1} vm="Machine physique, 16 Go de mémoire ou plus"
+  prerequis={[['Clé USB','/commencer/cle-usb/']]} sources={[['Guide Proxmox VE','https://pve.proxmox.com/pve-docs/'],['Dépôts','https://pve.proxmox.com/wiki/Package_Repositories']]} />
+
+Proxmox VE transforme un PC en hôte de machines virtuelles. Tout se pilote ensuite depuis un navigateur : plus besoin d'écran ni de clavier sur la machine.
+
+## 1. Préparer le BIOS
+
+| Réglage | Valeur | Rôle |
+|---|---|---|
+| Intel VT-x / AMD SVM | Activé | Obligatoire pour les VM |
+| Intel VT-d / AMD IOMMU | Activé | Confier une carte PCI à une VM |
+| Restore on AC Power Loss | Power On | Redémarrer seul après une coupure |
+
+## 2. Lancer l'installation
+
+Téléchargez l'ISO sur [proxmox.com](https://www.proxmox.com/en/downloads), démarrez sur la clé et choisissez l'installation graphique.
+
+<Ecran genre="texte" titre="Proxmox VE 9.3" choix={['*Install Proxmox VE (Graphical)','Install Proxmox VE (Terminal UI)','Advanced Options']} />
+
+### Le disque
+
+Cliquez sur **Options** pour choisir le système de fichiers. C'est le seul choix difficile à changer plus tard.
+
+| Votre matériel | Choix | Résultat |
+|---|---|---|
+| Un seul SSD | `ext4` | Simple, instantanés grâce à LVM-thin |
+| Un seul SSD, 32 Go de RAM ou plus | `zfs (RAID0)` | Compression et contrôle d'intégrité |
+| Deux SSD identiques | `zfs (RAID1)` | Un disque peut mourir sans rien perdre |
+| Carte RAID matérielle | `ext4` | ZFS a besoin d'un accès direct aux disques |
+
+<Ecran titre="Harddisk options" champs={[['Filesystem','zfs (RAID1)'],['Harddisk 0','/dev/nvme0n1'],['Harddisk 1','/dev/nvme1n1'],['compress','on']]} boutons={['Cancel','*OK']} />
+
+### Pays, mot de passe et réseau
+
+<Ecran titre="Location and Time Zone selection" champs={[['Country','France'],['Time zone','Europe/Paris'],['Keyboard Layout','French']]} boutons={['Previous','*Next']} />
+
+Le mot de passe choisi est celui de `root`. Testez les caractères spéciaux : une disposition de clavier mal réglée ici vous enfermera dehors.
+
+<Ecran titre="Management Network Configuration" champs={[['Management Interface','enp3s0'],['Hostname (FQDN)','pve01.exemple.fr'],['IP Address (CIDR)','10.10.10.2 / 24'],['Gateway','10.10.10.1'],['DNS Server','10.10.10.1']]} boutons={['Previous','*Next']} legende="Si OPNsense n'existe pas encore, mettez l'adresse de votre box en passerelle et en DNS, et une IP libre de son réseau." />
+
+Validez avec **Install**. Au redémarrage, retirez la clé.
+
+## 3. Première connexion
+
+Depuis un autre PC, ouvrez `https://10.10.10.2:8006`. L'avertissement de certificat est normal : il est auto-signé.
+
+<Ecran genre="web" url="https://10.10.10.2:8006" titre="Proxmox VE Login" champs={[['User name','root'],['Password','••••••••••••'],['Realm','Linux PAM standard authentication']]} boutons={['*Login']} />
+
+## 4. Régler les dépôts
+
+Sans abonnement, les dépôts payants renvoient une erreur `401`. Remplacez-les par le dépôt gratuit. Dans **pve01 → Shell** :
+
+```bash
+# Désactiver les dépôts réservés aux abonnés
+for f in pve-enterprise ceph; do
+  fichier="/etc/apt/sources.list.d/$f.sources"
+  [ -f "$fichier" ] && ! grep -q '^Enabled:' "$fichier" && sed -i '/^Types:/i Enabled: no' "$fichier"
+done
+
+# Ajouter le dépôt gratuit
+cat > /etc/apt/sources.list.d/proxmox.sources <<'EOF'
+Types: deb
+URIs: http://download.proxmox.com/debian/pve
+Suites: trixie
+Components: pve-no-subscription
+Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+EOF
+
+apt update && apt full-upgrade -y
+reboot
+```
+
+<Aside title="Le message « No valid subscription »">Il s'affiche à la connexion et n'empêche rien. L'abonnement finance le projet et donne accès au dépôt le plus testé, conseillé en entreprise.</Aside>
+
+<Aside type="caution" title="Toujours full-upgrade">Sur Proxmox, n'utilisez pas `apt upgrade` : il peut laisser des paquets à moitié à jour. Utilisez `apt full-upgrade` ou le bouton **Updates** de l'interface.</Aside>
+
+## 5. Comprendre et préparer le réseau
+
+`vmbr0` est un commutateur virtuel : la carte physique et les VM y sont branchées. Pour isoler le lab derrière OPNsense, ajoutez un second commutateur sans carte physique.
+
+<Schema titre="Deux ponts : un vers la box, un privé pour le lab" noeuds={[
+  {id:'box',c:0,l:0,t:'Box Internet',k:'externe'},
+  {id:'v0',c:1,l:0,t:'vmbr0',s:'carte physique',k:'reseau'},
+  {id:'fw',c:1,l:1,t:'OPNsense',s:'WAN et LAN'},
+  {id:'v1',c:1,l:2,t:'vmbr1',s:'sans carte physique',k:'reseau'},
+  {id:'vm',c:2,l:2,t:'VM du lab',s:'10.10.10.0/24'},
+]} liens={[['box','v0'],['v0','fw','WAN'],['fw','v1','LAN'],['v1','vm']]} />
+
+Dans **pve01 → System → Network → Create → Linux Bridge** :
+
+<Ecran titre="Create: Linux Bridge" champs={[['Name','vmbr1'],['IPv4/CIDR','(vide)'],['Bridge ports','(vide)'],['VLAN aware','oui'],['Comment','LAN du lab']]} boutons={['*Create']} legende="Cliquez ensuite sur « Apply Configuration »." />
+
+<Aside type="tip" title="Rejoindre l'interface depuis le lab">Si Proxmox garde une adresse du réseau de la box, vous l'administrez depuis ce réseau. Pour l'atteindre aussi depuis le lab, donnez une adresse à `vmbr1`, par exemple `10.10.10.2/24`, sans passerelle.</Aside>
+
+## 6. Sécuriser l'accès
+
+<Etapes>
+1. Créez un compte à votre nom : **Datacenter → Permissions → Users → Add**, domaine *Proxmox VE authentication server*.
+2. Donnez-lui les droits : **Permissions → Add → User Permission**, chemin `/`, rôle `Administrator`.
+3. Activez la double authentification : **Permissions → Two Factor → Add → TOTP**, et gardez aussi des clés de secours (*Recovery Keys*).
+4. N'exposez jamais le port 8006 sur Internet. Pour un accès distant, passez par un [VPN WireGuard](/pare-feu/wireguard/).
+</Etapes>
+
+## 7. Vérifier
+
+```bash
+pveversion
+pvesm status
+ip -br address
+```
+
+`pveversion` affiche 9.x, chaque stockage est `active` et `vmbr0` est `UP`.
+
+## Si ça ne marche pas
+
+- **La page ne s'ouvre pas.** L'adresse commence bien par `https://` et finit par `:8006` ? Vérifiez ensuite l'IP avec `ip -br a` sur l'écran de la machine.
+- **Mauvaise adresse IP.** Corrigez `/etc/network/interfaces` **et** `/etc/hosts`, puis lancez `ifreload -a`.
+- **« KVM virtualisation configured, but not available ».** VT-x ou SVM est désactivé dans le BIOS.
+
+**Ensuite :** [créer votre première VM](/proxmox/vm-et-conteneurs/).

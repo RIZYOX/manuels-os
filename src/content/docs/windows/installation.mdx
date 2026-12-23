@@ -1,0 +1,106 @@
+---
+title: Installer Windows Server 2025
+description: ISO, pilotes, premier démarrage, nom, IP fixe, mises à jour et activation.
+---
+import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={1} vm="2 cœurs, 4 Go, 60 Go"
+  prerequis={[['Une VM Windows','/proxmox/vm-et-conteneurs/#4-créer-une-vm-windows']]}
+  sources={[['Windows Server','https://learn.microsoft.com/windows-server/'],['Évaluation','https://www.microsoft.com/evalcenter/evaluate-windows-server-2025']]} />
+
+## 1. Choisir l'édition
+
+| Édition | Pour qui | Machines virtuelles Windows incluses |
+|---|---|---|
+| Standard | La plupart des serveurs | 2 |
+| Datacenter | Hôtes avec beaucoup de VM | Illimitées |
+
+| Installation | Interface | À choisir si |
+|---|---|---|
+| **Expérience de bureau** | Bureau complet | Vous débutez, ou un logiciel l'exige |
+| **Server Core** | Ligne de commande | Vous administrez à distance : moins de mémoire, moins de mises à jour |
+
+<Aside type="caution">On ne peut pas passer de Core au bureau, ni l'inverse, sans réinstaller.</Aside>
+
+L'ISO d'évaluation est gratuite pendant 180 jours. Elle se convertit en version complète avec une clé, sauf si le serveur est déjà contrôleur de domaine : dans ce cas, convertissez **avant** de le promouvoir.
+
+## 2. Installer
+
+<Etapes>
+1. Démarrez sur l'ISO et appuyez sur une touche quand l'écran le demande.
+
+2. Choisissez la langue, puis **Installer Windows Server**.
+
+3. Choisissez l'édition.
+
+   <Ecran titre="Sélectionner une image" choix={['Windows Server 2025 Standard','*Windows Server 2025 Standard (Expérience de bureau)','Windows Server 2025 Datacenter','Windows Server 2025 Datacenter (Expérience de bureau)']} boutons={['*Suivant']} legende="Sans la mention « Expérience de bureau », vous obtenez Server Core." />
+
+4. Sur Proxmox, la liste des disques est vide. Cliquez sur **Charger un pilote** et choisissez `vioscsi\2k25\amd64` sur le CD VirtIO. Le disque apparaît.
+
+5. Sélectionnez l'espace non alloué et validez. Windows crée lui-même ses partitions.
+
+6. Au redémarrage, choisissez le mot de passe du compte **Administrateur**.
+</Etapes>
+
+## 3. Premiers réglages
+
+Sur Proxmox, commencez par lancer `virtio-win-guest-tools.exe` depuis le CD VirtIO : sans lui, pas de réseau.
+
+Ouvrez **PowerShell en administrateur** et réglez l'adresse IP, puis le nom.
+
+```powershell
+# Adresse fixe
+$carte = (Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1).Name
+New-NetIPAddress -InterfaceAlias $carte -IPAddress 10.10.10.10 -PrefixLength 24 -DefaultGateway 10.10.10.1
+Set-DnsClientServerAddress -InterfaceAlias $carte -ServerAddresses 10.10.10.1
+
+# Fuseau horaire et clavier français
+Set-TimeZone -Id 'Romance Standard Time'
+Set-WinUserLanguageList fr-FR -Force
+
+# Nom du serveur (redémarre)
+Rename-Computer -NewName 'dc01' -Restart
+```
+
+<Aside title="Avec Server Core">Après connexion, le menu `SConfig` s'ouvre tout seul. Le choix **2** change le nom, **8** le réseau, **6** installe les mises à jour et **15** ouvre PowerShell.</Aside>
+
+## 4. Mettre à jour
+
+**Paramètres → Windows Update → Rechercher des mises à jour**, puis redémarrez. Recommencez jusqu'à ce qu'il n'y ait plus rien.
+
+Pour le faire en PowerShell :
+
+```powershell
+Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force
+Install-Module PSWindowsUpdate -Force
+Install-WindowsUpdate -MicrosoftUpdate -AcceptAll -AutoReboot
+```
+
+## 5. Activer
+
+```powershell
+# Voir l'édition et l'état de la licence
+DISM /Online /Get-CurrentEdition
+slmgr /xpr
+
+# Convertir une évaluation en version complète (votre clé de produit)
+DISM /Online /Set-Edition:ServerStandard /ProductKey:XXXXX-XXXXX-XXXXX-XXXXX-XXXXX /AcceptEula
+```
+
+## 6. Vérifier
+
+```powershell
+Get-ComputerInfo -Property CsName, OsName, OsBuildNumber
+Test-NetConnection 1.1.1.1 -Port 443
+Resolve-DnsName www.debian.org
+```
+
+Les trois réponses doivent être correctes avant d'aller plus loin. Faites aussi un instantané de la VM : c'est le meilleur point de retour possible.
+
+## Si ça ne marche pas
+
+- **Aucun disque pendant l'installation.** Il manque le pilote : voir l'étape 2.4.
+- **Pas de réseau.** Pilote `NetKVM` absent. Installez les outils VirtIO.
+- **« New-NetIPAddress : l'objet existe déjà ».** Retirez l'ancienne adresse avec `Remove-NetIPAddress -InterfaceAlias $carte -Confirm:$false`, puis recommencez.
+
+**Ensuite :** [créer le domaine Active Directory](/windows/active-directory/).

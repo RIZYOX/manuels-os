@@ -1,0 +1,51 @@
+---
+title: Quel système pour quoi ?
+description: Comparer les systèmes et savoir lequel installer selon votre besoin.
+---
+import { Schema, Aside } from '@c';
+
+Un serveur n'a pas besoin de tout faire. La méthode qui se répare le mieux : une machine physique sous **Proxmox**, puis une machine virtuelle par rôle.
+
+<Schema titre="Une machine physique, plusieurs systèmes isolés" noeuds={[
+  {id:'pve',c:1,l:0,t:'Proxmox VE',s:'machine physique',k:'reseau'},
+  {id:'fw',c:0,l:1,t:'OPNsense',s:'pare-feu, routeur'},
+  {id:'win',c:1,l:1,t:'Windows Server',s:'Active Directory'},
+  {id:'deb',c:2,l:1,t:'Debian',s:'DHCP, web, Docker'},
+]} liens={[['pve','fw'],['pve','win'],['pve','deb']]} />
+
+## Choisir selon le besoin
+
+| Besoin | Système conseillé | Pourquoi |
+|---|---|---|
+| Faire tourner plusieurs serveurs sur un PC | [Proxmox VE](/proxmox/installation/) | Gratuit, interface web, instantanés et sauvegardes |
+| Gérer des PC Windows et des comptes d'entreprise | [Windows Server](/windows/installation/) | Active Directory et GPO n'ont pas d'équivalent aussi complet |
+| Héberger un service (web, DNS, DHCP) | [Debian](/linux/debian-installation/) | Stable, léger, cinq ans de mises à jour avec la LTS |
+| Avoir des paquets plus récents, ou un support commercial | [Ubuntu Server](/linux/ubuntu-server/) | LTS tous les deux ans, très documenté |
+| Rester compatible Red Hat | [AlmaLinux ou Rocky](/linux/alma-rocky/) | Même base que RHEL, sans abonnement |
+| Protéger et découper le réseau | [OPNsense](/pare-feu/opnsense-installation/) | Pare-feu, VLAN, VPN et IDS dans une interface web |
+| Stocker beaucoup de fichiers | [TrueNAS](/services/truenas/) | ZFS, partages et instantanés gérés à la souris |
+| Héberger des serveurs de jeu | [Debian + Pelican](/services/pelican-panel/) | Un panneau web, chaque jeu isolé dans un conteneur |
+
+## VM ou conteneur ?
+
+| | Machine virtuelle (VM) | Conteneur LXC | Conteneur Docker |
+|---|---|---|---|
+| Contient | Un système complet | Un Linux sans son noyau | Une seule application |
+| Windows, OPNsense | Oui | Non | Non |
+| Mémoire au repos | Élevée | Faible | Très faible |
+| Isolation | Forte | Moyenne | Moyenne |
+| À utiliser pour | Windows, pare-feu, Docker | DNS, DHCP, petits services | Applications web |
+
+<Aside type="tip" title="Où installer Docker ?">
+Dans une VM Debian plutôt que dans un LXC : c'est ce que Proxmox recommande, et les mises à jour de l'hyperviseur ne risquent pas de casser vos conteneurs.
+</Aside>
+
+## Quel matériel ?
+
+| Usage | Processeur | Mémoire | Disque |
+|---|---|---|---|
+| Découvrir : 2 ou 3 VM Linux | 4 cœurs | 16 Go | SSD 500 Go |
+| Le lab complet de ce site | 6 à 8 cœurs | 32 à 64 Go | SSD NVMe 1 To |
+| Serveurs de jeu en plus | Fréquence élevée avant tout | 64 Go | NVMe 1 To ou plus |
+
+Le processeur doit gérer la virtualisation (**Intel VT-x** ou **AMD-V**). Elle est souvent désactivée dans le BIOS : activez aussi **VT-d** ou **IOMMU** si vous voulez confier une carte PCI à une VM.

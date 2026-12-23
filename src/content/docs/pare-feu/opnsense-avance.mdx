@@ -1,0 +1,67 @@
+---
+title: IDS, blocage et haute dispo
+description: Suricata, listes de blocage, CrowdSec, sauvegarde automatique et paire de pare-feu.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7" niveau={3} vm="4 cœurs, 8 Go avec Suricata"
+  prerequis={[['Règles en place','/pare-feu/opnsense-configuration/']]}
+  sources={[["Détection d'intrusion",'https://docs.opnsense.org/manual/ips.html'],['CARP','https://docs.opnsense.org/manual/how-tos/carp.html']]} />
+
+## 1. Bloquer les adresses connues comme malveillantes
+
+**Firewall → Aliases → +**
+
+<Ecran genre="web" url="https://10.10.10.1" titre="Edit Alias" champs={[['Name','listes_noires'],['Type','URL Table (IPs)'],['Refresh Frequency','1 jour'],['Content','https://www.spamhaus.org/drop/drop.txt']]} boutons={['*Save']} />
+
+Créez ensuite deux règles **Block** : sur le WAN avec cette liste en *source*, et sur le LAN avec cette liste en *destination*. La seconde est la plus utile : elle empêche une machine infectée de contacter ses donneurs d'ordres.
+
+## 2. Bloquer la publicité et les sites piégés
+
+**Services → Unbound DNS → Blocklist** : cochez *Enable*, choisissez une ou deux listes, puis **Apply**. Pour des statistiques par appareil et des réglages plus fins, utilisez [AdGuard Home](/services/adguard-home/).
+
+## 3. Détection d'intrusion avec Suricata
+
+Suricata compare le trafic à des milliers de signatures.
+
+<Etapes>
+1. **Services → Intrusion Detection → Administration** : *Enabled* coché, interface **LAN**, et mode de capture *PCAP live mode (IDS)*, qui observe sans bloquer.
+2. Onglet **Download** : activez les jeux `ET open/emerging-malware`, `emerging-exploit` et `abuse.ch`, puis **Download & Update Rules**.
+3. Onglet **Schedule** : une mise à jour par jour.
+4. Regardez les **Alerts** pendant une à deux semaines et désactivez les fausses alertes.
+5. Passez ensuite à un mode **IPS**, qui bloque.
+</Etapes>
+
+<Aside title="Pourquoi le LAN et pas le WAN ?">Sur le WAN, vous verriez surtout le bruit d'Internet, déjà bloqué par le pare-feu, et toutes les machines auraient la même adresse. Sur le LAN, l'alerte vous dit **laquelle** a un problème.</Aside>
+
+Le trafic étant presque toujours chiffré, Suricata n'en voit que l'enveloppe. Il complète des machines à jour, il ne les remplace pas.
+
+## 4. CrowdSec
+
+Installez `os-crowdsec` dans **System → Firmware → Plugins**. Il bloque les adresses signalées par les autres utilisateurs, et partage les siennes. Il consomme peu et ne demande presque aucun réglage.
+
+## 5. Sauvegarder la configuration
+
+**System → Configuration → Backups** propose Nextcloud en destination, et Git avec le module `os-git-backup`. Chaque changement est alors enregistré, avec un historique lisible. Le fichier contient des secrets : utilisez un dépôt **privé**.
+
+## 6. Deux pare-feu en secours
+
+Avec **CARP**, deux OPNsense partagent une adresse virtuelle. Si le premier tombe, le second la reprend en quelques secondes et les connexions continuent.
+
+<Schema titre="Une adresse virtuelle portée par deux machines" noeuds={[
+  {id:'w',c:1,l:0,t:'WAN virtuel',k:'externe'},
+  {id:'a',c:0,l:1,t:'fw01',s:'maître, 10.10.10.2'},
+  {id:'b',c:2,l:1,t:'fw02',s:'secours, 10.10.10.3'},
+  {id:'l',c:1,l:2,t:'Passerelle virtuelle',s:'10.10.10.1',k:'reseau'},
+]} liens={[['w','a'],['w','b','','tirets'],['a','b','pfsync : copie des connexions'],['a','l'],['b','l','','tirets']]} legende="Dans ce montage, donnez d'autres adresses à pve01 et pbs01." />
+
+Il faut trois adresses par réseau (une par machine et la virtuelle), et un lien dédié entre les deux pour `pfsync`.
+
+<Etapes>
+1. **Interfaces → Virtual IPs** : type *CARP*, `10.10.10.1/24`, un mot de passe et un numéro de groupe (VHID). Même chose sur les deux.
+2. **System → High Availability → Settings** : synchronisation des états sur le lien dédié. Sur `fw01` seulement, ajoutez l'adresse de `fw02` et les éléments à copier.
+3. **Firewall → NAT → Source NAT** : traduisez vers l'adresse WAN virtuelle.
+4. Testez : *Interfaces → Virtual IPs → Status → Enter Persistent CARP Maintenance Mode* sur `fw01`. Un `ping` continu ne doit perdre que quelques paquets.
+</Etapes>
+
+Dans Proxmox, l'adresse MAC virtuelle doit pouvoir circuler : décochez **Firewall** et **MAC filter** sur les cartes de ces VM.

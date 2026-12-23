@@ -1,0 +1,96 @@
+---
+title: Cloud privé (Nextcloud)
+description: Fichiers, agenda, contacts et bureautique chez vous, avec l'image officielle tout-en-un.
+---
+import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="cloud01" ip="10.10.10.31" version="Nextcloud 35, All-in-One" niveau={2} vm="4 cœurs, 8 Go, disque selon vos fichiers"
+  prerequis={[['Docker installé','/services/docker/'],['Un nom de domaine','/services/reverse-proxy/']]}
+  sources={[['Nextcloud AIO','https://github.com/nextcloud/all-in-one'],['Manuel','https://docs.nextcloud.com/']]} />
+
+L'image **All-in-One** (AIO) installe et met à jour tous les morceaux : base de données, cache, bureautique, visioconférence et sauvegardes. C'est la méthode que Nextcloud recommande.
+
+## 1. Démarrer
+
+Utilisez une VM dédiée : AIO gère lui-même ses conteneurs.
+
+```yaml title="/opt/nextcloud/compose.yaml"
+services:
+  nextcloud-aio-mastercontainer:
+    image: ghcr.io/nextcloud-releases/all-in-one:latest
+    container_name: nextcloud-aio-mastercontainer
+    init: true
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      APACHE_PORT: 11000
+      APACHE_IP_BINDING: 0.0.0.0
+      NEXTCLOUD_DATADIR: /srv/nextcloud
+      NEXTCLOUD_UPLOAD_LIMIT: 16G
+    volumes:
+      - nextcloud_aio_mastercontainer:/mnt/docker-aio-config
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  nextcloud_aio_mastercontainer:
+    name: nextcloud_aio_mastercontainer
+```
+
+```bash
+cd /opt/nextcloud
+sudo docker compose up -d
+```
+
+Ces réglages supposent un reverse proxy. Sans proxy, retirez les deux lignes `APACHE_…` et publiez aussi `80:80` et `8443:8443`.
+
+<Aside type="caution">`NEXTCLOUD_DATADIR` ne se change plus après l'installation. Choisissez un emplacement avec assez de place.</Aside>
+
+## 2. Relier au reverse proxy
+
+Dans Nginx Proxy Manager, créez `cloud.exemple.fr` vers `http://10.10.10.31:11000`, avec *Websockets* et *Force SSL*, puis dans **Advanced** :
+
+```nginx
+client_body_buffer_size 512k;
+proxy_read_timeout 86400s;
+client_max_body_size 0;
+```
+
+Avec Caddy, `reverse_proxy 10.10.10.31:11000` suffit.
+
+## 3. L'assistant
+
+<Etapes>
+1. Ouvrez `https://10.10.10.31:8080` et notez la phrase secrète affichée : elle protège l'administration d'AIO.
+2. Entrez `cloud.exemple.fr`. AIO vérifie que le domaine arrive jusqu'à lui.
+3. Choisissez les modules. Pour commencer : **Nextcloud Office** et **Imaginary**. ClamAV et Fulltextsearch demandent plus de mémoire.
+4. Cliquez sur **Download and start containers**, puis notez le mot de passe du compte `admin`.
+</Etapes>
+
+## 4. Premiers réglages
+
+- Créez un compte personnel et gardez `admin` pour l'administration.
+- Activez **Two-Factor TOTP** dans les applications.
+- **Paramètres d'administration → Vue d'ensemble** : corrigez les avertissements. Pour le numéro de téléphone :
+
+```bash
+sudo docker exec --user www-data nextcloud-aio-nextcloud php occ config:system:set default_phone_region --value=FR
+```
+
+## 5. Sauvegarder
+
+L'interface d'AIO sauvegarde avec **BorgBackup** : donnez un dossier d'un **autre** disque ou d'un partage monté, notez le mot de passe de chiffrement, puis programmez une heure. Le bouton *Check backup integrity* contrôle le résultat.
+
+## 6. Relier aux comptes Active Directory
+
+Activez l'application **LDAP user and group backend** :
+
+<Ecran genre="web" url="https://cloud.exemple.fr/settings/admin/ldap" titre="Intégration LDAP/AD" champs={[['Hôte','ldaps://dc01.ad.exemple.fr'],['Port','636'],['DN utilisateur','CN=svc-nextcloud,OU=Administration,OU=Societe,DC=ad,DC=exemple,DC=fr'],['DN de base','OU=Societe,DC=ad,DC=exemple,DC=fr']]} boutons={['*Tester la configuration']} legende="Le compte svc-nextcloud est un simple utilisateur, sans droit d'administration." />
+
+`ldaps` exige un certificat sur le contrôleur : voir [l'autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne).
+
+## Si ça ne marche pas
+
+- **Le domaine n'est pas validé.** Le proxy doit déjà répondre et transmettre vers le port 11000.
+- **Envoi de gros fichiers interrompu.** Augmentez la limite du proxy et `NEXTCLOUD_UPLOAD_LIMIT`.
+- **« Accès à partir d'un domaine non approuvé ».** Vous utilisez l'adresse IP : passez par `cloud.exemple.fr`.

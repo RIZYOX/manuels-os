@@ -1,0 +1,61 @@
+---
+/**
+ * Reproduction simplifiée d'un écran : on y lit quoi choisir et quoi saisir.
+ * Préfixe « * » = option sélectionnée ou bouton à cliquer.
+ */
+interface Props {
+  titre: string;
+  genre?: 'fenetre' | 'texte' | 'web';
+  url?: string;
+  texte?: string;
+  champs?: [string, string][];
+  choix?: string[];
+  boutons?: string[];
+  legende?: string;
+}
+const { titre, genre = 'fenetre', url, texte, champs = [], choix = [], boutons = [], legende } = Astro.props;
+const lire = (s: string) => ({ actif: s.startsWith('*'), t: s.replace(/^\*/, '') });
+---
+<figure class:list={['ecran', 'not-content', genre]}>
+  <div class="cadre">
+    <div class="barre">{genre === 'web' && url ? <span class="url">{url}</span> : null}<span class="titre">{titre}</span></div>
+    <div class="corps">
+      {texte && <p>{texte}</p>}
+      {choix.length > 0 && (
+        <ul>{choix.map(lire).map(({ actif, t }) => <li class:list={{ actif }}>{t}{actif && <span class="sr-only"> (à sélectionner)</span>}</li>)}</ul>
+      )}
+      {champs.length > 0 && <dl>{champs.map(([l, v]) => <div><dt>{l}</dt><dd>{v === 'oui' || v === 'non' ? <span class:list={['case', v]}>{v === 'oui' ? 'Coché' : 'Décoché'}</span> : v}</dd></div>)}</dl>}
+      {boutons.length > 0 && <div class="boutons">{boutons.map(lire).map(({ actif, t }) => <span class:list={{ actif }}>{t}{actif && <span class="sr-only"> (à cliquer)</span>}</span>)}</div>}
+    </div>
+  </div>
+  {legende && <figcaption>{legende}</figcaption>}
+</figure>
+<style>
+  .ecran { margin: 1.25rem 0; max-width: 40rem; }
+  .cadre { border: 1.5px solid var(--sl-color-gray-4); border-radius: 6px; overflow: hidden; background: var(--sl-color-black); font-size: var(--sl-text-sm); }
+  .barre { background: var(--sl-color-gray-6); border-bottom: 1.5px solid var(--sl-color-gray-4); padding: 0.45rem 0.85rem; display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; align-items: center; }
+  .titre { font-weight: 700; color: var(--sl-color-white); }
+  .url { font-family: var(--__sl-font-mono); font-size: 0.8em; background: var(--sl-color-black); border: 1px solid var(--sl-color-gray-5); border-radius: 3px; padding: 0.1rem 0.5rem; overflow-wrap: anywhere; }
+  .corps { padding: 0.95rem 1rem 1.05rem; display: grid; gap: 0.85rem; color: var(--sl-color-gray-2); }
+  .corps p { margin: 0; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  li { padding: 0.28rem 0.7rem; border-radius: 3px; }
+  li.actif { background: var(--sl-color-accent); color: #fff; font-weight: 650; }
+  li.actif::before { content: '▸ '; }
+  dl { margin: 0; display: grid; gap: 0.45rem; }
+  dl > div { display: grid; grid-template-columns: minmax(8rem, 2fr) 3fr; gap: 0.4rem 0.9rem; align-items: center; }
+  dt { color: var(--sl-color-gray-3); }
+  dd { margin: 0; font-family: var(--__sl-font-mono); border: 1px solid var(--sl-color-gray-4); border-radius: 3px; padding: 0.24rem 0.6rem; color: var(--sl-color-white); overflow-wrap: anywhere; min-height: 1.9rem; }
+  dd:has(.case) { border: 0; padding-inline: 0; }
+  .case::before { content: ''; display: inline-block; width: 0.95em; height: 0.95em; border: 1.5px solid currentColor; border-radius: 2px; margin-inline-end: 0.5em; vertical-align: -0.12em; }
+  .case.oui::before { content: '✓'; line-height: 0.85; text-align: center; font-weight: 800; background: var(--sl-color-accent); color: #fff; border-color: var(--sl-color-accent); }
+  .boutons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+  .boutons > span { border: 1.5px solid var(--sl-color-gray-4); border-radius: 4px; padding: 0.22rem 0.85rem; }
+  .boutons > .actif { background: var(--sl-color-accent); border-color: var(--sl-color-accent); color: #fff; font-weight: 650; }
+  .texte .cadre { font-family: var(--__sl-font-mono); border-radius: 0; }
+  .texte .barre { justify-content: center; }
+  .texte .boutons { justify-content: center; }
+  .texte :is(li, .boutons > span) { border-radius: 0; }
+  figcaption { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); margin-top: 0.45rem; }
+  @media (max-width: 30rem) { dl > div { grid-template-columns: 1fr; } }
+</style>

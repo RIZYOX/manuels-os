@@ -1,0 +1,53 @@
+---
+title: Plan du lab et adresses IP
+description: Le réseau d'exemple utilisé dans tous les guides, et comment l'adapter au vôtre.
+---
+import { Schema, Aside, Etapes } from '@c';
+
+Tous les guides utilisent ce réseau. Vous pouvez le recopier tel quel, ou cliquer sur **Mon lab** en haut de page pour mettre vos propres valeurs partout.
+
+<Schema titre="Le réseau du lab" noeuds={[
+  {id:'net',c:1,l:0,t:'Internet',s:'box du fournisseur',k:'externe'},
+  {id:'fw',c:1,l:1,t:'fw01',s:'10.10.10.1'},
+  {id:'lan',c:1,l:2,t:'Réseau LAN',s:'10.10.10.0/24',k:'reseau'},
+  {id:'dc',c:0,l:3,t:'dc01',s:'10.10.10.10'},
+  {id:'deb',c:1,l:3,t:'dhcp01',s:'10.10.10.20'},
+  {id:'dk',c:2,l:3,t:'docker01',s:'10.10.10.30'},
+]} liens={[['net','fw','WAN'],['fw','lan','LAN'],['lan','dc'],['lan','deb'],['lan','dk']]} />
+
+## Qui a quelle adresse
+
+| Adresse | Machine | Rôle | Guide |
+|---|---|---|---|
+| `10.10.10.1` | fw01 | Pare-feu, passerelle | [OPNsense](/pare-feu/opnsense-installation/) |
+| `10.10.10.2` | pve01 | Hyperviseur | [Proxmox](/proxmox/installation/) |
+| `10.10.10.3` | pbs01 | Sauvegardes | [Proxmox Backup Server](/proxmox/sauvegardes/) |
+| `10.10.10.10` | dc01 | Active Directory, DNS | [Windows Server](/windows/installation/) |
+| `10.10.10.11` | dc02 | Second contrôleur | [Active Directory](/windows/active-directory/) |
+| `10.10.10.12` | fs01 | Fichiers, IIS, WSUS | [Serveur de fichiers](/windows/fichiers/) |
+| `10.10.10.20` | dhcp01 | DHCP et DNS Debian | [Kea](/linux/dhcp-kea/) |
+| `10.10.10.30` | docker01 | Applications en conteneurs | [Docker](/services/docker/) |
+| `10.10.10.40` | panel01 | Pelican Panel | [Pelican](/services/pelican-panel/) |
+| `10.10.10.41` | node01 | Pelican Wings, serveurs de jeu | [Wings](/services/pelican-wings/) |
+| `10.10.10.50` | nas01 | Stockage | [TrueNAS](/services/truenas/) |
+| `10.10.10.100` à `.199` | postes | Adresses données par le DHCP | |
+
+<Aside type="caution" title="Un seul serveur DHCP par réseau">
+Le site explique trois façons de faire du DHCP : Windows, Debian (Kea) et OPNsense. Choisissez-en **une** par réseau. Deux serveurs DHCP qui se répondent donnent des adresses en double et des pannes difficiles à comprendre.
+</Aside>
+
+## Choisir ses noms
+
+- **Domaine public** (`exemple.fr`) : celui que vous avez acheté, pour les services visibles depuis Internet.
+- **Domaine Active Directory** (`ad.exemple.fr`) : un sous-domaine de votre domaine public. N'utilisez pas `.local`, réservé à un autre protocole (mDNS), ni un nom qui appartient à quelqu'un d'autre.
+- **Pas de domaine ?** Utilisez `home.arpa` ou `.internal`, tous deux réservés à l'usage privé.
+
+## Dans quel ordre installer
+
+<Etapes>
+1. **Proxmox** sur la machine physique.
+2. **OPNsense**, pour que le lab ait sa passerelle et son réseau isolé.
+3. **DNS et DHCP** : Windows Server si vous voulez Active Directory, sinon Debian ou OPNsense.
+4. **Docker**, puis les applications.
+5. **Sauvegardes** : avant d'y mettre des données auxquelles vous tenez.
+</Etapes>
