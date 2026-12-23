@@ -2,7 +2,7 @@
 title: Active Directory
 description: Créer un domaine, l'organiser, ajouter des comptes, joindre un PC et doubler le contrôleur.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025, AD DS" niveau={2} vm="2 cœurs, 4 Go"
   prerequis={[['Windows Server installé, IP fixe','/windows/installation/']]}
@@ -22,8 +22,88 @@ Active Directory est l'annuaire central : un compte par personne, utilisable sur
 
 <Aside type="caution" title="Le nom est presque définitif">Renommer un domaine est risqué, et impossible avec certains produits. Prenez un sous-domaine d'un nom qui vous appartient, comme `ad.exemple.fr`.</Aside>
 
-<Tabs syncKey="methode">
-<TabItem label="PowerShell">
+### Installer le rôle
+
+<Etapes>
+1. Dans le Gestionnaire de serveur, cliquez sur **Ajouter des rôles et des fonctionnalités**.
+
+   <Capture img="winsrv/ad01-tableau" alt="Tableau de bord, lien Ajouter des rôles" clic={[47.5, 30.5]} />
+
+2. Page d'accueil : **Suivant**.
+
+   <Capture img="winsrv/ad02-avant" alt="Assistant Ajout de rôles, avant de commencer" clic={[44.5, 70.6]} />
+
+3. Gardez **Installation basée sur un rôle ou une fonctionnalité**.
+
+   <Capture img="winsrv/ad03-type" alt="Type d'installation" clic={[44.5, 70.6]} />
+
+4. Gardez `dc01`. Vérifiez au passage que l'adresse est bien `10.10.10.10`.
+
+   <Capture img="winsrv/ad04-serveur" alt="Serveur de destination dc01" clic={[44.5, 70.6]} />
+
+5. Cochez **Services de domaine Active Directory**. Une fenêtre s'ouvre : **Ajouter des fonctionnalités**.
+
+   <Capture img="winsrv/ad05-role" alt="Fonctionnalités requises pour AD DS" clic={[35.2, 61.6]} />
+
+6. La case est cochée. **Suivant**.
+
+   <Capture img="winsrv/ad06-coche" alt="Rôle Services de domaine Active Directory coché" clic={[44.5, 70.6]} />
+
+7. Aucune fonctionnalité à ajouter : **Suivant**.
+
+   <Capture img="winsrv/ad07-fonct" alt="Page Fonctionnalités" clic={[44.5, 70.6]} />
+
+8. Lisez les remarques, puis **Suivant**.
+
+   <Capture img="winsrv/ad08-adds" alt="Page AD DS" clic={[44.5, 70.6]} />
+
+9. Vérifiez la liste, puis **Installer**.
+
+   <Capture img="winsrv/ad09-confirm" alt="Confirmation de l'installation" clic={[52.8, 70.6]} />
+
+10. Attendez la fin, environ une minute, **sans fermer la fenêtre**. Cliquez ensuite sur **Promouvoir ce serveur en contrôleur de domaine**.
+
+    <Capture img="winsrv/ad11-promouvoir" alt="Lien Promouvoir ce serveur en contrôleur de domaine" clic={[31.4, 37.8]} />
+</Etapes>
+
+### Promouvoir le serveur
+
+<Etapes>
+1. Choisissez **Ajouter une nouvelle forêt** et tapez le nom du domaine.
+
+   <Capture img="winsrv/ad12-foret" alt="Nouvelle forêt ad.exemple.fr" clic={[46.6, 77.0]} />
+
+2. Gardez **Serveur DNS** et **Catalogue global** cochés. Tapez deux fois le mot de passe **DSRM**.
+
+   <Capture img="winsrv/ad13-dsrm" alt="Options du contrôleur de domaine et mot de passe DSRM" clic={[46.6, 77.0]} />
+
+3. L'avertissement sur la **délégation DNS** est normal pour un domaine interne : **Suivant**.
+
+   <Capture img="winsrv/ad14-dns" alt="Avertissement de délégation DNS" clic={[46.6, 77.0]} />
+
+4. Windows propose `AD` comme nom **NetBIOS**. Remplacez-le par un nom parlant : c'est lui qu'on tape devant les identifiants, comme `EXEMPLE\amartin`.
+
+   <Capture img="winsrv/ad15-netbios" alt="Nom NetBIOS EXEMPLE" clic={[46.6, 77.0]} />
+
+5. Gardez les dossiers proposés.
+
+   <Capture img="winsrv/ad16-chemins" alt="Emplacement de la base, des journaux et de SYSVOL" clic={[46.6, 77.0]} />
+
+6. Relisez le résumé. **Afficher le script** donne la commande PowerShell équivalente.
+
+   <Capture img="winsrv/ad17-resume" alt="Résumé des options" clic={[46.6, 77.0]} />
+
+7. Une fois la vérification passée, cliquez sur **Installer**. Les avertissements jaunes n'empêchent rien. Le serveur redémarre seul.
+
+   <Capture img="winsrv/ad18-verif" alt="Vérification de la configuration requise" clic={[54.9, 77.0]} />
+
+8. À la reconnexion, le nom du domaine apparaît devant `Administrateur`.
+
+   <Capture img="winsrv/ad19-connexion" alt="Écran de connexion EXEMPLE Administrateur" />
+</Etapes>
+
+### La même chose en PowerShell
+
 ```powershell
 Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
 
@@ -33,22 +113,8 @@ Install-ADDSForest `
   -InstallDns `
   -SafeModeAdministratorPassword (Read-Host -AsSecureString 'Mot de passe DSRM')
 ```
-</TabItem>
-<TabItem label="Interface graphique">
-<Etapes>
-1. **Gestionnaire de serveur → Gérer → Ajouter des rôles et fonctionnalités**.
-2. Cochez **Services AD DS**, puis installez.
-3. Cliquez sur le drapeau en haut à droite, puis **Promouvoir ce serveur en contrôleur de domaine**.
 
-   <Ecran titre="Configuration de déploiement" choix={['Ajouter un contrôleur de domaine à un domaine existant','Ajouter un nouveau domaine à une forêt existante','*Ajouter une nouvelle forêt']} champs={[['Nom de domaine racine','ad.exemple.fr']]} boutons={['Précédent','*Suivant']} />
-4. Gardez **Serveur DNS** coché et saisissez le mot de passe DSRM.
-</Etapes>
-</TabItem>
-</Tabs>
-
-Le serveur redémarre. Le mot de passe **DSRM** sert à réparer l'annuaire quand il ne démarre plus : rangez-le dans votre gestionnaire de mots de passe.
-
-L'avertissement « délégation DNS impossible » est normal pour un domaine interne.
+Le mot de passe **DSRM** sert à réparer l'annuaire quand il ne démarre plus : rangez-le dans votre gestionnaire de mots de passe.
 
 ## 2. Vérifier
 
@@ -86,6 +152,32 @@ Ne laissez pas les comptes dans `Users` et `Computers` : les GPO ne s'appliquent
   {id:'p',c:2,l:2,t:'Ordinateurs',s:'postes, serveurs',k:'service'},
 ]} liens={[['r','o'],['o','u'],['o','g'],['o','p']]} />
 
+<Etapes>
+1. Dans le Gestionnaire de serveur : **Outils**, puis **Utilisateurs et ordinateurs Active Directory**.
+
+   <Capture img="winsrv/ad20-outils" alt="Menu Outils" clic={[78.1, 84.4]} />
+
+2. Dépliez `ad.exemple.fr`. Les dossiers créés d'office apparaissent.
+
+   <Capture img="winsrv/ad21-console" alt="Console Utilisateurs et ordinateurs Active Directory" clic={[13.8, 27.3]} />
+
+3. Clic droit sur le domaine, **Nouveau**, puis **Unité d'organisation**.
+
+   <Capture img="winsrv/ad22-nouveau" alt="Menu Nouveau, Unité d'organisation" clic={[47.5, 65.8]} />
+
+4. Tapez `Societe` et laissez la protection contre la suppression cochée.
+
+   <Capture img="winsrv/ad23-ou" alt="Création de l'unité Societe" clic={[25.5, 57.5]} />
+
+5. Recommencez **dans** `Societe` pour `Utilisateurs`, `Groupes`, `Ordinateurs` et `Administration`.
+
+   <Capture img="winsrv/ad24-arbre" alt="Les quatre unités d'organisation" />
+</Etapes>
+
+### La même chose en PowerShell
+
+Le script ajoute aussi `Postes` et `Serveurs` dans `Ordinateurs`.
+
 ```powershell
 $racine = 'DC=ad,DC=exemple,DC=fr'
 New-ADOrganizationalUnit -Name 'Societe' -Path $racine
@@ -101,6 +193,42 @@ redircmp "OU=Postes,OU=Ordinateurs,OU=Societe,$racine"
 ```
 
 ## 5. Créer des comptes et des groupes
+
+<Etapes>
+1. Cliquez sur l'unité `Utilisateurs`, puis sur le bouton **Nouvel utilisateur** de la barre d'outils.
+
+   <Capture img="winsrv/ad25-utilisateurs" alt="Unité Utilisateurs, bouton Nouvel utilisateur" clic={[33.2, 19.3]} />
+
+2. Remplissez le prénom, le nom et le nom d'ouverture de session.
+
+   <Capture img="winsrv/ad26-alice" alt="Nouvel utilisateur Alice Martin" clic={[32.3, 57.5]} />
+
+3. Donnez un mot de passe provisoire. La première case oblige Alice à le changer dès sa première connexion.
+
+   <Capture img="winsrv/ad27-mdp" alt="Mot de passe provisoire" clic={[32.3, 57.5]} />
+
+4. Vérifiez, puis **Terminer**.
+
+   <Capture img="winsrv/ad28-fin" alt="Résumé du compte" clic={[32.3, 57.5]} />
+
+5. Cliquez sur l'unité `Groupes`, puis sur le bouton **Nouveau groupe**. Gardez **Globale** et **Sécurité**.
+
+   <Capture img="winsrv/ad30-groupe" alt="Nouveau groupe GG_Comptabilite" clic={[32.3, 57.5]} />
+
+6. Double-cliquez sur le groupe, ouvrez l'onglet **Membres**, puis **Ajouter**.
+
+   <Capture img="winsrv/ad31-membres" alt="Onglet Membres du groupe" clic={[22.3, 62.9]} />
+
+7. Tapez `amartin`, puis **OK**.
+
+   <Capture img="winsrv/ad32-ajout" alt="Sélection du compte amartin" clic={[49.5, 48.4]} />
+
+8. Alice est dans le groupe. Validez avec **OK**.
+
+   <Capture img="winsrv/ad33-membre" alt="Alice Martin membre du groupe" clic={[40.0, 70.0]} />
+</Etapes>
+
+### La même chose en PowerShell
 
 ```powershell
 $racine = 'DC=ad,DC=exemple,DC=fr'
@@ -166,7 +294,15 @@ Resolve-DnsName ad.exemple.fr          # doit répondre 10.10.10.10
 Add-Computer -DomainName 'ad.exemple.fr' -Credential 'EXEMPLE\adminlab' -Restart
 ```
 
-<Ecran titre="Modification du nom ou du domaine de l'ordinateur" champs={[["Nom de l'ordinateur",'pc-alice'],['Membre du domaine','ad.exemple.fr']]} boutons={['*OK','Annuler']} legende="En graphique : Win + R, puis sysdm.cpl, puis Modifier." />
+<Etapes>
+1. Sur le PC : **Win + R**, tapez `sysdm.cpl`, puis **Modifier**.
+
+   <Capture img="winsrv/29-nom" alt="Propriétés système, bouton Modifier" clic={[31.3, 39.3]} />
+
+2. Cochez **Domaine**, tapez `ad.exemple.fr`, puis **OK**. Windows demande ensuite un compte du domaine et redémarre.
+
+   <Capture img="winsrv/30-dc01" alt="Case Domaine" clic={[7.8, 42.1]} />
+</Etapes>
 
 ## 7. Ajouter un second contrôleur
 

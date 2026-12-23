@@ -2,7 +2,7 @@
 title: Installer Windows Server 2025
 description: ISO, pilotes, premier démarrage, nom, IP fixe, mises à jour et activation.
 ---
-import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={1} vm="2 cœurs, 4 Go, 60 Go"
   prerequis={[['Une VM Windows','/proxmox/vm-et-conteneurs/#4-créer-une-vm-windows']]}
@@ -17,7 +17,7 @@ import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
 
 | Installation | Interface | À choisir si |
 |---|---|---|
-| **Expérience de bureau** | Bureau complet | Vous débutez, ou un logiciel l'exige |
+| **Expérience utilisateur** (« Desktop Experience ») | Bureau complet | Vous débutez, ou un logiciel l'exige |
 | **Server Core** | Ligne de commande | Vous administrez à distance : moins de mémoire, moins de mises à jour |
 
 <Aside type="caution">On ne peut pas passer de Core au bureau, ni l'inverse, sans réinstaller.</Aside>
@@ -26,27 +26,145 @@ L'ISO d'évaluation est gratuite pendant 180 jours. Elle se convertit en version
 
 ## 2. Installer
 
+<Aside title="Vérifiez la langue de l'ISO">Le nom du fichier doit finir par `fr-fr`. La page de Microsoft propose parfois la version anglaise, et la langue d'installation ne se choisit pas ensuite.</Aside>
+
 <Etapes>
-1. Démarrez sur l'ISO et appuyez sur une touche quand l'écran le demande.
+1. Démarrez sur l'ISO et appuyez sur une touche dès que l'écran affiche *Press any key*. Gardez **Français (France)**, puis **Suivant**.
 
-2. Choisissez la langue, puis **Installer Windows Server**.
+   <Capture img="winsrv/01-langue" alt="Choix de la langue : Français" clic={[70.4, 79.5]} />
 
-3. Choisissez l'édition.
+2. Gardez le clavier **Français (Traditionnel, AZERTY)**.
 
-   <Ecran titre="Sélectionner une image" choix={['Windows Server 2025 Standard','*Windows Server 2025 Standard (Expérience de bureau)','Windows Server 2025 Datacenter','Windows Server 2025 Datacenter (Expérience de bureau)']} boutons={['*Suivant']} legende="Sans la mention « Expérience de bureau », vous obtenez Server Core." />
+   <Capture img="winsrv/02-clavier" alt="Choix du clavier AZERTY" clic={[70.4, 79.5]} />
 
-4. Sur Proxmox, la liste des disques est vide. Cliquez sur **Charger un pilote** et choisissez `vioscsi\2k25\amd64` sur le CD VirtIO. Le disque apparaît.
+3. Gardez **Installer Windows Server** et cochez la case, restée en anglais : elle confirme que tout le contenu du disque sera effacé.
 
-5. Sélectionnez l'espace non alloué et validez. Windows crée lui-même ses partitions.
+   <Capture img="winsrv/03-option" alt="Installer Windows Server, case de confirmation cochée" clic={[70.4, 79.5]} />
 
-6. Au redémarrage, choisissez le mot de passe du compte **Administrateur**.
+4. Choisissez **Standard Evaluation (expérience utilisateur)**. Sans la mention « expérience utilisateur », vous obtenez Server Core, sans bureau.
+
+   <Capture img="winsrv/04-edition" alt="Édition Standard avec expérience utilisateur sélectionnée" clic={[70.4, 79.5]} />
+
+5. Lisez et acceptez la licence.
+
+   <Capture img="winsrv/05-licence" alt="Contrat de licence" clic={[70.4, 79.5]} />
+
+6. Sur Proxmox, la liste des disques est vide : il manque le pilote. Cliquez sur **Load Driver**. Sur un vrai serveur, votre disque est en général déjà là : passez à l'étape 10.
+
+   <Capture img="winsrv/06-sans-disque" alt="Liste des disques vide, bouton Load Driver" clic={[42.5, 39.4]} />
+
+7. Cliquez sur **Parcourir**.
+
+   <Capture img="winsrv/07-parcourir" alt="Fenêtre de chargement d'un pilote" clic={[70.7, 36.6]} />
+
+8. Ouvrez le CD **virtio-win**, puis les dossiers `vioscsi`, `2k25` et `amd64`. Validez avec **OK**.
+
+   <Capture img="winsrv/08-dossier" alt="Dossier vioscsi, 2k25, amd64 sélectionné" clic={[55.8, 67.8]} />
+
+9. **Cliquez sur le pilote dans la liste** : le bouton **Installer** reste gris tant qu'il n'est pas sélectionné.
+
+   <Capture img="winsrv/09-pilote" alt="Pilote Red Hat VirtIO SCSI sélectionné" clic={[70.4, 79.5]} />
+
+10. Le disque apparaît. Sélectionnez l'espace non alloué, puis **Suivant**. Windows crée lui-même ses partitions.
+
+    <Capture img="winsrv/10-disque" alt="Disque de 60 Go non alloué" clic={[70.4, 79.5]} />
+
+11. Vérifiez le résumé, puis **Installer**.
+
+    <Capture img="winsrv/11-pret" alt="Résumé avant installation" clic={[70.4, 79.5]} />
+
+12. La copie dure quelques minutes et le serveur redémarre plusieurs fois. **N'appuyez sur aucune touche** au redémarrage, sinon l'installation recommence.
+
+    <Capture img="winsrv/12-copie" alt="Progression de l'installation" />
 </Etapes>
 
-## 3. Premiers réglages
+## 3. Premier démarrage
 
-Sur Proxmox, commencez par lancer `virtio-win-guest-tools.exe` depuis le CD VirtIO : sans lui, pas de réseau.
+<Etapes>
+1. Choisissez un mot de passe solide pour le compte **Administrateur**, deux fois, puis **Terminer**.
 
-Ouvrez **PowerShell en administrateur** et réglez l'adresse IP, puis le nom.
+   <Capture img="winsrv/13-mdp" alt="Mot de passe du compte Administrateur" clic={[80.2, 87.5]} />
+
+2. Appuyez sur **Ctrl + Alt + Suppr**. Dans la console Proxmox, ce raccourci se trouve dans le petit menu à gauche de l'écran.
+
+   <Capture img="winsrv/14-verrou" alt="Écran verrouillé" />
+
+3. Tapez le mot de passe.
+
+   <Capture img="winsrv/15-connexion" alt="Connexion du compte Administrateur" />
+
+4. Pour les données de diagnostic, descendez et prenez **Obligatoire uniquement**, puis **Accepter**.
+
+   <Capture img="winsrv/16-diagnostic" alt="Données de diagnostic, option Obligatoire uniquement" clic={[82.1, 83.4]} />
+
+5. Le **Gestionnaire de serveur** s'ouvre à chaque connexion : c'est votre point de départ pour tout le reste.
+
+   <Capture img="winsrv/17-bureau" alt="Tableau de bord du Gestionnaire de serveur" />
+</Etapes>
+
+## 4. Pilotes VirtIO (Proxmox seulement)
+
+Sans eux, pas de réseau. Sur un vrai serveur, passez directement à la suite.
+
+<Etapes>
+1. Ouvrez l'explorateur, puis le CD **virtio-win**. Tout en bas, double-cliquez sur **virtio-win-guest-tools**.
+
+   <Capture img="winsrv/18-virtio" alt="Contenu du CD virtio-win" clic={[42.2, 81.5]} />
+
+2. Acceptez la licence, puis **Install**.
+
+   <Capture img="winsrv/19-outils" alt="Installation des outils VirtIO" clic={[58.4, 67.8]} />
+
+3. Un second assistant s'ouvre pour les pilotes. Cliquez sur **Next**.
+
+   <Capture img="winsrv/20-assistant" alt="Assistant des pilotes VirtIO" clic={[58.0, 67.8]} />
+
+4. Acceptez encore la licence, puis **Next**, **Next** et **Install** sans rien changer.
+
+   <Capture img="winsrv/21-licence" alt="Licence des pilotes" clic={[58.0, 67.8]} />
+
+5. Cliquez sur **Finish**. Le réseau est maintenant détecté.
+
+   <Capture img="winsrv/22-pilotes-ok" alt="Pilotes installés" clic={[58.0, 67.8]} />
+
+6. « Installation Successfully » : fermez avec **Close**.
+
+   <Capture img="winsrv/23-outils-ok" alt="Outils VirtIO installés" clic={[65.5, 67.8]} />
+</Etapes>
+
+## 5. Adresse IP fixe et nom
+
+<Etapes>
+1. Dans le Gestionnaire de serveur, ouvrez **Serveur local**, puis cliquez sur le lien bleu à droite d'**Ethernet**.
+
+   <Capture img="winsrv/24-serveur-local" alt="Page Serveur local, ligne Ethernet" clic={[44.7, 41.5]} />
+
+2. Clic droit sur la carte, puis **Propriétés**.
+
+   <Capture img="winsrv/26-proprietes" alt="Menu de la carte réseau" clic={[32.2, 53.1]} />
+
+3. Sélectionnez **Protocole Internet version 4 (TCP/IPv4)**, puis **Propriétés**.
+
+   <Capture img="winsrv/27-ipv4" alt="Propriétés de la carte, IPv4 sélectionné" clic={[50.2, 64.3]} />
+
+4. Remplissez les adresses et **relisez le masque** : Windows propose `255.0.0.0`, il faut `255.255.255.0`. Validez avec **OK**, puis encore **OK**.
+
+   <Capture img="winsrv/28-ip-fixe" alt="Adresse IP fixe 10.10.10.10" clic={[45.9, 87.4]} />
+
+5. Toujours dans **Serveur local**, cliquez sur le nom de l'ordinateur, puis sur **Modifier**.
+
+   <Capture img="winsrv/29-nom" alt="Propriétés système, bouton Modifier" clic={[31.3, 39.3]} />
+
+6. Tapez `dc01`, puis **OK**.
+
+   <Capture img="winsrv/30-dc01" alt="Nouveau nom dc01" clic={[20.3, 56.3]} />
+
+7. Fermez la fenêtre et choisissez **Redémarrer maintenant**.
+
+   <Capture img="winsrv/31-redemarrer" alt="Demande de redémarrage" clic={[43.0, 51.5]} />
+</Etapes>
+
+### La même chose en PowerShell
 
 ```powershell
 # Adresse fixe
@@ -64,7 +182,7 @@ Rename-Computer -NewName 'dc01' -Restart
 
 <Aside title="Avec Server Core">Après connexion, le menu `SConfig` s'ouvre tout seul. Le choix **2** change le nom, **8** le réseau, **6** installe les mises à jour et **15** ouvre PowerShell.</Aside>
 
-## 4. Mettre à jour
+## 6. Mettre à jour
 
 **Paramètres → Windows Update → Rechercher des mises à jour**, puis redémarrez. Recommencez jusqu'à ce qu'il n'y ait plus rien.
 
@@ -76,7 +194,7 @@ Install-Module PSWindowsUpdate -Force
 Install-WindowsUpdate -MicrosoftUpdate -AcceptAll -AutoReboot
 ```
 
-## 5. Activer
+## 7. Activer
 
 ```powershell
 # Voir l'édition et l'état de la licence
@@ -87,7 +205,7 @@ slmgr /xpr
 DISM /Online /Set-Edition:ServerStandard /ProductKey:XXXXX-XXXXX-XXXXX-XXXXX-XXXXX /AcceptEula
 ```
 
-## 6. Vérifier
+## 8. Vérifier
 
 ```powershell
 Get-ComputerInfo -Property CsName, OsName, OsBuildNumber
@@ -99,7 +217,7 @@ Les trois réponses doivent être correctes avant d'aller plus loin. Faites auss
 
 ## Si ça ne marche pas
 
-- **Aucun disque pendant l'installation.** Il manque le pilote : voir l'étape 2.4.
+- **Aucun disque pendant l'installation.** Il manque le pilote : voir la partie 2, étapes 6 à 9.
 - **Pas de réseau.** Pilote `NetKVM` absent. Installez les outils VirtIO.
 - **« New-NetIPAddress : l'objet existe déjà ».** Retirez l'ancienne adresse avec `Remove-NetIPAddress -InterfaceAlias $carte -Confirm:$false`, puis recommencez.
 

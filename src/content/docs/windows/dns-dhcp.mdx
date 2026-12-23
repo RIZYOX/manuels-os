@@ -2,7 +2,7 @@
 title: DNS et DHCP
 description: Zones, enregistrements, étendues, réservations et basculement entre deux serveurs.
 ---
-import { Fiche, Ecran, Echange, Etapes, Aside } from '@c';
+import { Fiche, Capture, Echange, Etapes, Aside } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={2}
   prerequis={[['Domaine créé','/windows/active-directory/']]}
@@ -12,11 +12,71 @@ import { Fiche, Ecran, Echange, Etapes, Aside } from '@c';
 
 La zone directe existe depuis la création du domaine. Ajoutez la zone inverse, qui retrouve un nom à partir d'une IP.
 
+<Etapes>
+1. Dans le Gestionnaire de serveur : **Outils → DNS**. Dépliez `DC01`.
+
+   <Capture img="winsrv/dn01-console" alt="Gestionnaire DNS" />
+
+2. Clic droit sur **Zones de recherche inversée**, puis **Nouvelle zone**.
+
+   <Capture img="winsrv/dn02-menu" alt="Menu Nouvelle zone" clic={[20.2, 25.9]} />
+
+3. Passez l'accueil, puis gardez **Zone principale**, enregistrée dans Active Directory.
+
+   <Capture img="winsrv/dn04-type" alt="Type de zone" clic={[33.7, 57.1]} />
+
+4. Gardez la réplication vers les contrôleurs du domaine.
+
+   <Capture img="winsrv/dn05-replic" alt="Étendue de réplication" clic={[33.7, 57.1]} />
+
+5. Gardez **IPv4**.
+
+   <Capture img="winsrv/dn06-ipv4" alt="Zone inversée IPv4" clic={[33.7, 57.1]} />
+
+6. Tapez les trois premiers nombres du réseau : `10.10.10`.
+
+   <Capture img="winsrv/dn07-reseau" alt="ID réseau 10.10.10" clic={[33.7, 57.1]} />
+
+7. Gardez les mises à jour **sécurisées**, puis **Suivant**.
+
+   <Capture img="winsrv/dn08-maj" alt="Mises à jour dynamiques sécurisées" clic={[33.7, 57.1]} />
+
+8. **Terminer**.
+
+   <Capture img="winsrv/dn09-fin" alt="Fin de l'assistant" clic={[33.7, 57.1]} />
+
+9. La zone `10.10.10.in-addr.arpa` est créée.
+
+   <Capture img="winsrv/dn10-zone" alt="Zone inverse dans la liste" />
+</Etapes>
+
+### La même chose en PowerShell
+
 ```powershell
 Add-DnsServerPrimaryZone -NetworkId '10.10.10.0/24' -ReplicationScope Domain -DynamicUpdate Secure
 ```
 
 ## 2. DNS : ajouter des noms
+
+<Etapes>
+1. Dépliez **Zones de recherche directes** et cliquez sur `ad.exemple.fr`.
+
+   <Capture img="winsrv/dn11-zone" alt="Contenu de la zone ad.exemple.fr" clic={[13.4, 26.5]} />
+
+2. Clic droit sur la zone, puis **Nouvel hôte (A ou AAAA)**.
+
+   <Capture img="winsrv/dn12-menu" alt="Menu Nouvel hôte" clic={[21.9, 33.6]} />
+
+3. Tapez le nom et l'adresse, cochez **Créer un pointeur PTR**, puis **Ajouter un hôte**.
+
+   <Capture img="winsrv/dn13-hote" alt="Nouvel hôte nas01" clic={[33.2, 58.1]} />
+
+4. `nas01` apparaît dans la liste.
+
+   <Capture img="winsrv/dn14-liste" alt="Enregistrement nas01" />
+</Etapes>
+
+### La même chose en PowerShell
 
 ```powershell
 $z = 'ad.exemple.fr'
@@ -52,6 +112,40 @@ Un seul serveur DHCP par réseau : désactivez d'abord celui de la box ou d'OPNs
   ['<','Ack','elle est à toi pour un jour'],
 ]} />
 
+### Ajouter le rôle
+
+<Etapes>
+1. **Ajouter des rôles et des fonctionnalités**, puis **Suivant** jusqu'à la liste des rôles. Cochez **Serveur DHCP** et acceptez avec **Ajouter des fonctionnalités**.
+
+   <Capture img="winsrv/dh01-role" alt="Fonctionnalités requises pour le DHCP" clic={[41.3, 71.4]} />
+
+2. La case est cochée. **Suivant**, deux fois.
+
+   <Capture img="winsrv/dh02-coche" alt="Rôle Serveur DHCP coché" clic={[50.6, 80.3]} />
+
+3. Lisez les remarques, puis **Suivant**.
+
+   <Capture img="winsrv/dh03-notes" alt="Page Serveur DHCP" clic={[50.6, 80.3]} />
+
+4. **Installer**.
+
+   <Capture img="winsrv/dh04-confirm" alt="Confirmation" clic={[59.0, 80.3]} />
+
+5. À la fin, cliquez sur **Terminer la configuration DHCP**.
+
+   <Capture img="winsrv/dh05-terminer" alt="Lien Terminer la configuration DHCP" clic={[33.8, 45.5]} />
+
+6. Passez la description. Gardez le compte administrateur et cliquez sur **Valider** : le serveur est autorisé dans l'annuaire.
+
+   <Capture img="winsrv/dh06-autoriser" alt="Autorisation du serveur DHCP" clic={[50.9, 70.6]} />
+
+7. Les deux lignes doivent indiquer **Terminé**.
+
+   <Capture img="winsrv/dh07-resume" alt="Résumé de la configuration" clic={[50.9, 70.6]} />
+</Etapes>
+
+### La même chose en PowerShell
+
 ```powershell
 Install-WindowsFeature DHCP -IncludeManagementTools
 Add-DhcpServerSecurityGroup
@@ -66,6 +160,66 @@ Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\ServerManager\Roles\12' -Name C
 
 ## 4. DHCP : créer l'étendue
 
+<Etapes>
+1. **Outils → DHCP**.
+
+   <Capture img="winsrv/dh08-outils" alt="Menu Outils, DHCP" clic={[70.3, 21.1]} />
+
+2. Dépliez le serveur. Clic droit sur **IPv4**, puis **Nouvelle étendue**.
+
+   <Capture img="winsrv/dh09-menu" alt="Menu Nouvelle étendue" clic={[12.7, 20.8]} />
+
+3. Donnez-lui un nom.
+
+   <Capture img="winsrv/dh10-nom" alt="Nom de l'étendue" clic={[59.6, 71.3]} />
+
+4. Tapez la première et la dernière adresse, puis **corrigez la longueur à 24** : Windows propose 8, soit un masque faux.
+
+   <Capture img="winsrv/dh11-plage" alt="Plage 10.10.10.100 à 199, longueur 24" clic={[59.6, 71.3]} />
+
+5. Pas d'exclusion ici : **Suivant**.
+
+   <Capture img="winsrv/dh12-exclu" alt="Exclusions" clic={[59.6, 71.3]} />
+
+6. Durée du bail : 8 jours par défaut. Descendez à 1 jour pour du Wi-Fi ou des visiteurs.
+
+   <Capture img="winsrv/dh13-bail" alt="Durée du bail" clic={[59.6, 71.3]} />
+
+7. Gardez **Oui** pour configurer les options maintenant.
+
+   <Capture img="winsrv/dh14-options" alt="Configuration des options" clic={[59.6, 71.3]} />
+
+8. Tapez l'adresse du routeur et cliquez sur **Ajouter** avant de continuer.
+
+   <Capture img="winsrv/dh15-routeur" alt="Passerelle 10.10.10.1" clic={[46.4, 42.3]} />
+
+9. Le domaine et le DNS sont déjà remplis. Vérifiez-les.
+
+   <Capture img="winsrv/dh16-dns" alt="Domaine et serveur DNS" clic={[59.6, 71.3]} />
+
+10. WINS ne sert plus : **Suivant**.
+
+    <Capture img="winsrv/dh17-wins" alt="Serveurs WINS" clic={[59.6, 71.3]} />
+
+11. Gardez **Oui** pour activer l'étendue.
+
+    <Capture img="winsrv/dh18-activer" alt="Activer l'étendue" clic={[59.6, 71.3]} />
+
+12. **Terminer**.
+
+    <Capture img="winsrv/dh19-fin" alt="Fin de l'assistant" clic={[59.6, 71.3]} />
+
+13. L'étendue est **Active**.
+
+    <Capture img="winsrv/dh20-etendue" alt="Étendue active" />
+
+14. **Options d'étendue** résume ce que recevront les postes.
+
+    <Capture img="winsrv/dh21-options" alt="Options routeur, DNS et domaine" />
+</Etapes>
+
+### La même chose en PowerShell
+
 ```powershell
 Add-DhcpServerv4Scope -Name 'LAN' -StartRange 10.10.10.100 -EndRange 10.10.10.199 `
   -SubnetMask 255.255.255.0 -LeaseDuration 1.00:00:00 -State Active
@@ -74,11 +228,21 @@ Set-DhcpServerv4OptionValue -ScopeId 10.10.10.0 -Router 10.10.10.1 `
   -DnsServer 10.10.10.10 -DnsDomain 'ad.exemple.fr'
 ```
 
-<Ecran titre="DHCP → IPv4 → Étendue [10.10.10.0] LAN" champs={[["Pool d'adresses",'10.10.10.100 à 10.10.10.199'],['003 Routeur','10.10.10.1'],['006 Serveurs DNS','10.10.10.10'],['015 Nom de domaine DNS','ad.exemple.fr']]} legende="Le résultat dans la console dhcpmgmt.msc." />
-
 ### Réserver une adresse
 
 Une réservation donne toujours la même adresse au même appareil : imprimante, caméra, borne Wi-Fi.
+
+<Etapes>
+1. Dépliez l'étendue. Clic droit sur **Réservations**, puis **Nouvelle réservation**.
+
+   <Capture img="winsrv/dh22-menu" alt="Menu Nouvelle réservation" clic={[15.9, 25.9]} />
+
+2. Tapez un nom, l'adresse voulue et l'adresse MAC de l'appareil, sans séparateur. Puis **Ajouter** et **Fermer**.
+
+   <Capture img="winsrv/dh23-reservation" alt="Réservation 10.10.10.90 pour l'imprimante" clic={[19.6, 48.3]} />
+</Etapes>
+
+En PowerShell :
 
 ```powershell
 Add-DhcpServerv4Reservation -ScopeId 10.10.10.0 -IPAddress 10.10.10.90 `
@@ -107,7 +271,11 @@ ipconfig /renew
 Get-NetIPConfiguration
 ```
 
-Sur le serveur :
+Sur le serveur, **Baux d'adresses** montre qui a reçu quoi. Ici, un PC a pris la première adresse libre et l'imprimante a bien reçu la sienne.
+
+<Capture img="winsrv/dh25-baux" alt="Baux d'adresses avec un PC et une réservation active" />
+
+En PowerShell :
 
 ```powershell
 Get-DhcpServerv4Lease -ScopeId 10.10.10.0
