@@ -2,7 +2,7 @@
 title: Serveur DHCP (Kea)
 description: Distribuer les adresses IP avec Kea sur Debian 13, réservations, VLAN et haute disponibilité.
 ---
-import { Fiche, Echange, Etapes, Aside, LinkCard } from '@c';
+import { Fiche, Capture, Echange, Etapes, Aside, LinkCard } from '@c';
 
 <Fiche hote="dhcp01" ip="10.10.10.20" version="Kea 2.6 (paquets Debian 13)" niveau={2} vm="1 cœur, 1 Go, 16 Go"
   prerequis={[['Debian avec IP fixe','/linux/debian-installation/#5-mettre-une-ip-fixe']]}
@@ -25,6 +25,8 @@ import { Fiche, Echange, Etapes, Aside, LinkCard } from '@c';
 sudo apt update
 sudo apt install -y kea-dhcp4-server
 ```
+
+<Capture img="kea/01-installer" alt="Installation du paquet kea-dhcp4-server" />
 
 ## 2. Configurer
 
@@ -81,6 +83,8 @@ sudo nano /etc/kea/kea-dhcp4.conf
 }
 ```
 
+<Capture img="kea/02-fichier" alt="Fichier kea-dhcp4.conf ouvert dans nano" legende="Dans nano : Ctrl+O puis Entrée pour enregistrer, Ctrl+X pour quitter." />
+
 | Réglage | Rôle |
 |---|---|
 | `interfaces` | La carte qui écoute. Trouvez son nom avec `ip -br a` |
@@ -95,13 +99,20 @@ sudo nano /etc/kea/kea-dhcp4.conf
 ```bash
 sudo chown root:_kea /etc/kea/kea-dhcp4.conf
 sudo chmod 640 /etc/kea/kea-dhcp4.conf
-sudo kea-dhcp4 -t /etc/kea/kea-dhcp4.conf
+sudo -u _kea kea-dhcp4 -t /etc/kea/kea-dhcp4.conf
+```
+
+<Capture img="kea/03-controle" alt="Contrôle du fichier réussi : le réseau 10.10.10.0/24 est reconnu" legende="Pas de ligne « Syntax check failed » : le fichier est bon." />
+
+```bash
 sudo systemctl enable kea-dhcp4-server
 sudo systemctl restart kea-dhcp4-server
 systemctl status kea-dhcp4-server --no-pager
 ```
 
-`kea-dhcp4 -t` contrôle le fichier sans toucher au service. Une virgule en trop est l'erreur la plus courante, et le message donne le numéro de ligne.
+<Capture img="kea/04-etat" alt="Le service kea-dhcp4-server est actif" />
+
+`kea-dhcp4 -t` contrôle le fichier sans toucher au service. Lancez-le bien avec `sudo -u _kea` : avec `sudo` seul, Debian refuse la lecture et affiche « Unable to open file ». Une virgule en trop est l'erreur la plus courante, et le message donne le numéro de ligne.
 
 Si `ufw` est actif : `sudo ufw allow 67/udp`.
 
@@ -111,8 +122,17 @@ Sur un client Windows, `ipconfig /release` puis `ipconfig /renew`. Sur le serveu
 
 ```bash
 sudo journalctl -u kea-dhcp4-server -f
-column -s, -t /var/lib/kea/kea-leases4.csv | less -S
 ```
+
+<Capture img="kea/05-journal" alt="Journal de Kea : Discover, Offer, Request puis Ack pour l'imprimante" legende="On retrouve les quatre messages du schéma : Discover, Offer, Request, Ack." />
+
+Puis la liste des adresses distribuées :
+
+```bash
+sudo column -s, -t /var/lib/kea/kea-leases4.csv
+```
+
+<Capture img="kea/06-baux" alt="Deux baux : 10.10.10.100 pour un PC, 10.10.10.90 pour l’imprimante" legende="Le PC a pris la première adresse libre. L'imprimante a reçu son adresse réservée." />
 
 ## 5. Servir plusieurs VLAN
 
@@ -145,6 +165,7 @@ Kea sait synchroniser deux serveurs grâce à ses modules `libdhcp_lease_cmds` e
 ## Si ça ne marche pas
 
 - **« DHCPSRV_NO_SOCKETS_OPEN ».** Mauvais nom de carte dans `interfaces`, ou carte sans adresse IP au démarrage.
+- **« Unable to open file » au contrôle.** Il manque `-u _kea` après `sudo`.
 - **« Permission denied » sur le fichier.** Refaites les commandes `chown` et `chmod` de l'étape 3.
 - **« no suitable subnet ».** L'adresse du serveur, ou celle du relais, n'est dans aucun `subnet`.
 - **Les clients gardent une ancienne adresse.** Ils attendent la fin de leur bail : renouvelez à la main ou redémarrez-les.

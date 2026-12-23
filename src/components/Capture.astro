@@ -1,0 +1,58 @@
+---
+/**
+ * Vraie capture d'écran, rangée dans src/assets/captures/.
+ * `clic` : point à cliquer, en % de l'image [x, y]. Un clic sur l'image l'agrandit.
+ */
+import { getImage } from 'astro:assets';
+interface Props {
+  img: string;
+  alt: string;
+  legende?: string;
+  clic?: [number, number];
+}
+const { img, alt, legende, clic } = Astro.props;
+const toutes = import.meta.glob<{ default: ImageMetadata }>('/src/assets/captures/**/*.webp');
+const charger = toutes[`/src/assets/captures/${img}.webp`];
+if (!charger) throw new Error(`Capture introuvable : src/assets/captures/${img}.webp`);
+const { default: source } = await charger();
+const image = await getImage({ src: source, format: 'webp', quality: 88 });
+---
+<figure class="capture not-content">
+  <a href={image.src} data-agrandir aria-label={`Agrandir : ${alt}`}>
+    <img src={image.src} width={source.width} height={source.height} alt={alt} loading="lazy" decoding="async" />
+    {clic && <span class="clic" style={`left:${clic[0]}%;top:${clic[1]}%`} aria-hidden="true"></span>}
+  </a>
+  {legende && <figcaption>{legende}</figcaption>}
+</figure>
+<script>
+  let vue: HTMLDialogElement | undefined;
+  document.addEventListener('click', (e) => {
+    const lien = (e.target as Element).closest<HTMLAnchorElement>('a[data-agrandir]');
+    if (!lien || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    if (!vue) {
+      vue = document.createElement('dialog');
+      vue.className = 'visionneuse';
+      vue.innerHTML = '<form method="dialog"><button>Fermer</button></form><img alt="">';
+      vue.addEventListener('click', (x) => { if (x.target === vue || (x.target as Element).tagName === 'IMG') vue!.close(); });
+      document.body.append(vue);
+    }
+    const grande = vue.querySelector('img')!;
+    grande.src = lien.href;
+    grande.alt = lien.querySelector('img')!.alt;
+    vue.showModal();
+  });
+</script>
+<style>
+  .capture { margin: 1.1rem 0 1.6rem; }
+  a { display: block; position: relative; width: fit-content; max-width: 100%; border: 1.5px solid var(--sl-color-gray-4); border-radius: 6px; overflow: hidden; cursor: zoom-in; }
+  a:focus-visible { outline: 3px solid var(--sl-color-text-accent); outline-offset: 3px; }
+  img { display: block; max-width: 100%; height: auto; }
+  .clic { position: absolute; width: 2.1rem; height: 2.1rem; translate: -50% -50%; border: 3px solid #e5342b; border-radius: 50%; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1.5px #fff; pointer-events: none; }
+  figcaption { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); margin-top: 0.45rem; }
+  :global(.visionneuse) { max-width: 96vw; max-height: 96vh; padding: 0; border: 0; background: none; }
+  :global(.visionneuse::backdrop) { background: rgb(0 0 0 / 0.82); }
+  :global(.visionneuse form) { display: flex; justify-content: flex-end; padding-bottom: 0.5rem; }
+  :global(.visionneuse button) { font: inherit; padding: 0.35rem 1rem; border: 0; border-radius: 4px; background: #fff; color: #15201e; cursor: pointer; }
+  :global(.visionneuse img) { display: block; max-width: 96vw; max-height: 86vh; cursor: zoom-out; }
+</style>

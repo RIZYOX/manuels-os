@@ -1,62 +1,214 @@
 ---
 title: Installer Debian 13
-description: Installation minimale pas à pas, partitions, IP fixe et premier démarrage.
+description: Installation graphique en images, étape par étape, avec le disque, le bureau et l'IP fixe.
 ---
-import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Etapes, Aside, Tabs, TabItem } from '@c';
 
-<Fiche hote="dhcp01" ip="10.10.10.20" version="Debian 13.8 « Trixie »" niveau={1} vm="1 à 2 cœurs, 1 Go, 16 Go"
+<Fiche hote="dhcp01" ip="10.10.10.20" version="Debian 13.8 « Trixie »" niveau={1} vm="2 cœurs, 2 Go, 32 Go (1 Go suffit sans bureau)"
   prerequis={[['Clé USB ou VM','/commencer/cle-usb/']]}
   sources={[["Manuel d'installation",'https://www.debian.org/releases/trixie/amd64/'],['Télécharger','https://www.debian.org/CD/netinst/']]} />
 
 Prenez l'image **netinst** : elle tient sur une petite clé et télécharge des paquets déjà à jour.
 
-## 1. Langue et réseau
+Toutes les images viennent d'une vraie installation dans une VM Proxmox. Le **cercle rouge** montre où cliquer. Cliquez sur une image pour l'agrandir.
+
+## 1. Langue et clavier
 
 <Etapes>
-1. Au démarrage, choisissez **Graphical install**.
+1. Démarrez sur l'image. Choisissez **Graphical install** et appuyez sur Entrée.
 
-   <Ecran genre="texte" titre="Debian GNU/Linux installer menu" choix={['*Graphical install','Install','Advanced options']} />
+   <Capture img="debian/01-menu" alt="Menu de démarrage de Debian 13, Graphical install sélectionné" clic={[42.7, 37.6]} />
 
-2. Langue **Français**, pays **France**, clavier **Français**.
+2. Sélectionnez **French - Français**, puis **Continue**.
 
-3. Donnez un nom à la machine et votre domaine.
+   <Capture img="debian/02-langue" alt="Choix de la langue, French sélectionné" clic={[95.2, 96.8]} />
 
-   <Ecran titre="Configurer le réseau" champs={[['Nom de machine','dhcp01'],['Domaine','ad.exemple.fr']]} boutons={['Revenir en arrière','*Continuer']} />
+3. Laissez **France**, puis **Continuer**.
+
+   <Capture img="debian/03-pays" alt="Choix du pays, France sélectionné" clic={[95.2, 96.8]} />
+
+4. Laissez le clavier **Français**, puis **Continuer**.
+
+   <Capture img="debian/04-clavier" alt="Choix du clavier, Français sélectionné" clic={[95.2, 96.8]} />
+
 </Etapes>
 
-## 2. Comptes
+## 2. Nom et comptes
 
-**Laissez le mot de passe de `root` vide.** Debian installe alors `sudo` et donne les droits d'administration à votre compte. C'est plus sûr, et les guides de ce site partent de là.
+<Etapes>
+1. Donnez un nom à la machine. Ici : `dhcp01`.
 
-<Ecran titre="Créer les utilisateurs et choisir les mots de passe" champs={[['Mot de passe du superutilisateur','(laisser vide)'],["Identifiant pour le compte utilisateur",'adminlab'],['Mot de passe','••••••••••••']]} boutons={['*Continuer']} />
+   <Capture img="debian/05-nom" alt="Nom de machine dhcp01" clic={[95.2, 96.8]} />
+
+2. Indiquez votre domaine. Laissez vide si vous n'en avez pas.
+
+   <Capture img="debian/06-domaine" alt="Domaine ad.exemple.fr" clic={[95.2, 96.8]} />
+
+3. **Laissez les deux champs du mot de passe `root` vides.** Debian installe alors `sudo` et donne les droits d'administration à votre compte. C'est plus sûr, et les guides de ce site partent de là.
+
+   <Capture img="debian/07-root" alt="Mot de passe root laissé vide" clic={[95.2, 96.8]} />
+
+4. Entrez le nom complet du compte : `adminlab`.
+
+   <Capture img="debian/08-nom-complet" alt="Nom complet adminlab" clic={[95.2, 96.8]} />
+
+5. L'identifiant se remplit tout seul. Continuez.
+
+   <Capture img="debian/09-identifiant" alt="Identifiant adminlab" clic={[95.2, 96.8]} />
+
+6. Tapez deux fois le mot de passe de ce compte. Notez-le : c'est lui qui servira pour `sudo`.
+
+   <Capture img="debian/10-mdp" alt="Mot de passe du compte, saisi deux fois" clic={[95.2, 96.8]} />
+
+</Etapes>
 
 ## 3. Disque
 
-<Ecran titre="Partitionner les disques" choix={['Assisté - utiliser un disque entier','*Assisté - utiliser tout un disque avec LVM','Assisté - utiliser tout un disque avec LVM chiffré','Manuel']} boutons={['*Continuer']} legende="LVM permet d'agrandir le disque plus tard sans réinstaller." />
+<Etapes>
+1. Choisissez **Assisté - utiliser tout un disque avec LVM**. LVM permet d'agrandir le disque plus tard sans réinstaller.
 
-| Schéma | Quand |
-|---|---|
-| Tout dans une seule partition | Petite VM, début facile |
-| Partition `/home` séparée | Poste de travail |
-| Partitions `/home`, `/var` et `/tmp` séparées | Serveur : des journaux trop gros ne bloquent pas le système |
+   <Capture img="debian/11-methode" alt="Méthode de partitionnement, LVM sélectionné" clic={[95.2, 96.8]} />
 
-Le chiffrement demande une phrase secrète **à chaque démarrage**. Parfait pour un portable, gênant pour un serveur sans écran.
+2. Vérifiez que c'est le bon disque : **tout son contenu sera effacé**.
+
+   <Capture img="debian/12-disque" alt="Disque de 34,4 Go sélectionné" clic={[95.2, 96.8]} />
+
+3. Choisissez le schéma. Pour débuter, gardez **Tout dans une seule partition**.
+
+   <Capture img="debian/13-schema" alt="Schémas de partitionnement proposés" clic={[95.2, 96.8]} />
+
+   | Schéma | Quand |
+   |---|---|
+   | Tout dans une seule partition | Petite VM, début facile |
+   | Partition `/home` séparée | Poste de travail |
+   | `/home`, `/var` et `/tmp` séparées | Des journaux trop gros ne bloquent pas le système |
+   | `/var` et `/srv` séparées, swap réduit | Serveur qui stocke des données |
+   | Petits disques (moins de 10 Go) | Très petite VM |
+
+4. Debian demande s'il peut configurer LVM. « Non » est coché d'office : choisissez **Oui**.
+
+   <Capture img="debian/14-lvm-oui" alt="Confirmation de LVM, Oui coché" clic={[95.2, 96.8]} />
+
+5. Laissez la taille proposée pour utiliser tout le disque.
+
+   <Capture img="debian/15-taille" alt="Taille du groupe de volumes" clic={[95.2, 96.8]} />
+
+6. Relisez le résumé, choisissez **Oui**, puis **Continuer**. C'est le point de non-retour.
+
+   <Capture img="debian/16-resume" alt="Résumé du partitionnement, Oui coché" clic={[95.2, 96.8]} />
+
+7. Le système de base s'installe.
+
+   <Capture img="debian/17-base" alt="Barre de progression du système de base" />
+
+</Etapes>
+
+<Aside title="Et le LVM chiffré ?">Le chiffrement demande une phrase secrète **à chaque démarrage**. Parfait pour un portable, gênant pour un serveur sans écran.</Aside>
 
 ## 4. Logiciels
 
-<Ecran titre="Sélection des logiciels" champs={[['Environnement de bureau Debian','non'],['… GNOME','non'],['Serveur web','non'],['Serveur SSH','oui'],['Utilitaires usuels du système','oui']]} boutons={['*Continuer']} legende="Un serveur n'a pas besoin de bureau : moins de mémoire, moins de failles." />
+<Etapes>
+1. Pas d'autre support à analyser : laissez **Non**.
 
-Installez enfin **GRUB** sur le disque proposé, puis redémarrez.
+   <Capture img="debian/18-autre-media" alt="Analyse d'autres supports, Non coché" clic={[95.2, 96.8]} />
+
+2. Laissez **France** pour le miroir.
+
+   <Capture img="debian/19-pays-miroir" alt="Pays du miroir, France" clic={[95.2, 96.8]} />
+
+3. Laissez `deb.debian.org`.
+
+   <Capture img="debian/20-miroir" alt="Miroir deb.debian.org" clic={[95.2, 96.8]} />
+
+4. Laissez le mandataire vide, sauf si votre entreprise en impose un.
+
+   <Capture img="debian/21-mandataire" alt="Mandataire HTTP vide" clic={[95.2, 96.8]} />
+
+5. Statistiques d'utilisation : à vous de voir, **Non** par défaut.
+
+   <Capture img="debian/22-statistiques" alt="Participation aux statistiques, Non coché" clic={[95.2, 96.8]} />
+
+6. Décochez **GNOME**, cochez **Xfce** et **serveur SSH**, gardez les **utilitaires usuels**.
+
+   <Capture img="debian/23-logiciels" alt="Sélection des logiciels : bureau Xfce, serveur SSH et utilitaires usuels cochés" clic={[95.2, 96.8]} />
+
+7. Les paquets se téléchargent et s'installent. C'est l'étape la plus longue.
+
+   <Capture img="debian/24-installation" alt="Installation des paquets en cours" />
+
+8. C'est fini. **Retirez l'image ISO** (ou la clé USB), puis **Continuer** pour redémarrer.
+
+   <Capture img="debian/25-fin" alt="Installation terminée" clic={[95.2, 96.8]} />
+
+9. Connectez-vous avec `adminlab` et votre mot de passe.
+
+   <Capture img="debian/26-connexion" alt="Écran de connexion de Debian" clic={[57, 55.6]} />
+
+10. Le bureau s'affiche. Le terminal est dans la barre du bas.
+
+    <Capture img="debian/27-bureau" alt="Bureau Xfce de Debian 13" clic={[44.4, 96.9]} />
+
+</Etapes>
+
+<Aside title="Serveur sans bureau">Un serveur s'en sort très bien sans interface graphique : moins de mémoire, moins de failles. Dans ce cas, décochez aussi **environnement de bureau Debian** à l'étape 6 et suivez l'onglet « Sans bureau » plus bas.</Aside>
+
+<Aside title="Et GRUB ?">En UEFI, il s'installe tout seul. Sur un ancien PC en mode BIOS, Debian demande le disque : choisissez le disque principal.</Aside>
 
 ## 5. Mettre une IP fixe
 
-Connectez-vous et trouvez le nom de la carte :
+Un serveur doit toujours garder la même adresse.
 
-```bash
-ip -br address
-```
+<Tabs syncKey="bureau">
+<TabItem label="Avec bureau">
 
-Ici, elle s'appelle `ens18`. Remplacez le contenu de `/etc/network/interfaces` :
+<Etapes>
+1. Ouvrez le terminal et regardez l'adresse reçue. Ici la carte s'appelle `ens18`.
+
+   ```bash
+   ip -br address
+   ```
+
+   <Capture img="debian/28-ip" alt="Résultat de ip -br address" />
+
+2. En haut à droite, faites un **clic droit** sur l'icône réseau, puis **Modifier les connexions…**
+
+   <Capture img="debian/30-menu-reseau" alt="Menu de l'icône réseau" clic={[77.2, 15]} />
+
+3. Double-cliquez sur **Wired connection 1**.
+
+   <Capture img="debian/31-connexions" alt="Liste des connexions réseau" clic={[34.8, 38.5]} />
+
+4. Ouvrez l'onglet **Paramètres IPv4**.
+
+   <Capture img="debian/32-edition" alt="Fenêtre de modification de la connexion" clic={[61.9, 29.4]} />
+
+5. Dans **Méthode**, choisissez **Manuel**.
+
+   <Capture img="debian/33-manuel" alt="Liste des méthodes, Manuel sélectionné" />
+
+6. Cliquez sur **Ajouter**, puis entrez l'adresse `10.10.10.20`, le masque `24` et la passerelle `10.10.10.1`. Ajoutez le DNS `10.10.10.1`, puis **Enregistrer**.
+
+   <Capture img="debian/34-adresse" alt="Adresse, masque, passerelle et DNS remplis" clic={[73.8, 86.1]} />
+
+7. Pour appliquer, cliquez sur l'icône réseau, puis sur **Wired connection 1**.
+
+   <Capture img="debian/35-reconnecter" alt="Reconnexion depuis l'icône réseau" clic={[86, 8.5]} />
+
+8. Vérifiez l'adresse et la passerelle.
+
+   ```bash
+   ip -br address
+   ip route
+   ```
+
+   <Capture img="debian/36-ip-fixe" alt="L'adresse 10.10.10.20 est active" />
+
+</Etapes>
+
+</TabItem>
+<TabItem label="Sans bureau">
+
+Trouvez le nom de la carte avec `ip -br address` (ici `ens18`), puis remplacez le contenu de `/etc/network/interfaces` :
 
 ```ini title="/etc/network/interfaces"
 source /etc/network/interfaces.d/*
@@ -77,6 +229,11 @@ echo 'nameserver 10.10.10.1' | sudo tee /etc/resolv.conf
 sudo systemctl restart networking
 ```
 
+</TabItem>
+</Tabs>
+
+<Aside type="caution" title="Une seule méthode à la fois">Avec un bureau, c'est NetworkManager qui gère la carte. Si vous ajoutez aussi `ens18` dans `/etc/network/interfaces`, NetworkManager l'ignore et l'icône ne marche plus.</Aside>
+
 <Aside type="caution" title="À distance, gardez une issue">Si l'adresse change, votre connexion SSH se coupe : reconnectez-vous sur la nouvelle. En cas d'erreur, utilisez la console de Proxmox. Le [générateur IP fixe](/outils/ip-fixe/) évite les fautes de frappe.</Aside>
 
 ## 6. Vérifier
@@ -87,6 +244,8 @@ ping -c 3 1.1.1.1
 ping -c 3 deb.debian.org
 sudo apt update && sudo apt full-upgrade -y
 ```
+
+<Capture img="debian/29-maj" alt="Debian est à jour : aucun paquet à mettre à niveau" />
 
 - Le premier `ping` échoue : problème d'adresse ou de passerelle.
 - Seul le second échoue : problème de DNS.
