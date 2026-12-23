@@ -2,21 +2,72 @@
 title: Serveur de fichiers
 description: Partages, droits NTFS bien conçus, quotas, versions précédentes et DFS.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025" niveau={2} vm="2 cœurs, 4 Go, 60 Go + un disque de données"
   prerequis={[['Serveur joint au domaine','/windows/active-directory/#6-joindre-un-pc-au-domaine']]}
   sources={[['Services de fichiers','https://learn.microsoft.com/windows-server/storage/file-server/file-server-smb-overview']]} />
 
+<Aside type="note">Les captures viennent d'un serveur de test nommé `dc01`. Chez vous, utilisez un serveur dédié, ici `fs01`.</Aside>
+
 ## 1. Préparer un disque de données
 
 Gardez les fichiers hors du disque système : un partage plein ne doit pas arrêter Windows.
 
+<Etapes>
+1. Clic droit sur **Démarrer**, puis **Gestion des disques**.
+
+   <Capture img="winsrv/fs01-demarrer" alt="Menu du bouton Démarrer" clic={[31.5, 49.4]} />
+
+2. Un disque ajouté arrive **hors connexion**. Clic droit sur *Disque 1*, puis **En ligne**.
+
+   <Capture img="winsrv/fs02-ligne" alt="Mettre le disque en ligne" clic={[18.6, 72.5]} />
+
+3. Encore un clic droit dessus, puis **Initialiser le disque**.
+
+   <Capture img="winsrv/fs03-init" alt="Initialiser le disque" clic={[20.8, 72.5]} />
+
+4. Gardez **Partition GPT**, puis **OK**.
+
+   <Capture img="winsrv/fs04-gpt" alt="Choix du type de partition GPT" clic={[45.1, 65.8]} />
+
+5. Clic droit sur la zone *Non alloué*, puis **Nouveau volume simple**.
+
+   <Capture img="winsrv/fs05-volume" alt="Menu Nouveau volume simple" clic={[49.2, 53.8]} />
+
+6. L'assistant s'ouvre : **Suivant**.
+
+   <Capture img="winsrv/fs06-assistant" alt="Assistant de création de volume" clic={[41.1, 71.0]} />
+
+7. Gardez toute la taille : **Suivant**.
+
+   <Capture img="winsrv/fs07-taille" alt="Taille du volume" clic={[41.1, 71.0]} />
+
+8. Gardez la lettre **D**. Si elle est prise par le lecteur de CD, choisissez-en une autre.
+
+   <Capture img="winsrv/fs08-lettre" alt="Lettre de lecteur" clic={[41.1, 71.0]} />
+
+9. Système **NTFS**, nom de volume `Donnees`, puis **Suivant**.
+
+   <Capture img="winsrv/fs09-format" alt="Formatage du volume" clic={[35.5, 56.0]} />
+
+10. Vérifiez le résumé, puis **Terminer**.
+
+    <Capture img="winsrv/fs10-resume" alt="Résumé de l'assistant" clic={[41.1, 71.0]} />
+
+11. Le disque de données est prêt.
+
+    <Capture img="winsrv/fs11-pret" alt="Volume Donnees (D:) en ligne" />
+</Etapes>
+
+La même chose en PowerShell :
+
 ```powershell
-# Prépare les disques neufs uniquement (jamais initialisés)
-Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1 |
-  Initialize-Disk -PartitionStyle GPT -PassThru |
-  New-Partition -DriveLetter D -UseMaximumSize |
+# Prend le premier disque neuf (jamais initialisé)
+$disque = Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1
+$disque | Set-Disk -IsOffline $false
+$disque | Initialize-Disk -PartitionStyle GPT
+New-Partition -DiskNumber $disque.Number -DriveLetter D -UseMaximumSize |
   Format-Volume -FileSystem NTFS -NewFileSystemLabel 'Donnees'
 ```
 
@@ -35,14 +86,103 @@ La règle **AGDLP** évite d'attribuer des droits personne par personne :
 
 ## 3. Créer un partage
 
-```powershell
-Install-WindowsFeature FS-FileServer, RSAT-AD-PowerShell
-$ou = 'OU=Groupes,OU=Societe,DC=ad,DC=exemple,DC=fr'
+D'abord les groupes de droits, sur le contrôleur de domaine :
 
-# Groupes de droits
+```powershell
+$ou = 'OU=Groupes,OU=Societe,DC=ad,DC=exemple,DC=fr'
 New-ADGroup 'DL_Compta_RW' -GroupScope DomainLocal -Path $ou
 New-ADGroup 'DL_Compta_RO' -GroupScope DomainLocal -Path $ou
 Add-ADGroupMember 'DL_Compta_RW' -Members 'GG_Comptabilite'
+```
+
+Puis le partage :
+
+<Etapes>
+1. Dans le Gestionnaire de serveur : **Services de fichiers et de stockage → Partages**.
+
+   <Capture img="winsrv/fs12-partages" alt="Page Partages du Gestionnaire de serveur" clic={[8.0, 28.3]} />
+
+2. **Tâches → Nouveau partage**.
+
+   <Capture img="winsrv/fs13-taches" alt="Menu Tâches, Nouveau partage" clic={[56.9, 17.9]} />
+
+3. Choisissez **Partage SMB - Rapide**, puis **Suivant**.
+
+   <Capture img="winsrv/fs14-profil" alt="Profil du partage" clic={[50.6, 83.5]} />
+
+4. Cochez **Tapez un chemin personnalisé** et saisissez `D:\Partages\Compta`.
+
+   <Capture img="winsrv/fs15-chemin" alt="Chemin du dossier partagé" clic={[45.3, 76.4]} />
+
+5. Vérifiez le nom du partage. Le chemin réseau s'affiche en dessous.
+
+   <Capture img="winsrv/fs16-nom" alt="Nom du partage" clic={[50.6, 83.5]} />
+
+6. Le dossier n'existe pas encore : **OK** pour le créer.
+
+   <Capture img="winsrv/fs17-dossier" alt="Création du dossier" clic={[54.6, 56.8]} />
+
+7. Cochez **Activer l'énumération basée sur l'accès** et **Chiffrer l'accès aux données**.
+
+   <Capture img="winsrv/fs18-options" alt="Options du partage" clic={[28.0, 30.9]} />
+
+8. Par défaut, tous les utilisateurs peuvent lire. Cliquez sur **Personnaliser les autorisations**.
+
+   <Capture img="winsrv/fs19-droits" alt="Autorisations par défaut" clic={[35.2, 65.1]} />
+
+9. Cliquez sur **Désactiver l'héritage**.
+
+   <Capture img="winsrv/fs20-avance" alt="Paramètres de sécurité avancés" clic={[27.2, 67.8]} />
+
+10. Choisissez **Convertir les autorisations héritées en autorisations explicites**.
+
+    <Capture img="winsrv/fs21-heritage" alt="Convertir les autorisations" clic={[50.8, 45.1]} />
+
+11. Sélectionnez une ligne *Utilisateurs*, puis **Supprimer**. Recommencez avec l'autre ligne *Utilisateurs* et avec *CREATEUR PROPRIETAIRE*.
+
+    <Capture img="winsrv/fs22-retirer" alt="Supprimer une autorisation" clic={[32.8, 63.6]} />
+
+12. Il ne reste que *Administrateurs* et *Système*. Cliquez sur **Ajouter**.
+
+    <Capture img="winsrv/fs23-reste" alt="Autorisations restantes" clic={[25.2, 63.6]} />
+
+13. Cliquez sur **Sélectionnez un principal**.
+
+    <Capture img="winsrv/fs24-principal" alt="Ajouter une autorisation" clic={[27.6, 17.9]} />
+
+14. Saisissez `DL_Compta_RW`, puis **OK**.
+
+    <Capture img="winsrv/fs25-groupe" alt="Choix du groupe" clic={[45.9, 42.3]} />
+
+15. Cochez **Modification**, puis **OK**.
+
+    <Capture img="winsrv/fs26-modification" alt="Droit de modification" clic={[21.6, 39.0]} />
+
+16. Refaites les trois dernières étapes avec `DL_Compta_RO`, sans rien cocher de plus : la lecture suffit.
+
+    <Capture img="winsrv/fs27-lecture" alt="Droit de lecture" clic={[75.1, 81.1]} />
+
+17. Vous devez avoir ces quatre lignes. **OK**, puis **Suivant**.
+
+    <Capture img="winsrv/fs28-droits" alt="Autorisations finales" clic={[60.7, 76.5]} />
+
+18. Relisez le résumé, puis **Créer**.
+
+    <Capture img="winsrv/fs29-confirmer" alt="Résumé du partage" clic={[59.1, 83.5]} />
+
+19. Le partage est créé : **Fermer**.
+
+    <Capture img="winsrv/fs30-fini" alt="Partage créé" clic={[59.1, 83.5]} />
+
+20. `Compta` apparaît dans la liste.
+
+    <Capture img="winsrv/fs31-liste" alt="Liste des partages" />
+</Etapes>
+
+### Tout faire en PowerShell
+
+```powershell
+Install-WindowsFeature FS-FileServer, RSAT-AD-PowerShell
 
 # Dossier : on coupe l'héritage, puis on n'autorise que le nécessaire
 $d = 'D:\Partages\Compta'
@@ -63,7 +203,43 @@ New-SmbShare -Name 'Compta' -Path $d -FullAccess $auth `
 
 ```powershell
 Install-WindowsFeature FS-Resource-Manager -IncludeManagementTools
-New-FsrmQuota -Path 'D:\Partages\Compta' -Size 50GB
+```
+
+<Etapes>
+1. Ouvrez **Outils → Gestionnaire de ressources du serveur de fichiers**.
+
+   <Capture img="winsrv/fs32-fsrm" alt="Gestionnaire de ressources du serveur de fichiers" clic={[7.0, 13.0]} />
+
+2. Dépliez **Gestion de quota**, clic droit sur **Quotas**, puis **Créer un quota**.
+
+   <Capture img="winsrv/fs33-quota" alt="Menu Créer un quota" clic={[14.3, 16.9]} />
+
+3. Saisissez le chemin, cochez **Définir des propriétés de quota personnalisées**, puis cliquez sur **Propriétés personnalisées**.
+
+   <Capture img="winsrv/fs34-chemin" alt="Chemin du quota" clic={[44.6, 52.6]} />
+
+4. Fixez la limite, ici 10 Go. *Inconditionnel* veut dire que l'écriture est refusée au-delà. **OK**.
+
+   <Capture img="winsrv/fs35-limite" alt="Limite de 10 Go" clic={[58.6, 81.3]} />
+
+5. Vérifiez le résumé, puis **Créer**.
+
+   <Capture img="winsrv/fs36-creer" alt="Résumé du quota" clic={[55.5, 74.5]} />
+
+6. Choisissez **Enregistrer le quota personnalisé sans créer de modèle**, puis **OK**.
+
+   <Capture img="winsrv/fs37-modele" alt="Enregistrer sans modèle" clic={[56.9, 64.3]} />
+
+7. Le quota est actif, avec le pourcentage utilisé.
+
+   <Capture img="winsrv/fs38-quota" alt="Quota actif" />
+</Etapes>
+
+Interdire les programmes dans le partage :
+
+```powershell
+# Le quota en une ligne, si vous préférez
+# New-FsrmQuota -Path 'D:\Partages\Compta' -Size 10GB
 New-FsrmFileGroup -Name 'Executables' -IncludePattern '*.exe', '*.bat', '*.ps1', '*.vbs'
 New-FsrmFileScreen -Path 'D:\Partages\Compta' -IncludeGroup 'Executables' -Active
 ```
@@ -72,11 +248,44 @@ New-FsrmFileScreen -Path 'D:\Partages\Compta' -IncludeGroup 'Executables' -Activ
 
 Les utilisateurs récupèrent eux-mêmes un fichier écrasé : clic droit → **Versions précédentes**.
 
+### Activer
+
 <Etapes>
-1. Dans l'Explorateur, clic droit sur `D:` → **Configurer les clichés instantanés**.
-2. Sélectionnez le volume, puis **Paramètres** : limitez l'espace à environ 10 % du disque.
-3. Dans **Planification**, gardez 7 h et 12 h du lundi au vendredi.
-4. Cliquez sur **Activer**.
+1. Dans l'Explorateur, clic droit sur `D:`, puis **Configurer les clichés instantanés**.
+
+   <Capture img="winsrv/fs39-menu" alt="Menu du disque D" clic={[70.9, 58.9]} />
+
+2. Sélectionnez `D:\`. **Paramètres** permet de changer l'espace réservé (10 % du disque par défaut) et l'horaire. Cliquez sur **Activer**.
+
+   <Capture img="winsrv/fs40-volume" alt="Fenêtre Clichés instantanés" clic={[37.0, 46.5]} />
+
+3. Confirmez avec **Oui**.
+
+   <Capture img="winsrv/fs42-oui" alt="Confirmation" clic={[45.5, 61.3]} />
+
+4. Une première copie est faite tout de suite, puis à 7 h et 12 h en semaine.
+
+   <Capture img="winsrv/fs43-actif" alt="Clichés instantanés actifs" />
+</Etapes>
+
+### Récupérer un fichier écrasé
+
+<Etapes>
+1. Dans le partage, clic droit sur le fichier, puis **Restaurer les versions précédentes**.
+
+   <Capture img="winsrv/fs44-menu" alt="Menu Restaurer les versions précédentes" clic={[46.9, 62.6]} />
+
+2. Choisissez la date, puis **Restaurer**. Pour vérifier avant, utilisez **Ouvrir**.
+
+   <Capture img="winsrv/fs45-versions" alt="Onglet Versions précédentes" clic={[78.5, 84.5]} />
+
+3. Confirmez : la version actuelle est remplacée.
+
+   <Capture img="winsrv/fs46-restaurer" alt="Confirmation de la restauration" clic={[51.7, 54.1]} />
+
+4. Le fichier est revenu à son ancienne version.
+
+   <Capture img="winsrv/fs47-restaure" alt="Restauration réussie" />
 </Etapes>
 
 <Aside type="caution">Ces copies sont sur le même disque et un rançongiciel les efface en premier. Elles complètent [une vraie sauvegarde](/windows/sauvegarde/), sans la remplacer.</Aside>
