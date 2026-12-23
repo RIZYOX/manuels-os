@@ -2,7 +2,7 @@
 title: Administrer à distance
 description: RSAT, Windows Admin Center, PowerShell à distance et SSH.
 ---
-import { Fiche, Ecran, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Etapes } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025, Windows 11" niveau={1}
   sources={[['Windows Admin Center','https://learn.microsoft.com/windows-server/manage/windows-admin-center/overview'],['OpenSSH','https://learn.microsoft.com/windows-server/administration/openssh/openssh_install_firstuse']]} />
@@ -30,7 +30,7 @@ Tapez ensuite `dsa.msc` (comptes), `dnsmgmt.msc`, `dhcpmgmt.msc` ou `gpmc.msc`.
 
 Téléchargez-le sur [microsoft.com](https://www.microsoft.com/windows-server/windows-admin-center) et installez-le sur un serveur dédié, pas sur un contrôleur de domaine.
 
-<Ecran genre="web" url="https://wac01.ad.exemple.fr" titre="Windows Admin Center" choix={['*dc01.ad.exemple.fr','fs01.ad.exemple.fr','rds01.ad.exemple.fr']} boutons={['*Ajouter','Se connecter']} />
+Ouvrez ensuite `https://wac01.ad.exemple.fr`, cliquez sur **Ajouter → Serveurs** et saisissez le nom du serveur à gérer.
 
 ## PowerShell à distance
 
@@ -66,6 +66,18 @@ New-ItemProperty 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType Strin
   -Value 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 ```
 
+Connectez-vous depuis n'importe quel poste :
+
+<Etapes>
+1. Tapez `ssh administrateur@dc01`. À la première connexion, l'empreinte du serveur s'affiche : comparez-la, puis répondez `yes`.
+
+   <Capture img="winsrv/ad01-empreinte" alt="Première connexion SSH" />
+
+2. Saisissez le mot de passe. Vous êtes dans PowerShell **sur le serveur**.
+
+   <Capture img="winsrv/ad02-session" alt="Session SSH ouverte sur dc01" />
+</Etapes>
+
 Pour un compte administrateur, la clé publique ne va **pas** dans son profil mais dans un fichier commun :
 
 ```powershell
@@ -74,7 +86,7 @@ Add-Content $f 'ssh-ed25519 AAAA... votre-cle'
 icacls $f /inheritance:r /grant '*S-1-5-32-544:F' '*S-1-5-18:F'
 ```
 
-Sur Windows Server 2025, le compte doit aussi appartenir au groupe local **OpenSSH Users**, sauf s'il est administrateur.
+Sur Windows Server 2025, le compte doit aussi appartenir au groupe local **Utilisateurs OpenSSH** (*OpenSSH Users* en anglais), sauf s'il est administrateur.
 
 ## Si ça ne marche pas
 

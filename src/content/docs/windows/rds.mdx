@@ -2,7 +2,7 @@
 title: Bureau à distance (RDS)
 description: Administration simple, puis bureaux partagés avec licences et applications publiées.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="rds01" ip="10.10.10.13" version="Windows Server 2025" niveau={3} vm="4 cœurs, 8 Go + 1 à 2 Go par utilisateur"
   prerequis={[['Serveur joint au domaine','/windows/active-directory/']]}
@@ -17,6 +17,22 @@ import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
 | Rôle à installer | Aucun | Services Bureau à distance |
 
 ## 1. Administration : activer le bureau à distance
+
+<Etapes>
+1. Dans le Gestionnaire de serveur, page **Serveur local**, cliquez sur **Désactivé** à droite de *Bureau à distance*.
+
+   <Capture img="winsrv/rd01-local" alt="Page Serveur local" clic={[36.3, 36.6]} />
+
+2. Choisissez **Autoriser les connexions à distance à cet ordinateur** et gardez la case *NLA* cochée. **OK**. Les administrateurs ont déjà accès ; ajoutez les autres avec **Sélectionnez des utilisateurs**.
+
+   <Capture img="winsrv/rd02-autoriser" alt="Autoriser les connexions" clic={[5.3, 44.0]} />
+
+3. Depuis un autre PC, lancez `mstsc`, saisissez le nom du serveur, puis **Connexion**.
+
+   <Capture img="winsrv/rd03-client" alt="Client Bureau à distance" clic={[55.6, 43.4]} />
+</Etapes>
+
+La même chose en PowerShell :
 
 ```powershell
 Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
