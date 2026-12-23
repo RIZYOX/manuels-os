@@ -2,11 +2,13 @@
 title: IIS et certificats
 description: Héberger un site, passer en HTTPS et monter une autorité de certification interne.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025, IIS 10" niveau={2}
   prerequis={[['Windows Server installé','/windows/installation/']]}
   sources={[['IIS','https://learn.microsoft.com/iis/'],['AD CS','https://learn.microsoft.com/windows-server/identity/ad-cs/']]} />
+
+<Aside type="note">Les captures viennent d'un serveur de test nommé `dc01`. Chez vous, remplacez-le par votre serveur web, ici `fs01`.</Aside>
 
 ## 1. Installer IIS
 
@@ -18,6 +20,33 @@ Get-Service W3SVC
 Ouvrez `http://10.10.10.12` : la page bleue d'IIS s'affiche.
 
 ## 2. Créer un site
+
+Préparez le dossier et sa page d'accueil :
+
+```powershell
+New-Item 'D:\Sites\intranet' -ItemType Directory -Force
+Set-Content 'D:\Sites\intranet\index.html' '<h1>Intranet</h1>' -Encoding UTF8
+```
+
+<Etapes>
+1. Ouvrez **Outils → Gestionnaire des services Internet (IIS)**. Dépliez le serveur, cliquez sur **Sites**, puis sur **Ajouter un site Web**.
+
+   <Capture img="winsrv/ii01-sites" alt="Liste des sites dans IIS" clic={[91.0, 15.0]} />
+
+2. Donnez un nom : le pool d'applications du même nom est créé tout seul. Indiquez le dossier, puis le **nom de l'hôte**. **OK**.
+
+   <Capture img="winsrv/ii02-site" alt="Nouveau site Web" clic={[59.5, 85.1]} />
+
+3. Le site est démarré.
+
+   <Capture img="winsrv/ii03-cree" alt="Site intranet démarré" />
+
+4. Ouvrez son adresse dans un navigateur. *Non sécurisé* est normal : le HTTPS vient après.
+
+   <Capture img="winsrv/ii04-navigateur" alt="Site ouvert dans Edge" />
+</Etapes>
+
+La même chose en PowerShell :
 
 ```powershell
 Import-Module WebAdministration
@@ -67,10 +96,45 @@ Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName 'EXEMP
 ### Autoriser le serveur web à demander un certificat
 
 <Etapes>
-1. Ouvrez `certtmpl.msc`, clic droit sur **Serveur Web → Dupliquer le modèle**.
-2. Onglet *Général* : nommez-le `ServeurWebInterne`.
-3. Onglet *Sécurité* : ajoutez le compte ordinateur `fs01$` avec **Lecture** et **Inscrire**. N'ajoutez pas *Utilisateurs authentifiés*.
-4. Dans `certsrv.msc`, clic droit sur **Modèles de certificats → Nouveau → Modèle à délivrer**, puis choisissez-le.
+1. Ouvrez `certtmpl.msc`. Clic droit sur **Serveur Web**, puis **Dupliquer le modèle**.
+
+   <Capture img="winsrv/ca01-dupliquer" alt="Dupliquer le modèle Serveur Web" clic={[39.7, 74.1]} />
+
+2. Onglet **Général** : nommez-le `ServeurWebInterne`.
+
+   <Capture img="winsrv/ca02-nom" alt="Nom du modèle" clic={[49.2, 26.9]} />
+
+3. Onglet **Sécurité** : cliquez sur **Ajouter**.
+
+   <Capture img="winsrv/ca03-securite" alt="Onglet Sécurité" clic={[54.7, 47.9]} />
+
+4. Les ordinateurs ne sont pas cherchés par défaut. Cliquez sur **Types d'objets**.
+
+   <Capture img="winsrv/ca04-types" alt="Bouton Types d'objets" clic={[70.8, 22.9]} />
+
+5. Cochez **des ordinateurs**, puis **OK**.
+
+   <Capture img="winsrv/ca05-ordinateurs" alt="Cocher les ordinateurs" clic={[37.0, 34.8]} />
+
+6. Saisissez le nom du serveur web, puis **OK**.
+
+   <Capture img="winsrv/ca06-compte" alt="Nom du serveur" clic={[65.6, 42.8]} />
+
+7. Pour ce serveur, cochez **Inscrire** en plus de *Lecture*, puis **OK**. Ne donnez pas ce droit à *Utilisateurs authentifiés*.
+
+   <Capture img="winsrv/ca07-inscrire" alt="Droit Inscrire" clic={[55.9, 62.9]} />
+
+8. Ouvrez `certsrv.msc`. Clic droit sur **Modèles de certificats**, puis **Nouveau → Modèle de certificat à délivrer**.
+
+   <Capture img="winsrv/ca08-delivrer" alt="Menu Modèle de certificat à délivrer" clic={[44.5, 55.5]} />
+
+9. Choisissez **ServeurWebInterne**, puis **OK**.
+
+   <Capture img="winsrv/ca09-modele" alt="Choix du modèle" clic={[53.8, 78.3]} />
+
+10. Le modèle est disponible.
+
+    <Capture img="winsrv/ca10-actif" alt="Modèle délivré" />
 </Etapes>
 
 <Aside type="danger" title="Un modèle trop ouvert donne le domaine">Un modèle qui laisse le demandeur choisir le nom **et** que tout le monde peut utiliser permet de se faire passer pour un administrateur. Limitez toujours le droit *Inscrire* aux machines concernées.</Aside>
@@ -81,7 +145,32 @@ Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName 'EXEMP
 $nom = 'intranet.ad.exemple.fr'
 $c = Get-Certificate -Template 'ServeurWebInterne' -SubjectName "CN=$nom" -DnsName $nom `
   -CertStoreLocation Cert:\LocalMachine\My
+$c.Status   # doit afficher Issued
+```
 
+### Activer HTTPS sur le site
+
+<Etapes>
+1. Dans IIS, sélectionnez le site **intranet**, puis **Liaisons**. Cliquez sur **Ajouter**.
+
+   <Capture img="winsrv/ii05-liaisons" alt="Liaisons du site" clic={[69.8, 30.3]} />
+
+2. Type **https**, le nom de l'hôte, **Exiger l'indication de nom du serveur**, puis le certificat `intranet.ad.exemple.fr`. **OK**.
+
+   <Capture img="winsrv/ii06-https" alt="Liaison HTTPS" clic={[57.3, 69.3]} />
+
+3. Les deux liaisons sont là : **Fermer**.
+
+   <Capture img="winsrv/ii07-liste" alt="Liaisons http et https" clic={[69.8, 66.6]} />
+
+4. Ouvrez le site en `https://` : le cadenas s'affiche, sans alerte.
+
+   <Capture img="winsrv/ii08-cadenas" alt="Site en HTTPS dans Edge" />
+</Etapes>
+
+La même chose en PowerShell, à la suite de la demande :
+
+```powershell
 New-WebBinding -Name 'intranet' -Protocol https -Port 443 -HostHeader $nom -SslFlags 1
 (Get-WebBinding -Name 'intranet' -Protocol https).AddSslCertificate($c.Certificate.Thumbprint, 'My')
 ```
