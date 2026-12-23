@@ -2,7 +2,7 @@
 title: Stratégies de groupe (GPO)
 description: Appliquer des réglages à tous les PC, avec dix GPO utiles et le magasin central.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={2}
   prerequis={[['Domaine et OU créés','/windows/active-directory/']]}
@@ -19,11 +19,44 @@ Une GPO est une liste de réglages liée à une OU. Tous les utilisateurs ou ord
 
 ## 1. Créer sa première GPO
 
+Exemple complet : interdire les clés USB sur tous les postes.
+
 <Etapes>
-1. Ouvrez `gpmc.msc` sur le contrôleur.
-2. Clic droit sur l'OU **Postes → Créer un objet GPO dans ce domaine, et le lier ici**.
-3. Donnez un nom qui dit ce qu'elle fait : `C_Pare-feu_Actif`. Le préfixe `C_` désigne les réglages d'ordinateur, `U_` ceux d'utilisateur.
-4. Clic droit sur la GPO → **Modifier**.
+1. Sur le contrôleur : **Outils → Gestion des stratégies de groupe**. Dépliez la forêt, le domaine, puis `Societe` et `Ordinateurs`, et cliquez sur **Postes**.
+
+   <Capture img="winsrv/gp01-console" alt="Console de gestion des stratégies de groupe" clic={[12.5, 33.3]} />
+
+2. Clic droit sur **Postes**, puis **Créer un objet GPO dans ce domaine, et le lier ici**.
+
+   <Capture img="winsrv/gp02-menu" alt="Menu Créer un objet GPO" clic={[25.6, 34.9]} />
+
+3. Donnez un nom qui dit ce qu'elle fait. Le préfixe `C_` désigne les réglages d'ordinateur, `U_` ceux d'utilisateur.
+
+   <Capture img="winsrv/gp03-nom" alt="Nom de la GPO" clic={[54.5, 55.1]} />
+
+4. La GPO est créée et liée, mais encore vide.
+
+   <Capture img="winsrv/gp04-creee" alt="GPO liée à l'unité Postes" />
+
+5. Clic droit sur la GPO, puis **Modifier**.
+
+   <Capture img="winsrv/gp05-modifier" alt="Menu Modifier" clic={[61.9, 21.5]} />
+
+6. Dans l'éditeur : **Configuration ordinateur → Stratégies → Modèles d'administration**.
+
+   <Capture img="winsrv/gp06-modeles" alt="Éditeur, modèles d'administration" clic={[9.6, 40.0]} />
+
+7. Dépliez **Système**, puis cliquez sur **Accès au stockage amovible**. Double-cliquez sur **Toutes les classes de stockage amovible : refuser tous les accès**.
+
+   <Capture img="winsrv/gp07-amovible" alt="Réglages du stockage amovible" clic={[67.2, 45.5]} />
+
+8. Cochez **Activé**, puis **OK**.
+
+   <Capture img="winsrv/gp08-active" alt="Réglage activé" clic={[41.8, 83.0]} />
+
+9. L'état passe à **Activé**. Fermez l'éditeur : tout est déjà enregistré. Les postes l'appliquent en 90 minutes environ, ou tout de suite avec `gpupdate /force`.
+
+   <Capture img="winsrv/gp09-regle" alt="Réglage à l'état Activé" />
 </Etapes>
 
 <Aside type="caution" title="Une GPO, un sujet">Dix petites GPO bien nommées se dépannent. Une grosse GPO « Réglages » non. Et ne modifiez pas la *Default Domain Policy*, sauf pour les mots de passe.</Aside>
