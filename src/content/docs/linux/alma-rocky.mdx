@@ -2,7 +2,7 @@
 title: Installer AlmaLinux ou Rocky 10
 description: La famille Red Hat sans abonnement, avec dnf, firewalld et SELinux.
 ---
-import { Fiche, Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Etapes, Aside } from '@c';
 
 <Fiche hote="alma01" ip="10.10.10.28" version="AlmaLinux 10, Rocky Linux 10" niveau={2} vm="2 cœurs, 2 Go, 20 Go"
   prerequis={[['Clé USB ou VM','/commencer/cle-usb/']]}
@@ -14,18 +14,72 @@ Ces deux systèmes suivent Red Hat Enterprise Linux et offrent dix ans de correc
 
 ## 1. Installer
 
-<Ecran titre="Résumé de l'installation" champs={[['Clavier, langue','Français'],["Destination d'installation",'Partitionnement automatique'],['Réseau et nom d’hôte','alma01, activé'],['Sélection de logiciels','Serveur (sans interface graphique)'],["Création de l'utilisateur",'adminlab, administrateur coché']]} boutons={['Quitter',"*Commencer l'installation"]} legende="Tout se règle depuis cet écran, dans l'ordre que vous voulez." />
+<Etapes>
+1. Démarrez sur l'image. Choisissez **Install AlmaLinux** et appuyez sur <kbd>Entrée</kbd>.
 
-Cochez **Faire de cet utilisateur un administrateur** : il aura `sudo`.
+   <Capture img="alma/01-menu" alt="Menu de démarrage d'AlmaLinux 10" clic={[17.6, 18.0]} />
+
+2. Choisissez **Français**, puis **Continuer**. Le clavier passe en français avec la langue.
+
+   <Capture img="alma/02-langue" alt="Choix de la langue" clic={[95.4, 96.4]} />
+
+3. Tout se règle depuis ce résumé. Les éléments en rouge sont obligatoires. Ouvrez **Destination de l'installation**.
+
+   <Capture img="alma/03-resume" alt="Résumé de l'installation" clic={[82.0, 28.5]} />
+
+4. Vérifiez que le bon disque est coché : **son contenu sera effacé**. Laissez *Automatique*, puis **Terminé**.
+
+   <Capture img="alma/04-disque" alt="Choix du disque" clic={[4.7, 6.5]} />
+
+5. Ouvrez **Réseau et nom d'hôte**. Saisissez `alma01`, cliquez sur **Appliquer**, puis **Terminé**.
+
+   <Capture img="alma/05-reseau" alt="Nom d'hôte alma01" clic={[35.7, 91.1]} />
+
+6. Ouvrez **Création de l'utilisateur**. Saisissez `adminlab` et un mot de passe. Laissez **Accorder les privilèges d'administration** coché : c'est ce qui donne `sudo`. **Terminé**.
+
+   <Capture img="alma/06-compte" alt="Création du compte adminlab" clic={[3.8, 5.8]} />
+
+7. Plus rien en rouge : **Commencer l'installation**. Laissez le compte `root` désactivé.
+
+   <Capture img="alma/07-pret" alt="Résumé complet" clic={[91.9, 93.3]} />
+
+8. La copie dure quelques minutes.
+
+   <Capture img="alma/08-copie" alt="Installation en cours" />
+
+9. Cliquez sur **Redémarrer le système**.
+
+   <Capture img="alma/09-termine" alt="Installation terminée" clic={[92.0, 92.0]} />
+
+10. Connectez-vous avec `adminlab`.
+
+    <Capture img="alma/10-connexion" alt="Premier démarrage" />
+</Etapes>
+
+<Aside title="Image minimale">L'image *minimal* n'installe que l'essentiel, sans bureau. L'image *DVD* propose d'autres choix dans **Sélection de logiciels**.</Aside>
 
 ## 2. Réseau
 
+Repérez d'abord le nom de votre carte, ici `ens18` :
+
 ```bash
 nmcli device status
+```
+
+<Capture img="alma/11-reseau" alt="Cartes réseau" />
+
+Donnez-lui une adresse fixe :
+
+```bash
 sudo nmcli connection modify ens18 ipv4.method manual \
   ipv4.addresses 10.10.10.28/24 ipv4.gateway 10.10.10.1 ipv4.dns 10.10.10.1
 sudo nmcli connection up ens18
+nmcli -f IP4 device show ens18
 ```
+
+<Capture img="alma/11b-fixe" alt="Adresse fixe active" />
+
+En SSH, la connexion se coupe à ce moment : reconnectez-vous sur la nouvelle adresse.
 
 ## 3. Équivalences avec Debian
 
@@ -44,16 +98,22 @@ Ajoutez EPEL, qui apporte des milliers de paquets :
 ```bash
 sudo dnf install -y epel-release
 sudo dnf upgrade -y
+sudo dnf needs-restarting -r   # dit s'il faut redémarrer
 ```
+
+<Capture img="alma/18-maj" alt="Mise à jour terminée" />
 
 ## 4. Pare-feu
 
 ```bash
-sudo firewall-cmd --list-all
 sudo firewall-cmd --permanent --add-service=https
 sudo firewall-cmd --permanent --add-port=8080/tcp
 sudo firewall-cmd --reload
+sudo firewall-cmd --list-all
 ```
+
+<Capture img="alma/12-parefeu" alt="Règles du pare-feu" />
+
 
 Sans `--permanent`, la règle disparaît au redémarrage : pratique pour un essai.
 
@@ -61,20 +121,44 @@ Sans `--permanent`, la règle disparaît au redémarrage : pratique pour un essa
 
 SELinux limite chaque service à ce qu'il est censé toucher. Ne le désactivez pas : comprenez ce qu'il bloque.
 
+Installez d'abord les outils de diagnostic :
+
 ```bash
-getenforce
 sudo dnf install -y setroubleshoot-server policycoreutils-python-utils
-sudo ausearch -m avc -ts recent
-sudo sealert -a /var/log/audit/audit.log | less
 ```
 
-Les trois cas les plus courants :
+### Exemple : un site qui répond « 403 »
+
+Nginx sert un site rangé dans `/srv/web`. Les droits des fichiers sont bons, et pourtant :
+
+<Etapes>
+1. SELinux est actif (`Enforcing`) et le site est refusé.
+
+   <Capture img="alma/13-bloque" alt="Erreur 403 avec SELinux actif" />
+
+2. Cherchez les refus récents : `sudo ausearch -m avc -ts recent`. Ici, `nginx` n'a pas le droit de lire un fichier de type `var_t`.
+
+   <Capture img="alma/14-journal" alt="Refus dans le journal d'audit" />
+
+3. `sealert` explique le refus en clair : `sudo sealert -a /var/log/audit/audit.log | less`.
+
+   <Capture img="alma/15-sealert" alt="Explication de sealert" />
+</Etapes>
+
+Donnez au dossier l'étiquette des sites web :
 
 ```bash
-# Un site rangé dans un dossier inhabituel
 sudo semanage fcontext -a -t httpd_sys_content_t '/srv/web(/.*)?'
 sudo restorecon -Rv /srv/web
+```
 
+<Capture img="alma/16-repare" alt="Étiquettes corrigées, le site répond 200" />
+
+<Aside title="Copier plutôt que déplacer">Un fichier déplacé avec `mv` garde son ancienne étiquette. Avec `cp`, il prend celle du dossier d'arrivée.</Aside>
+
+### Deux autres cas courants
+
+```bash
 # Nginx en reverse proxy : l'autoriser à se connecter ailleurs
 sudo setsebool -P httpd_can_network_connect on
 
@@ -92,7 +176,31 @@ sudo systemctl enable --now cockpit.socket
 sudo firewall-cmd --permanent --add-service=cockpit && sudo firewall-cmd --reload
 ```
 
-Ouvrez `https://10.10.10.28:9090`.
+<Etapes>
+1. Ouvrez `https://10.10.10.28:9090` et acceptez l'alerte : le certificat est créé par le serveur lui-même. Connectez-vous avec `adminlab`.
+
+   <Capture img="alma/19-cockpit" alt="Connexion à Cockpit" clic={[38.8, 65.6]} />
+
+2. Cockpit démarre en accès limité. Cliquez sur **Activez l'accès administrateur**.
+
+   <Capture img="alma/20-cockpit" alt="Accès limité" clic={[86.3, 14.6]} />
+
+3. Retapez votre mot de passe, puis **S'authentifier**.
+
+   <Capture img="alma/20b-admin" alt="Mot de passe administrateur" clic={[33.9, 29.0]} />
+
+4. L'aperçu montre l'état du serveur.
+
+   <Capture img="alma/20c-admin" alt="Aperçu du serveur" />
+
+5. **Services** : démarrer, arrêter, lire les journaux.
+
+   <Capture img="alma/21-services" alt="Liste des services" />
+
+6. **Mises à jour de logiciel** : tout installer en un clic.
+
+   <Capture img="alma/22-maj" alt="Mises à jour disponibles" />
+</Etapes>
 
 ## 7. Mises à jour automatiques
 
@@ -100,4 +208,9 @@ Ouvrez `https://10.10.10.28:9090`.
 sudo dnf install -y dnf-automatic
 sudo sed -i 's/^apply_updates = no/apply_updates = yes/; s/^upgrade_type = default/upgrade_type = security/' /etc/dnf/automatic.conf
 sudo systemctl enable --now dnf-automatic.timer
+systemctl list-timers dnf-automatic.timer
 ```
+
+<Capture img="alma/17-minuteur" alt="Prochaine mise à jour automatique" />
+
+Seuls les correctifs de sécurité s'installent, chaque matin vers 6 h. Le serveur ne redémarre pas tout seul.
