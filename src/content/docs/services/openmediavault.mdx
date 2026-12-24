@@ -1,0 +1,525 @@
+---
+title: NAS léger avec OpenMediaVault
+description: Installer OpenMediaVault sur Debian, mettre deux disques en miroir, partager en SMB et NFS, restaurer un fichier et remplacer un disque en panne.
+---
+import { Fiche, Capture, Etapes, Aside } from '@c';
+
+<Fiche hote="nas02" ip="10.10.10.51" version="OpenMediaVault 8.9.5 (Synchrony) sur Debian 13.8" niveau={2} vm="2 cœurs, 2 Go, 12 Go système + 2 disques de données"
+  prerequis={[['Installer Debian','/linux/debian-installation/']]}
+  sources={[['Documentation','https://docs.openmediavault.org/en/8.x/'],['Installation sur Debian','https://docs.openmediavault.org/en/8.x/installation/on_debian.html'],['Versions','https://docs.openmediavault.org/en/8.x/releases.html']]} />
+
+OpenMediaVault (OMV) ajoute une interface web de NAS à un Debian ordinaire.
+
+## 1. OpenMediaVault ou TrueNAS ?
+
+| | OpenMediaVault | [TrueNAS](/services/truenas/) |
+|---|---|---|
+| Mémoire | 1 Go au minimum, environ 430 Mo occupés dans cet essai | 8 Go recommandés |
+| Matériel | Vieux PC, petit serveur, carte ARM | PC ou serveur 64 bits |
+| Disques | Btrfs, ext4, XFS… | ZFS |
+| Changer un disque en panne | En ligne de commande | Dans l'interface |
+| Système | Debian, que vous pouvez administrer comme un autre | Tout se gère par l'interface |
+
+Prenez **OpenMediaVault** pour une machine modeste. Prenez **TrueNAS** si vous avez la mémoire et des données importantes.
+
+<Aside type="caution" title="Un disque pour le système, d'autres pour les données">D'origine, OMV ne partage pas le disque système. Il faut donc au moins un deuxième disque, et deux disques de données pour un miroir.</Aside>
+
+## 2. Installer
+
+OMV 8 va avec **Debian 13**. La version 7, pour Debian 12, ne reçoit plus de corrections.
+
+### Sur un Debian minimal
+
+Installez Debian avec [cette fiche](/linux/debian-installation/), avec deux différences : dans *Logiciels*, **décochez tous les bureaux**, et gardez seulement **serveur SSH** et **utilitaires usuels**. OMV refuse de s'installer s'il trouve un bureau. Laissez aussi l'adresse en DHCP.
+
+Travaillez **devant l'écran** de la machine, pas en SSH : le réseau est reconfiguré en cours de route.
+
+<Etapes>
+1. Passez en `root`, puis installez les outils nécessaires.
+
+   ```bash
+   sudo -i
+   apt update && apt install -y systemd-resolved psmisc gnupg
+   ```
+
+2. Repérez le nom de la carte réseau, ici `ens18`.
+
+   ```bash
+   ip -br link
+   ```
+
+3. Indiquez un serveur DNS provisoire. Le `ping` doit répondre avant de continuer. Ici, `dhcpcd` était déjà arrêté.
+
+   ```bash
+   systemctl enable systemd-resolved
+   systemctl restart systemd-resolved
+   killall dhcpcd
+   resolvectl dns ens18 1.1.1.1
+   ping -c 2 packages.openmediavault.org
+   ```
+
+   <Capture img="omv/02-dns" alt="Le nom du dépôt est résolu et répond au ping" />
+
+4. Ajoutez la clé et les dépôts officiels.
+
+   ```bash
+   K=/usr/share/keyrings/openmediavault-archive-keyring.gpg
+   wget -qO- https://packages.openmediavault.io/archive.key | gpg --dearmor --yes -o $K
+   cat > /etc/apt/sources.list.d/openmediavault.list <<EOF
+   deb [signed-by=$K] http://packages.openmediavault.org/public/ synchrony main
+   deb [signed-by=$K] http://packages.openmediavault.io/ synchrony main
+   EOF
+   apt update
+   ```
+
+   <Capture img="omv/03-depot" alt="Dépôts synchrony ajoutés et lus par apt" />
+
+5. Installez OMV. Comptez quelques minutes.
+
+   ```bash
+   export LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
+   apt-get --yes --auto-remove --show-upgraded \
+     --allow-downgrades --allow-change-held-packages --no-install-recommends \
+     -o DPkg::Options::=--force-confdef -o DPkg::Options::=--force-confold \
+     install openmediavault
+   ```
+
+   <Capture img="omv/04-installe" alt="Fin de l'installation du paquet openmediavault" />
+
+6. Confiez le réseau à OMV. La fin doit indiquer `Failed: 0`.
+
+   ```bash
+   omv-confdbadm populate
+   omv-salt deploy run systemd-networkd
+   ```
+
+   <Capture img="omv/05-reseau" alt="Configuration du réseau appliquée sans erreur" />
+
+7. Redémarrez avec `reboot`. L'écran affiche l'adresse de l'interface web. **Elle peut avoir changé** : c'était le cas ici. Réservez-la dans votre DHCP.
+
+   <Capture img="omv/06-console" alt="Écran d'accueil d'OpenMediaVault, adresse floutée" />
+</Etapes>
+
+### Avec l'image ISO officielle
+
+C'est la voie recommandée par OMV pour un PC dédié. Elle n'a **pas été testée ici**. D'après la documentation :
+
+1. Téléchargez l'image depuis la [page officielle](https://www.openmediavault.org/download.html) et préparez une [clé USB](/commencer/cle-usb/).
+2. **Débranchez les disques de données.** L'installateur prend le premier disque trouvé et l'efface en entier.
+3. Choisissez la langue, le pays et le mot de passe de `root`. Le reste est automatique.
+4. Retirez la clé, redémarrez, éteignez, puis rebranchez les disques.
+
+La suite est la même. N'installez pas OMV dans un conteneur LXC : ce n'est pas pris en charge.
+
+## 3. Première connexion
+
+<Etapes>
+1. Ouvrez `http://10.10.10.51`. Compte `admin`, mot de passe `openmediavault`. L'interface suit la langue du navigateur.
+
+   <Capture img="omv/10-connexion" alt="Page de connexion d'OpenMediaVault" clic={[50, 59]} />
+
+2. **Changez ce mot de passe tout de suite** : tout le monde le connaît. En haut à droite, icône du profil, puis **Compte**.
+
+   <Capture img="omv/11-menu" alt="Menu du profil" clic={[84.7, 16.3]} />
+
+3. **Mot de passe**, tapez le nouveau deux fois, puis **Enregistrer**.
+
+   <Capture img="omv/12-mdp" alt="Changement du mot de passe de l'administrateur" clic={[92.1, 41.1]} />
+
+4. Le tableau de bord est vide. Cliquez sur **page de paramétrage**, cochez ce que vous voulez voir, puis **Enregistrer**, tout en bas.
+
+   <Capture img="omv/13-widgets" alt="Choix des éléments du tableau de bord" />
+
+5. Le tableau de bord se remplit.
+
+   <Capture img="omv/14-tableau" alt="Tableau de bord d'OpenMediaVault" />
+</Etapes>
+
+<Aside title="Le bandeau jaune">Enregistrer ne suffit pas : presque chaque réglage affiche ensuite un bandeau jaune. Cliquez sur la **coche**, puis **Oui**. Tant que ce n'est pas fait, rien ne change sur le NAS. Dans la suite, cette étape est appelée **appliquer**.</Aside>
+
+## 4. Mettre les disques en miroir
+
+Le miroir utilise ici **Btrfs**, présent d'origine. Il sait aussi faire les instantanés.
+
+<Etapes>
+1. **Stockage → Disques**. Repérez vos disques de données à leur **taille** et à leur **numéro de série**, et notez les numéros : ils serviront le jour d'une panne.
+
+   <Capture img="omv/15-disques" alt="Liste des disques avec leur numéro de série" />
+
+2. **Stockage → Systèmes de fichiers**, bouton **+**, puis **BTRFS**.
+
+   <Capture img="omv/16-creer" alt="Choix du type de système de fichiers" clic={[35.3, 31.1]} />
+
+3. **Profil : RAID1**, puis cochez les deux disques. Relisez bien : **Enregistrer** efface les disques sans autre question.
+
+   <Capture img="omv/17-btrfs" alt="Miroir Btrfs de deux disques" clic={[92.1, 68.6]} />
+
+4. Vérifiez les lignes **RAID1**, puis **Fermer**.
+
+   <Capture img="omv/18-creation" alt="Création terminée, données et métadonnées en RAID1" clic={[81.9, 83]} />
+
+5. Choisissez le système de fichiers créé, puis **Enregistrer**.
+
+   <Capture img="omv/19-monter" alt="Montage du système de fichiers" clic={[92.1, 55.1]} />
+
+6. Appliquez : la coche du bandeau jaune…
+
+   <Capture img="omv/20-attente" alt="Bandeau jaune des changements en attente" clic={[94.1, 17.5]} />
+
+7. … puis **Oui**.
+
+   <Capture img="omv/21-confirmer" alt="Confirmation avant application" clic={[65.5, 56.7]} />
+
+8. Le volume est monté. Un seul des deux disques est affiché, c'est normal.
+
+   <Capture img="omv/22-monte" alt="Volume Btrfs monté" />
+</Etapes>
+
+<Aside type="danger" title="Le profil proposé d'origine est RAID0">RAID0 additionne les disques sans aucune protection : un disque en panne et tout est perdu. Choisissez bien **RAID1**.</Aside>
+
+<Aside type="caution" title="L'espace affiché est faux">OMV annonce ici 15 Go disponibles, la somme des deux disques. En miroir, vous ne pourrez en écrire que la **moitié**, environ 8 Go.</Aside>
+
+Pour un RAID classique avec ext4, ou un RAID5 ou 6, il existe l'extension `openmediavault-md`, dans **Système → Extensions**. Elle n'a pas été testée ici.
+
+<Capture img="omv/89-extensions" alt="Extension openmediavault-md dans la liste" />
+
+## 5. Créer les comptes
+
+<Etapes>
+1. **Utilisateurs → Groupes**, bouton **+**. Nom `famille`, puis **Enregistrer**.
+
+   <Capture img="omv/23-groupe" alt="Création du groupe famille" clic={[92.1, 52.6]} />
+
+2. **Utilisateurs → Utilisateurs**, bouton **+**. Un compte par personne, avec le shell **/usr/sbin/nologin** et le groupe `famille`. Puis **Enregistrer**, en bas.
+
+   <Capture img="omv/24-alice" alt="Création du compte alice" />
+
+3. Appliquez. `bob` n'est pas dans le groupe : il servira à vérifier les droits.
+
+   <Capture img="omv/25-utilisateurs" alt="Comptes alice et bob" clic={[94.1, 17.5]} />
+</Etapes>
+
+## 6. Partager avec Windows (SMB)
+
+OMV procède en deux temps : un **dossier partagé**, puis le service qui le publie.
+
+<Etapes>
+1. **Stockage → Dossiers partagés**, bouton **+**. Nom `famille`, votre volume, et les permissions **Administrateur : lect./écrit., Utilisateur : lect./écrit., Autres : pas d'accès**.
+
+   <Capture img="omv/26-dossier" alt="Création du dossier partagé famille" clic={[92.1, 77.6]} />
+
+2. Sélectionnez la ligne, puis **Permissions** (le dossier avec une clé).
+
+   <Capture img="omv/27-liste" alt="Bouton Permissions du dossier" clic={[35.6, 43.6]} />
+
+3. Sur la ligne du **groupe** `famille`, choisissez **Lecture/Écriture**. Laissez le reste vide, puis **Enregistrer**.
+
+   <Capture img="omv/28-permissions" alt="Lecture et écriture pour le groupe famille" clic={[92.1, 92.4]} />
+
+4. **Services → SMB/CIFS → Paramètres**. Cochez **Activé**, le premier, puis **Enregistrer**, en bas.
+
+   <Capture img="omv/29-smb" alt="Activation du service SMB" clic={[29, 42]} />
+
+5. **Services → SMB/CIFS → Partages**, bouton **+**. Choisissez `famille`, laissez **Public** sur **Non**, puis **Enregistrer**, en bas.
+
+   <Capture img="omv/30-partage-smb" alt="Création du partage SMB" />
+
+6. Appliquez. Le partage est actif.
+
+   <Capture img="omv/31-smb-ok" alt="Partage SMB en service" />
+</Etapes>
+
+Sous Windows, ouvrez `\\10.10.10.51\famille` dans l'Explorateur et connectez-vous avec `alice`.
+
+Vérification faite avec `smbclient` depuis le NAS, pas depuis Windows : `alice` écrit et lit, `bob` est refusé.
+
+<Capture img="omv/33-test-smb" alt="Alice accède au partage, Bob est refusé" />
+
+## 7. Partager avec Linux ou Proxmox (NFS)
+
+<Etapes>
+1. Créez un deuxième dossier partagé, `sauvegardes`.
+
+   <Capture img="omv/34-dossier-nfs" alt="Création du dossier partagé sauvegardes" clic={[92.1, 77.6]} />
+
+2. **Services → NFS → Paramètres**. Cochez **Activé**, puis **Enregistrer**. Ici, le réglage est déjà enregistré.
+
+   <Capture img="omv/35-nfs" alt="Service NFS activé" clic={[28.1, 23]} />
+
+3. **Services → NFS → Partages**, bouton **+**. Dossier `sauvegardes`, client `10.10.10.0/24`, **Lecture/Écriture**, puis **Enregistrer**.
+
+   <Capture img="omv/36-partage-nfs" alt="Partage NFS limité au réseau 10.10.10.0/24" clic={[92.1, 79.6]} />
+
+4. Appliquez.
+
+   <Capture img="omv/37-nfs-ok" alt="Partage NFS en service" />
+
+5. Montez-le depuis une machine Linux, avec le paquet `nfs-common`. Le montage réussit, mais `root` ne peut pas écrire.
+
+   ```bash
+   sudo mount -t nfs 10.10.10.51:/sauvegardes /mnt
+   ```
+
+   <Capture img="omv/38-refus-nfs" alt="Montage réussi, écriture refusée pour root" />
+
+6. Proxmox écrit en `root`. Pour lui, modifiez le partage et ajoutez `,no_root_squash` dans **Options supplémentaires**. Enregistrez et appliquez.
+
+   <Capture img="omv/39-nfs-root" alt="Option no_root_squash" clic={[92.1, 79.6]} />
+
+7. Cette fois, `root` écrit.
+
+   <Capture img="omv/40-test-nfs" alt="Écriture réussie sur le partage NFS" />
+</Etapes>
+
+Avec `no_root_squash`, l'administrateur de n'importe quelle machine autorisée a tous les droits sur ce partage. Remplacez alors le réseau par la seule adresse de Proxmox. Une machine hors du réseau autorisé est refusée, c'est vérifié. Le test a été fait depuis le NAS lui-même, pas depuis un vrai Proxmox.
+
+## 8. Instantanés
+
+Ils protègent d'un effacement ou d'un rançongiciel, sans occuper de place au départ. Ils demandent un volume **Btrfs**.
+
+<Etapes>
+1. **Stockage → Dossiers partagés**, sélectionnez `famille`, puis **Instantanés** (le premier appareil photo).
+
+   <Capture img="omv/50-dossiers" alt="Bouton Instantanés" clic={[41.9, 24.6]} />
+
+2. Le bouton **+** en prend un tout de suite.
+
+   <Capture img="omv/51-pris" alt="Instantané créé" clic={[29.3, 30.7]} />
+
+3. Pour l'automatique : onglet **Tâches planifiées**, bouton **+**, puis **Horaire**.
+
+   <Capture img="omv/52-tache" alt="Choix de la fréquence" clic={[30.6, 37.2]} />
+
+4. Appliquez. Ici, l'instantané de 21 h a bien été pris tout seul.
+
+   <Capture img="omv/53-tache-ok" alt="Instantané horaire planifié" clic={[94.1, 17.5]} />
+
+5. Pour la durée de conservation : **Stockage → Dossiers partagés**, bouton **Tous les instantanés** (le second appareil photo), onglet **Paramètres**. D'origine, OMV garde 24 instantanés horaires, 7 journaliers, 4 hebdomadaires, et seulement **10 pris à la main**.
+
+   <Capture img="omv/54-retention" alt="Nombre d'instantanés conservés" />
+</Etapes>
+
+### Récupérer un fichier
+
+Les instantanés sont proposés aux clients SMB comme **versions précédentes**. Sous Windows, elles se trouvent par un clic droit sur le dossier, *Propriétés*, *Versions précédentes* (non testé ici).
+
+Le test a été fait avec `smbclient` : le fichier est effacé, repris dans l'instantané, puis remis en place.
+
+<Capture img="omv/55-restaurer" alt="Fichier effacé puis restauré depuis un instantané" />
+
+<Aside title="Une heure décalée">OMV nomme l'instantané à l'heure locale, mais Samba l'annonce comme une heure universelle. Celui de 20 h 50 peut donc apparaître à 21 h 50 en hiver, ou deux heures plus tard en été. Le contenu est le bon.</Aside>
+
+## 9. Copier ailleurs
+
+Ni le miroir ni les instantanés ne protègent d'un vol ou d'un incendie. **Rsync** copie un dossier vers un autre disque ou une autre machine.
+
+<Etapes>
+1. **Services → Rsync → Tâches**, bouton **+**. Choisissez la source, la destination et l'heure, ici 2 h 00. Puis **Enregistrer** et appliquez.
+
+   <Capture img="omv/56-rsync" alt="Copie planifiée chaque nuit à 2 heures" />
+
+2. Lancez-la une première fois : sélectionnez la ligne, puis **Exécuter**.
+
+   <Capture img="omv/57-lancer" alt="Lancement manuel de la tâche" clic={[35.6, 24.6]} />
+
+3. Le message final confirme la réussite.
+
+   <Capture img="omv/58-resultat" alt="Synchronisation terminée avec succès" />
+</Etapes>
+
+L'exemple copie sur le même volume, pour essayer : **ce n'est pas une vraie sauvegarde**. Prenez un dossier partagé sur un autre disque, ou une tâche vers une machine distante, non testée ici. La case **Supprimer** efface aussi dans la copie ce qui a disparu de la source : laissez-la vide si vous n'avez pas d'instantanés du côté de la copie.
+
+## 10. Surveiller
+
+### Recevoir des e-mails
+
+<Etapes>
+1. **Système → Notification → Paramètres**. Cochez **Activé** et donnez le serveur de votre messagerie. Le port 587 va avec **STARTTLS**.
+
+   <Capture img="omv/62-mail" alt="Serveur d'envoi des e-mails" />
+
+2. Plus bas, l'identifiant, le mot de passe et votre adresse. **Enregistrer**, appliquez, **puis** revenez cliquer sur **Test**.
+
+   <Capture img="omv/63-mail-test" alt="Destinataire et bouton Test" clic={[83.8, 92.5]} />
+</Etapes>
+
+Le message de test et une alerte de disque ont été reçus par un petit serveur d'essai, sans chiffrement ni mot de passe. L'envoi par un vrai fournisseur n'a pas été testé.
+
+### Santé des disques (SMART)
+
+<Etapes>
+1. **Stockage → S.M.A.R.T. → Paramètres**. Cochez **Activé**, puis **Enregistrer**.
+
+   <Capture img="omv/60-smart" alt="Activation de la surveillance SMART" clic={[28.1, 23]} />
+
+2. **Périphériques** : sélectionnez chaque disque, **Modifier**, puis activez sa surveillance. Appliquez. Ajoutez ensuite un autotest court chaque semaine dans **Tâches planifiées**.
+
+   <Capture img="omv/61-smart-disques" alt="Disques virtuels à l'état inconnu" />
+</Etapes>
+
+L'état **Inconnu** et la température de 0 °C viennent des disques virtuels, qui n'ont pas de SMART. La surveillance d'un vrai disque n'a donc pas été testée.
+
+### État du miroir
+
+**Stockage → Systèmes de fichiers**, sélectionnez le volume, puis **Voir les détails**. Les deux disques doivent être là, avec des compteurs d'erreurs à zéro. Une relecture complète est aussi installée d'origine parmi les tâches périodiques.
+
+<Capture img="omv/70-details" alt="Les deux disques du miroir, sans erreur" />
+
+## 11. Remplacer un disque en panne
+
+Essai fait en débranchant un disque virtuel, NAS allumé. Les partages ont continué de fonctionner.
+
+<Aside type="danger" title="L'interface reste au vert">Avec un disque manquant, la liste affiche toujours **Disponible**. Seuls les détails et l'e-mail quotidien le signalent. Réglez les e-mails, et ne redémarrez pas avant d'avoir lu la suite.</Aside>
+
+<Capture img="omv/71-liste" alt="Volume affiché disponible alors qu'un disque manque" />
+
+<Etapes>
+1. Dans **Voir les détails**, le disque absent est marqué **MISSING**. Notez son numéro `devid`, ici **2**.
+
+   <Capture img="omv/72-manque" alt="Disque numéro 2 manquant" />
+
+2. Branchez un disque neuf, au moins aussi grand. En `root`, repérez-le par son **numéro de série** : ici `sdd`.
+
+   ```bash
+   lsblk -d -o NAME,SIZE,SERIAL
+   ```
+
+3. Reconstruisez, puis vérifiez. Remplacez `2` et `/dev/sdd` par les vôtres : **le disque indiqué est effacé**. L'étoile suffit si vous n'avez qu'un volume, sinon écrivez le chemin entier.
+
+   ```bash
+   btrfs replace start -B 2 /dev/sdd /srv/dev-disk-by-uuid-*
+   btrfs scrub start -B /srv/dev-disk-by-uuid-*
+   btrfs filesystem show
+   ```
+
+   <Capture img="omv/73-remplacer" alt="Disque remplacé, relecture sans erreur" />
+
+4. Remettez en miroir ce qui a été écrit pendant la panne, sans quoi ces données restent sur un seul disque. Les lignes *Data*, *System* et *Metadata* doivent toutes indiquer **RAID1**.
+
+   ```bash
+   btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft /srv/dev-disk-by-uuid-*
+   btrfs filesystem df /srv/dev-disk-by-uuid-*
+   ```
+
+   <Capture img="omv/74-equilibrer" alt="Toutes les données sont à nouveau en RAID1" />
+</Etapes>
+
+### Si le NAS a redémarré avec un disque en moins
+
+Le volume **n'est plus monté** et les partages sont vides. Les données sont toujours là : montez-le en mode dégradé, puis reprenez le remplacement à l'étape 1.
+
+```bash
+mount -o degraded /srv/dev-disk-by-uuid-*
+```
+
+<Capture img="omv/75-degrade" alt="Montage normal refusé, montage dégradé réussi" />
+
+Après les deux réparations, le fichier de contrôle de 200 Mo était intact et le volume se montait normalement au démarrage.
+
+## 12. Votre propre nom (FQDN)
+
+Pour ouvrir `https://nas02.exemple.fr` au lieu d'une adresse IP. Remplacez `exemple.fr` par un domaine **à vous**. Le principe et la création du nom dans votre DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+### Nommer le NAS
+
+<Etapes>
+1. **Réseau → Général**. Nom de l'hôte `nas02`, nom de domaine `exemple.fr`. **Enregistrer**, puis appliquez.
+
+   <Capture img="omv/80-nom" alt="Nom d'hôte et domaine" clic={[92.1, 48.1]} />
+</Etapes>
+
+La commande `hostname -f` doit répondre `nas02.exemple.fr`. Ce réglage ne crée rien dans votre DNS : ajoutez-y `nas02.exemple.fr` vers `10.10.10.51`.
+
+### Choisir le certificat
+
+<Etapes>
+1. **Système → Certificats → SSL**, bouton **+**, puis **Importer**. *Créer* fabrique un certificat auto-signé, qui laisse l'alerte du navigateur.
+
+   <Capture img="omv/81-certificats" alt="Menu Créer ou Importer" clic={[32.4, 37.1]} />
+
+2. Collez la clé privée, puis le certificat suivi de sa chaîne. **L'étiquette est obligatoire** : tapez le nom, puis Entrée. Enfin, **Importer**.
+
+   <Capture img="omv/82-importer" alt="Import du certificat, clé floutée" clic={[92.8, 84.2]} />
+
+3. Le certificat apparaît avec sa date de fin.
+
+   <Capture img="omv/83-certificat-ok" alt="Certificat importé" />
+
+4. **Système → Interface utilisateur → Paramètres**. Cochez **SSL/TLS activé**, choisissez le certificat, cochez **Forcer SSL/TLS**, puis **Enregistrer** et appliquez.
+
+   <Capture img="omv/84-tls" alt="HTTPS activé avec le certificat choisi" clic={[92.1, 86.7]} />
+</Etapes>
+
+La page affiche une erreur pendant que le service web redémarre : c'est normal. Ouvrez ensuite `https://nas02.exemple.fr`.
+
+<Aside title="Ce qui a été testé">Le certificat vient d'une autorité de test : le nom, la chaîne et la redirection vers HTTPS ont été vérifiés. Un certificat public (Let's Encrypt) n'a **pas** été testé. OMV sait l'importer mais ne le renouvelle pas de lui-même : pour un certificat de courte durée, le reverse proxy ci-dessous est plus simple.</Aside>
+
+### Derrière un reverse proxy
+
+Le proxy porte alors le certificat. Si vous avez coché **Forcer SSL/TLS**, visez `https` et le port `443` : en `http`, OMV renverrait toujours vers `https`.
+
+Réglage nginx testé, à placer dans le bloc `server` de `nas02.exemple.fr` :
+
+```nginx
+location / {
+    proxy_pass https://10.10.10.51:443;
+    proxy_ssl_verify off;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 10m;
+}
+```
+
+La connexion, le tableau de bord et le lancement d'une tâche fonctionnent à travers lui, sans WebSocket.
+
+<Capture img="omv/85-proxy" alt="OpenMediaVault ouvert à travers le reverse proxy" />
+
+Dans [Nginx Proxy Manager](/services/reverse-proxy/), non testé ici, l'équivalent est le schéma `https` et le port `443`.
+
+<Aside type="caution">Le proxy ne sert qu'à l'interface web. Pour `\\nas02.exemple.fr\famille`, le nom doit mener directement au NAS : avec un proxy, utilisez deux noms. N'ouvrez jamais l'administration du NAS sur Internet : passez par un VPN.</Aside>
+
+## 13. Accès SSH et mises à jour
+
+### Garder un accès SSH
+
+Après l'installation, `adminlab` ne peut **plus** se connecter en SSH : OMV exige le groupe `_ssh`.
+
+<Etapes>
+1. **Utilisateurs → Utilisateurs**, modifiez `adminlab` et ajoutez le groupe **_ssh**. Enregistrez et appliquez.
+
+   <Capture img="omv/41-groupe-ssh" alt="Ajout du groupe _ssh à adminlab" />
+
+2. Vérifiez la connexion SSH avec `adminlab`. Ensuite seulement, dans **Services → SSH**, décochez **Permettre la connexion root**. Enregistrez et appliquez.
+
+   <Capture img="omv/42-ssh" alt="Connexion root désactivée" clic={[28.1, 55]} />
+</Etapes>
+
+### Mettre à jour
+
+<Etapes>
+1. **Système → Gestion des mises à jour → Paquets**. La loupe recherche, la flèche installe.
+
+   <Capture img="omv/86-maj" alt="Mises à jour disponibles" clic={[32.5, 24.6]} />
+
+2. Cochez **Confirmer**, puis **Oui**.
+
+   <Capture img="omv/87-confirmer" alt="Confirmation des mises à jour" clic={[63.2, 56.7]} />
+
+3. Attendez `END OF LINE`, puis **Fermer**. Si le noyau a changé (`linux-image`), redémarrez.
+
+   <Capture img="omv/88-installe" alt="Mises à jour installées" />
+</Etapes>
+
+## Si ça ne marche pas
+
+- **`apt` ne trouve plus les serveurs pendant l'installation** : redémarrez `systemd-resolved`, puis redonnez le DNS avec `resolvectl dns`. Essayez un autre serveur si besoin : `9.9.9.9` a refusé toutes les demandes depuis la France.
+- **L'interface ne s'ouvre plus après l'installation** : l'adresse a sans doute changé. Lisez-la sur l'écran du NAS.
+- **Un réglage n'a aucun effet** : le bandeau jaune attend encore. Appliquez.
+- **Un disque n'est pas proposé** : il n'est pas vide. Vérifiez que c'est le bon, puis **Stockage → Disques → Effacer**.
+- **Un compte est refusé sur un partage** : vérifiez son groupe, puis les **Permissions** du dossier partagé.
+- **Les partages sont vides après un redémarrage** : un disque du miroir manque peut-être. Voyez [Remplacer un disque en panne](#11-remplacer-un-disque-en-panne).
+- **Mot de passe perdu ou réseau mal réglé** : sur l'écran du NAS, lancez `sudo omv-firstaid`. Le choix **4** change le mot de passe de l'interface, le **1** refait le réseau et le **5** débloque un compte après trop d'essais.
+
+<Capture img="omv/90-firstaid" alt="Menu de secours omv-firstaid" />
