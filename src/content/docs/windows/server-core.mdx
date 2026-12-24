@@ -1,0 +1,381 @@
+---
+title: Windows Server Core
+description: Installer Windows Server 2025 sans bureau, le régler avec SConfig et l'administrer à distance.
+---
+import { Fiche, Capture, Etapes, Aside } from '@c';
+
+<Fiche hote="core01" ip="10.10.10.15" version="Windows Server 2025" niveau={2} vm="2 cœurs, 2 Go, 40 Go"
+  prerequis={[['Une VM Windows','/proxmox/vm-et-conteneurs/#4-créer-une-vm-windows']]}
+  sources={[['Server Core','https://learn.microsoft.com/windows-server/administration/server-core/what-is-server-core'],['SConfig','https://learn.microsoft.com/windows-server/administration/server-core/server-core-sconfig']]} />
+
+Server Core, c'est Windows Server sans bureau : ni menu Démarrer, ni Gestionnaire de serveur. Vous le réglez avec un menu en mode texte, puis vous l'administrez depuis un autre poste.
+
+## 1. Quand le choisir
+
+| Votre besoin | Choisissez |
+|---|---|
+| Contrôleur de domaine, DNS, DHCP, fichiers, IIS, Hyper-V | **Server Core** |
+| Bureaux à distance partagés (hôte de session RDS) | Avec bureau |
+| Un logiciel qui demande une interface graphique | Avec bureau |
+| Votre tout premier serveur Windows | [Avec bureau](/windows/installation/) |
+
+Vous y gagnez de la mémoire, de la place et des programmes en moins à mettre à jour.
+
+<Aside type="caution">On ne peut pas ajouter le bureau plus tard : il faut réinstaller.</Aside>
+
+## 2. Installer
+
+L'ISO est la même que pour la version avec bureau. Seul le choix de l'édition change, à l'étape 4.
+
+<Etapes>
+1. Démarrez sur l'ISO et appuyez sur une touche dès que l'écran affiche *Press any key*. Gardez **Français (France)**, puis **Suivant**.
+
+   <Capture img="core/01-langue" alt="Choix de la langue : Français" clic={[70.4, 79.5]} />
+
+2. Gardez le clavier **Français (Traditionnel, AZERTY)**.
+
+   <Capture img="core/02-clavier" alt="Choix du clavier AZERTY" clic={[70.4, 79.5]} />
+
+3. Gardez **Installer Windows Server** et cochez la case : tout le contenu du disque sera effacé.
+
+   <Capture img="core/03-option" alt="Installer Windows Server, case de confirmation cochée" clic={[70.4, 79.5]} />
+
+4. Choisissez **Windows Server 2025 Standard Evaluation**, la première ligne, **sans** la mention « expérience utilisateur ».
+
+   <Capture img="core/04-edition" alt="Édition Standard sans expérience utilisateur sélectionnée" clic={[70.4, 79.5]} />
+
+5. Lisez et acceptez la licence.
+
+   <Capture img="core/05-licence" alt="Contrat de licence" clic={[70.4, 79.5]} />
+
+6. Sur Proxmox, la liste des disques est vide : cliquez sur **Load Driver**. Si votre disque est déjà là, passez à l'étape 10.
+
+   <Capture img="core/06-sans-disque" alt="Liste des disques vide, bouton Load Driver" clic={[42.5, 39.4]} />
+
+7. Cliquez sur **Parcourir**.
+
+   <Capture img="core/07-parcourir" alt="Fenêtre de chargement d'un pilote" clic={[70.7, 36.6]} />
+
+8. Ouvrez le CD **virtio-win**, puis `vioscsi`, `2k25` et `amd64`. Validez avec **OK**.
+
+   <Capture img="core/08-dossier" alt="Dossier vioscsi, 2k25, amd64 sélectionné" clic={[55.8, 67.9]} />
+
+9. Cliquez sur le pilote dans la liste, puis sur **Installer**.
+
+   <Capture img="core/09-pilote" alt="Pilote Red Hat VirtIO SCSI sélectionné" clic={[70.4, 79.5]} />
+
+10. Sélectionnez l'espace non alloué, puis **Suivant**.
+
+    <Capture img="core/10-disque" alt="Disque de 40 Go non alloué" clic={[70.4, 79.5]} />
+
+11. Vérifiez le résumé, puis **Installer**.
+
+    <Capture img="core/11-pret" alt="Résumé avant installation" clic={[70.4, 79.5]} />
+
+12. Le serveur redémarre plusieurs fois. **N'appuyez sur aucune touche**, sinon l'installation recommence.
+
+    <Capture img="core/12-copie" alt="Progression de l'installation" />
+</Etapes>
+
+## 3. Première connexion
+
+Tout se fait au clavier : flèches pour choisir, **Tab** pour changer de ligne, **Entrée** pour valider.
+
+<Etapes>
+1. Windows demande de créer le mot de passe du compte **Administrateur**. Gardez **OK** et validez.
+
+   <Capture img="core/13-mdp" alt="Demande de changement du mot de passe" />
+
+2. Tapez un mot de passe solide, appuyez sur **Tab**, tapez-le une seconde fois, puis **Entrée**.
+
+   <Capture img="core/14-nouveau" alt="Nouveau mot de passe saisi deux fois" />
+
+3. Le mot de passe est changé : validez.
+
+   <Capture img="core/15-change" alt="Confirmation du changement de mot de passe" />
+
+4. Pour les données de diagnostic, tapez `1` : seul le nécessaire est envoyé.
+
+   <Capture img="core/16-diagnostic" alt="Choix des données de diagnostic" />
+
+5. Le menu **SConfig** s'ouvre. Il reviendra à chaque connexion.
+
+   <Capture img="core/17-sconfig" alt="Menu SConfig et ses quinze choix" />
+</Etapes>
+
+## 4. Pilotes VirtIO (Proxmox seulement)
+
+Sans le pilote réseau, le choix **8** de SConfig n'affiche aucune carte. Sur un vrai serveur, passez à la suite si la vôtre est bien là.
+
+<Capture img="core/18-sans-carte" alt="Liste des cartes réseau vide dans SConfig" />
+
+<Etapes>
+1. Dans SConfig, tapez `15` pour ouvrir PowerShell.
+
+   <Capture img="core/19-powershell" alt="PowerShell ouvert depuis SConfig" />
+
+2. Cherchez la lettre du CD **virtio-win**. Ici, c'est `D`.
+
+   ```powershell
+   Get-Volume
+   ```
+
+   <Capture img="core/20-volumes" alt="Liste des lecteurs, virtio-win en D" />
+
+3. Installez tous les pilotes prévus pour Windows Server 2025. Changez `D:` si votre lettre est différente.
+
+   ```powershell
+   Get-ChildItem D:\*\2k25\amd64\*.inf | ForEach-Object { pnputil /add-driver $_.FullName /install }
+   ```
+
+   <Capture img="core/21-pilotes" alt="Pilotes VirtIO ajoutés" />
+
+4. Installez l'agent, qui permet à Proxmox d'arrêter proprement la VM et de voir son adresse.
+
+   ```powershell
+   Start-Process msiexec -ArgumentList "/i D:\guest-agent\qemu-ga-x86_64.msi /qn" -Wait
+   Get-Service QEMU-GA
+   Get-NetAdapter
+   ```
+
+   L'agent doit être `Running` et la carte `Up`.
+
+   <Capture img="core/22-agent" alt="Agent démarré et carte réseau active" />
+
+5. Tapez `SConfig` pour revenir au menu.
+</Etapes>
+
+## 5. Régler le serveur avec SConfig
+
+### Adresse IP fixe
+
+<Aside>Certaines images montrent l'adresse reçue d'un autre réseau. Suivez les adresses du texte.</Aside>
+
+<Etapes>
+1. Tapez `8`. Entrez le numéro affiché dans la colonne **#**. Ce n'est pas toujours 1 : ici, c'est `6`.
+
+   <Capture img="core/30-cartes" alt="Liste des cartes réseau, numéro 6" />
+
+2. Tapez `1` pour définir l'adresse.
+
+   <Capture img="core/31-carte" alt="Menu de la carte réseau" />
+
+3. Tapez `S` (statique), puis l'adresse `10.10.10.15`, le masque `255.255.255.0` et la passerelle `10.10.10.1`.
+
+   <Capture img="core/32-adresse" alt="Saisie de l'adresse, du masque et de la passerelle" />
+
+4. L'adresse est enregistrée. Appuyez sur **Entrée**.
+
+   <Capture img="core/33-adresse-ok" alt="Adresse définie avec succès" />
+
+5. **Les serveurs DNS viennent d'être effacés.** Revenez dans la carte, tapez `2`, puis l'adresse de votre DNS : `10.10.10.10` avec un domaine, sinon `10.10.10.1`.
+
+   <Capture img="core/34-dns" alt="Serveur DNS enregistré" />
+</Etapes>
+
+### Nom du serveur
+
+<Etapes>
+1. Tapez `2`, puis `core01`. Répondez `O` pour redémarrer.
+
+   <Capture img="core/35-nom" alt="Nouveau nom core01 et demande de redémarrage" />
+
+2. Au retour, faites **Ctrl + Alt + Suppr** (dans Proxmox, par le petit menu à gauche de la console), puis tapez votre mot de passe.
+
+   <Capture img="core/36-verrou" alt="Écran verrouillé de Server Core" />
+
+3. Le menu affiche le nouveau nom.
+
+   <Capture img="core/37-menu" alt="SConfig avec le nom CORE01" />
+</Etapes>
+
+### Heure, mises à jour et bureau à distance
+
+<Etapes>
+1. **Heure** : tapez `9`. Une vraie fenêtre s'ouvre. Vérifiez le fuseau **Bruxelles, Copenhague, Madrid, Paris**, puis **OK**.
+
+   <Capture img="core/38-heure" alt="Fenêtre Date et heure" />
+
+2. **Façon de mettre à jour** : tapez `5`. Avec `2`, Windows télécharge et vous choisissez le moment de l'installation.
+
+   <Capture img="core/39-maj-mode" alt="Choix du mode de mise à jour" />
+
+3. **Chercher les mises à jour** : tapez `6`, puis `1`.
+
+   <Capture img="core/42-maj-liste" alt="Trois mises à jour disponibles" />
+
+4. Tapez `T` pour tout installer, ou `M` et un numéro pour une seule, comme ici. Redémarrez si c'est demandé, puis recommencez jusqu'à une liste vide.
+
+   <Capture img="core/43-maj-ok" alt="Mise à jour installée, redémarrage nécessaire" />
+
+5. **Bureau à distance** : tapez `7`, `A` pour activer, puis `1` (clients plus sécurisés). Vous retrouverez à distance la même fenêtre texte.
+
+   <Capture img="core/40-bureau" alt="Bureau à distance activé" />
+
+6. **Gestion à distance** : tapez `4`. Elle est déjà active. Le choix `3` autorise en plus la réponse au ping.
+
+   <Capture img="core/41-gestion" alt="Gestion à distance activée" />
+</Etapes>
+
+## 6. La même chose en PowerShell
+
+Pratique pour préparer plusieurs serveurs. Tapez `15` pour quitter le menu.
+
+```powershell
+# Adresse fixe et DNS
+Set-NetIPInterface -InterfaceAlias Ethernet -Dhcp Disabled
+New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 10.10.10.15 -PrefixLength 24 -DefaultGateway 10.10.10.1
+Set-DnsClientServerAddress -InterfaceAlias Ethernet -ServerAddresses 10.10.10.10
+Get-NetIPConfiguration
+```
+
+<Capture img="core/51-ip" alt="Adresse 10.10.10.15 et DNS vérifiés en PowerShell" />
+
+```powershell
+# Nom du serveur (redémarre)
+Rename-Computer -NewName 'core01' -Restart
+```
+
+## 7. L'administrer à distance
+
+Hors domaine, Windows classe souvent le réseau en **Public** et bloque alors SSH. Sur un réseau de confiance, passez-le en **Privé**, **après** avoir réglé l'adresse : un changement d'adresse peut le remettre en Public.
+
+```powershell
+Set-NetConnectionProfile -InterfaceAlias Ethernet -NetworkCategory Private
+Get-NetConnectionProfile
+```
+
+### PowerShell à distance (WinRM)
+
+Le service tourne déjà. Vérifiez-le sur le serveur :
+
+```powershell
+Get-Service WinRM
+Test-WSMan localhost
+Invoke-Command -ComputerName localhost -ScriptBlock { hostname; whoami }
+```
+
+<Capture img="core/52-winrm" alt="WinRM répond et exécute une commande" />
+
+Depuis un autre poste **du même domaine** :
+
+```powershell
+Enter-PSSession -ComputerName core01.ad.exemple.fr -Credential 'EXEMPLE\adminlab'
+```
+
+Sans domaine, le plus simple est SSH.
+
+### SSH
+
+<Etapes>
+1. OpenSSH est déjà installé, mais arrêté. Démarrez-le et ouvrez le pare-feu pour les réseaux privés et de domaine.
+
+   ```powershell
+   Set-Service sshd -StartupType Automatic
+   Start-Service sshd
+   Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Domain, Private
+   ```
+
+2. Connectez-vous depuis votre poste avec `ssh Administrateur@10.10.10.15`. L'image montre le même essai fait sur le serveur lui-même. Comparez l'empreinte, puis répondez `yes`.
+
+   <Capture img="core/53-ssh" alt="Service SSH démarré et première connexion" />
+
+3. Tapez le mot de passe : vous êtes sur `core01`. `exit` ferme la session.
+
+   <Capture img="core/54-ssh-ok" alt="Session SSH ouverte sur core01" />
+</Etapes>
+
+Pour les consoles graphiques (RSAT, Windows Admin Center) et les clés SSH, voir [Administrer à distance](/windows/administration/).
+
+## 8. Ajouter un rôle
+
+Exemple avec le serveur web IIS :
+
+```powershell
+Install-WindowsFeature Web-Server
+Get-WindowsFeature Web-Server
+(Invoke-WebRequest http://localhost -UseBasicParsing).StatusCode
+```
+
+La réponse `200` prouve que le site fonctionne.
+
+<Capture img="core/50-role" alt="IIS installé, réponse 200" />
+
+Pour trouver le nom d'un autre rôle, tapez `Get-WindowsFeature`.
+
+## 9. Retrouver quelques outils graphiques
+
+Un module officiel ajoute l'explorateur de fichiers, la gestion des disques et d'autres consoles. Il n'ajoute pas le bureau. Comptez environ 500 Mo de téléchargement et plusieurs minutes.
+
+<Etapes>
+1. Installez-le. Quand `RestartNeeded` vaut `True`, redémarrez avec `Restart-Computer`.
+
+   ```powershell
+   Add-WindowsCapability -Online -Name ServerCore.AppCompatibility~~~~0.0.1.0
+   ```
+
+   <Capture img="core/55-fod" alt="Module installé, redémarrage nécessaire" />
+
+2. Tapez `explorer.exe` pour parcourir les fichiers.
+
+   <Capture img="core/59-explorer" alt="Explorateur de fichiers sur Server Core" />
+
+3. Tapez `diskmgmt.msc` pour gérer les disques.
+
+   <Capture img="core/56-mmc" alt="Gestion des disques sur Server Core" />
+</Etapes>
+
+## 10. Mettre votre propre nom (FQDN)
+
+Dans un domaine Active Directory, le nom complet se règle tout seul : `core01.ad.exemple.fr`. Hors domaine, ajoutez votre suffixe vous-même.
+
+<Etapes>
+1. Remplacez `exemple.fr` par votre domaine, puis redémarrez.
+
+   ```powershell
+   $cle = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters"
+   Set-ItemProperty $cle -Name 'NV Domain' -Value 'exemple.fr'
+   Restart-Computer
+   ```
+
+   <Capture img="core/57-suffixe" alt="Suffixe exemple.fr enregistré" />
+
+2. Vérifiez le nom complet.
+
+   ```powershell
+   [Net.Dns]::GetHostEntry('').HostName
+   ```
+
+   <Capture img="core/58-fqdn" alt="Le serveur répond core01.exemple.fr" />
+</Etapes>
+
+Le serveur connaît maintenant son nom, mais pas les autres machines : créez aussi l'enregistrement DNS, expliqué dans [Votre propre nom (FQDN)](/commencer/fqdn/).
+
+## 11. Revenir au menu
+
+Tapez `SConfig` à tout moment. Le titre de la fenêtre affiche votre nom complet.
+
+<Capture img="core/61-retour" alt="Retour dans SConfig, titre core01.exemple.fr" />
+
+```powershell
+# Ne plus ouvrir le menu à la connexion ($true pour le remettre)
+Set-SConfig -AutoLaunch $false
+```
+
+## Si ça ne marche pas
+
+- **Fenêtre noire ou figée.** Faites **Ctrl + Alt + Suppr**, puis choisissez **Gestionnaire des tâches** avec les flèches.
+
+  <Capture img="core/60-secours" alt="Menu de secours après Ctrl Alt Suppr" />
+
+  Ouvrez **Fichier → Exécuter une nouvelle tâche**, tapez `powershell` et validez.
+
+  <Capture img="core/62-executer" alt="Lancer PowerShell depuis le Gestionnaire des tâches" />
+
+- **Fenêtre fermée par erreur.** Attendez quelques secondes : elle se rouvre sur SConfig.
+- **Aucune carte réseau au choix 8.** Il manque le pilote : voir la partie 4.
+- **L'adresse est bonne, mais les noms ne répondent plus.** Le DNS a été effacé en changeant l'adresse : voir la partie 5.
+- **SSH ne répond pas depuis un autre poste.** Le réseau est resté en Public : voir la partie 7.
+- **`compmgmt.msc` ou une autre console est introuvable.** Elle n'existe pas sur Core sans le module de la partie 9, et certaines manquent même avec. Utilisez RSAT depuis un autre poste.
+
+**Ensuite :** [joindre le domaine Active Directory](/windows/active-directory/) ou [administrer à distance](/windows/administration/).
