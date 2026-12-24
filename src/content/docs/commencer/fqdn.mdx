@@ -63,22 +63,37 @@ Sur une machine déjà installée, changez le nom court :
 
 ```bash
 sudo hostnamectl set-hostname web01
+hostnamectl
+```
+
+<Capture img="fqdn/li01-hostnamectl" alt="hostnamectl affiche web01" />
+
+L'invite garde l'ancien nom jusqu'à la prochaine connexion. Ouvrez ensuite le fichier des noms :
+
+```bash
 sudo nano /etc/hosts
 ```
 
-Dans `/etc/hosts`, mettez l'adresse fixe de la machine, le nom **complet**, puis le nom court. Remplacez la ligne `127.0.1.1` si elle existe :
+Mettez l'adresse fixe de la machine, le nom **complet**, puis le nom court. **Remplacez** la ligne `127.0.1.1` existante, n'en ajoutez pas une seconde :
 
 ```text title="/etc/hosts"
 127.0.0.1    localhost
 10.10.10.25  web01.exemple.fr web01
 ```
 
-Si la machine reçoit son adresse par DHCP, gardez `127.0.1.1` à la place de `10.10.10.25`.
+Si la machine reçoit son adresse par DHCP, gardez `127.0.1.1` à la place de `10.10.10.25`, comme ici :
+
+<Capture img="fqdn/li02-hosts" alt="Fichier hosts avec le nom complet puis le nom court" />
+
+Enregistrez avec <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Entrée</kbd>, puis <kbd>Ctrl</kbd>+<kbd>X</kbd>. L'effet est immédiat :
 
 ```bash
 hostname       # web01
 hostname -f    # web01.exemple.fr
+hostname -d    # exemple.fr
 ```
+
+<Capture img="fqdn/li03-verifier" alt="Nom court, nom complet et domaine" />
 </TabItem>
 <TabItem label="Windows">
 Dans **Gestionnaire de serveur → Serveur local**, cliquez sur le nom de l'ordinateur, puis sur **Modifier** :
@@ -139,6 +154,13 @@ Ajoutez une ligne par machine dans la section `server:`, puis redémarrez Unboun
 ```yaml title="/etc/unbound/unbound.conf.d/lab.conf"
     local-data: "web01.exemple.fr. IN A 10.10.10.25"
 ```
+
+```bash
+sudo unbound-checkconf && sudo systemctl restart unbound
+dig @127.0.0.1 web01.exemple.fr +short
+```
+
+<Capture img="fqdn/li04-dig" alt="Unbound répond 10.10.10.25" />
 </TabItem>
 <TabItem label="OPNsense">
 **Services → Unbound DNS → Overrides → +** : le nom court dans *Host*, `exemple.fr` dans *Domain*, puis l'adresse. Voir [DNS dans OPNsense](/pare-feu/opnsense-configuration/#4-dns).
@@ -177,7 +199,41 @@ Seulement pour les services que d'autres doivent ouvrir. Il faut un domaine ache
 
 <Aside type="note" title="HTTPS sans ouvrir de port">Avec la **validation DNS**, Let's Encrypt vérifie votre domaine sans joindre votre serveur. C'est idéal pour un service interne : voir [HTTPS sans rien ouvrir](/services/reverse-proxy/#https-sans-rien-ouvrir).</Aside>
 
-## 6. Vérifier
+## 6. Appli par appli
+
+Pour chaque appli, c'est toujours pareil : un nom dans le DNS, un hôte dans le [reverse proxy](/services/reverse-proxy/), puis parfois un réglage dans l'appli.
+
+### Ce que vous pouvez ouvrir aux autres
+
+Ces noms mènent au reverse proxy, `10.10.10.30`. Le proxy transmet ensuite en `http` vers la machine de l'appli, sur le port indiqué. Activez toujours les **WebSockets**.
+
+| Appli | Exemple de nom | Port | À régler dans l'appli |
+|---|---|---|---|
+| Jellyfin | `jellyfin.exemple.fr` | `8096` | Tableau de bord → Réseau : l'adresse du proxy dans les **proxys connus**, puis redémarrer |
+| [Nextcloud](/services/nextcloud/#2-relier-au-reverse-proxy) | `cloud.exemple.fr` | `11000` | Le nom se choisit dans l'assistant et ne se change plus ensuite |
+| [Vaultwarden](/services/vaultwarden/#2-installer) | `coffre.exemple.fr` | `80` | `DOMAIN` dans le fichier Compose |
+| [Uptime Kuma](/services/supervision/) | `etat.exemple.fr` | `3001` | Rien |
+| Home Assistant | `maison.exemple.fr` | `8123` | Déclarer le proxy comme **proxy de confiance**, sinon « 400: Bad Request » |
+| GLPI | `glpi.exemple.fr` | `80` | L'**URL de l'application**, utilisée dans les liens des e-mails |
+
+[Pelican](/services/pelican-panel/) a son propre serveur web et ses certificats : suivez son guide. Le nom du panneau se change avec `p:environment:setup --url`.
+
+### Ce qui doit rester chez vous
+
+Ces interfaces donnent la main sur tout le réseau. Créez le nom **seulement dans votre DNS local**, et passez par le [VPN](/pare-feu/wireguard/) quand vous êtes dehors.
+
+| Appli | Exemple de nom | Adresse | Où régler le nom |
+|---|---|---|---|
+| [Proxmox](/proxmox/installation/) | `pve01.exemple.fr` | `10.10.10.2`, port `8006` | À l'installation |
+| [TrueNAS](/services/truenas/) | `nas01.exemple.fr` | `10.10.10.50` | **Network → Global Configuration → Settings** : *Hostname* et *Domain* |
+| [OPNsense](/pare-feu/opnsense-configuration/) | `fw01.exemple.fr` | `10.10.10.1` | **System → Settings → General**. Pour un autre nom, ajoutez-le dans **Administration → Alternate Hostnames** |
+| [AdGuard Home](/services/adguard-home/) | `dns01.exemple.fr` | `10.10.10.21` | Rien |
+| Zabbix | `zabbix.exemple.fr` | Celle de sa machine | **Administration → General → Other** : *Frontend URL* |
+| Guacamole | `bureau.exemple.fr` | Celle de sa machine | Rien, mais ajoutez `/guacamole/` à la fin. Derrière Nginx, il faut `proxy_buffering off;` |
+
+<Aside type="tip" title="Un vrai certificat, même pour l'interne">Votre navigateur affiche une alerte sur ces interfaces, car leur certificat d'origine n'est signé par personne de connu. Proxmox sait obtenir un certificat Let's Encrypt par validation DNS, sans ouvrir de port : **Datacenter → ACME** pour le compte et le module DNS, puis **Certificates** dans le menu du serveur. TrueNAS le fait aussi, dans **Credentials → Certificates**.</Aside>
+
+## 7. Vérifier
 
 <Tabs syncKey="poste">
 <TabItem label="Windows">
@@ -198,7 +254,8 @@ La première commande donne l'adresse locale, la seconde votre adresse publique.
 
 ## Si ça ne marche pas
 
-- **`hostname -f` ne donne que le nom court.** Dans `/etc/hosts`, le nom complet doit venir **avant** le nom court.
+- **« impossible de résoudre l'hôte web01 » à chaque `sudo`.** Vous avez changé le nom, mais pas encore `/etc/hosts`. `sudo` marche quand même.
+- **`hostname -f` échoue ou ne donne que le nom court.** Dans `/etc/hosts`, le nom complet doit venir **avant** le nom court.
 - **Le nom marche dehors mais pas chez vous.** Ajoutez-le dans votre DNS local, avec l'adresse locale (étape 4).
 - **Ça marche sur un PC, pas sur l'autre.** Le second utilise un autre DNS. Vérifiez avec `ipconfig /all`, et cherchez aussi un « DNS sécurisé » activé dans son navigateur.
 - **L'ancienne adresse revient.** Elle est encore en mémoire : `ipconfig /flushdns` sous Windows. Côté Internet, attendez la durée indiquée dans la colonne TTL.
