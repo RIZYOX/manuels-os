@@ -72,6 +72,7 @@ export const menu = [
     ['NAS léger (OpenMediaVault)', 'services/openmediavault'],
   ]),
   g('Sécurité', [
+    ['Surveiller ses machines (Wazuh)', 'securite/wazuh'],
     ['Labo isolé pour s\'entraîner', 'securite/labo-isole'],
   ]),
   g('Outils interactifs', [

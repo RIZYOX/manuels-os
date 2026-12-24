@@ -4,14 +4,14 @@ description: Voir les connexions ratées, les fichiers modifiés et les logiciel
 ---
 import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
-<Fiche hote="wazuh01" ip="10.10.10.35" version="Wazuh 5.0.0, Ubuntu Server 26.04.1" niveau={3} vm="4 cœurs, 8 Go de mémoire, 60 Go de disque"
+<Fiche hote="wazuh01" ip="10.10.10.45" version="Wazuh 5.0.0, Ubuntu Server 26.04.1" niveau={3} vm="4 cœurs, 8 Go de mémoire, 60 Go de disque"
   prerequis={[['Ubuntu Server installé','/linux/ubuntu-server/'],['Une machine Linux à surveiller','/linux/debian-installation/']]}
   sources={[['Installation rapide','https://documentation.wazuh.com/current/quickstart.html'],['Documentation Wazuh 5.0','https://documentation.wazuh.com/current/index.html']]} />
 
 Wazuh installe un petit programme, l'**agent**, sur chaque machine. L'agent envoie les journaux, les fichiers modifiés et la liste des logiciels à un serveur, qui signale ce qui est suspect.
 
 <Schema titre="Les agents parlent au serveur" noeuds={[
-  {id:'a',c:0,l:0,t:'Agent Linux',s:'agent01, 10.10.10.36',k:'service'},
+  {id:'a',c:0,l:0,t:'Agent Linux',s:'agent01, 10.10.10.46',k:'service'},
   {id:'b',c:0,l:1,t:'Agent Windows',s:'même principe',k:'service'},
   {id:'m',c:1,l:0,t:'Manager',s:'port 1517'},
   {id:'i',c:2,l:0,t:'Indexeur',s:'constats et alertes',k:'stock'},
@@ -45,6 +45,8 @@ Le serveur s'installe sur **Ubuntu 24.04 ou 26.04**, Amazon Linux 2023, ou Red H
 
 ## 2. Installer le serveur
 
+<Aside title="Suivez les adresses du texte">Les images montrent `10.10.10.35` pour le serveur et `10.10.10.36` pour la machine surveillée. Dans le [plan du lab](/commencer/plan-du-lab/), ce sont `10.10.10.45` et `10.10.10.46`.</Aside>
+
 Donnez d'abord une [adresse fixe](/linux/ubuntu-server/) au serveur, et décidez du nom que les agents utiliseront. Ici, `wazuh.exemple.fr`.
 
 <Etapes>
@@ -70,6 +72,8 @@ Si le pare-feu est actif, ouvrez les deux ports utiles : `443` pour vous, `1517`
 sudo ufw allow from 10.10.10.0/24 to any port 443,1517 proto tcp
 ```
 
+Cette règle n'a pas été essayée ici.
+
 <Aside type="danger">N'exposez pas Wazuh sur Internet. Son tableau de bord décrit toutes les faiblesses de vos machines. Depuis l'extérieur, passez par un VPN.</Aside>
 
 ## 3. Première connexion
@@ -83,7 +87,7 @@ sudo ufw allow from 10.10.10.0/24 to any port 443,1517 proto tcp
 
    <Capture img="wazuh/03-mdp" alt="Mot de passe admin changé" />
 
-2. Ouvrez `https://10.10.10.35`. Le navigateur signale un certificat inconnu, c'est normal avant l'étape 11. Connectez-vous avec `admin`.
+2. Ouvrez `https://10.10.10.45`. Le navigateur signale un certificat inconnu, c'est normal avant l'étape 11. Connectez-vous avec `admin`.
 
    <Capture img="wazuh/04-connexion" alt="Page de connexion de Wazuh" clic={[50, 67]} />
 
@@ -128,7 +132,7 @@ Le mot de passe `admin` est aussi écrit dans `/etc/wazuh-indexer/export/credent
    <Capture img="wazuh/13-agents" alt="Liste des agents, agent01 actif" />
 </Etapes>
 
-La machine doit savoir trouver `wazuh.exemple.fr`. Sans serveur DNS, ajoutez `10.10.10.35 wazuh.exemple.fr` dans son fichier `/etc/hosts`.
+La machine doit savoir trouver `wazuh.exemple.fr`. Sans serveur DNS, ajoutez `10.10.10.45 wazuh.exemple.fr` dans son fichier `/etc/hosts`.
 
 ## 5. Ajouter une machine Windows
 
@@ -181,7 +185,7 @@ Ces trois exercices se font sur **votre propre machine**, contre elle-même.
 1. Sur `agent01`, essayez six fois de vous connecter avec un compte qui n'existe pas. L'adresse est celle de la machine elle-même.
 
    ```bash
-   for i in 1 2 3 4 5 6; do ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new intrus@10.10.10.36; done
+   for i in 1 2 3 4 5 6; do ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new intrus@10.10.10.46; done
    ```
 
    <Capture img="wazuh/19-echecs-ssh" alt="Six connexions refusées" />
@@ -451,7 +455,7 @@ But : ouvrir `https://wazuh.exemple.fr` sans avertissement. Le DNS et l'obtentio
 
 ### Derrière un reverse proxy
 
-Si vous avez déjà un [reverse proxy](/services/reverse-proxy/), laissez le certificat d'origine sur Wazuh, faites pointer le nom vers le proxy, et renvoyez vers `https`, `10.10.10.35`, port `443`. Avec Nginx :
+Si vous avez déjà un [reverse proxy](/services/reverse-proxy/), laissez le certificat d'origine sur Wazuh, faites pointer le nom vers le proxy, et renvoyez vers `https`, `10.10.10.45`, port `443`. Avec Nginx :
 
 ```nginx title="/etc/nginx/conf.d/wazuh.conf"
 server {
@@ -462,7 +466,7 @@ server {
     ssl_certificate_key /etc/nginx/certs/wazuh.key;
 
     location / {
-        proxy_pass https://10.10.10.35;
+        proxy_pass https://10.10.10.45;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -474,7 +478,7 @@ server {
 }
 ```
 
-Le proxy ne sert qu'à la page web. **Les agents doivent joindre directement le serveur** sur le port 1517. Si le nom mène au proxy, utilisez pour eux l'adresse `10.10.10.35` ou un second nom, choisi dans `-as` à l'installation.
+Le proxy ne sert qu'à la page web. **Les agents doivent joindre directement le serveur** sur le port 1517. Si le nom mène au proxy, utilisez pour eux l'adresse `10.10.10.45` ou un second nom, choisi dans `-as` à l'installation.
 
 <Aside type="note">Nous avons testé la connexion à travers Nginx avec un certificat fait maison. Ni Let's Encrypt, qui exige un vrai domaine, ni Nginx Proxy Manager n'ont été testés avec Wazuh.</Aside>
 
