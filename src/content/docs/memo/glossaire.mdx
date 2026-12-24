@@ -20,10 +20,13 @@ description: Les mots techniques du site expliqués en une phrase.
 
 ## Virtualisation et stockage
 
+- **Commutateur virtuel** : nom du pont réseau dans [Hyper-V](/windows/hyper-v/#2-les-commutateurs-virtuels).
+- **Hyper-V** : [l'hyperviseur de Microsoft](/windows/hyper-v/), inclus dans Windows Server.
 - **Hyperviseur** : système qui fait tourner des machines virtuelles.
 - **Instantané** : photo de l'état d'une machine, pour revenir en arrière. Pas une sauvegarde.
 - **LXC** : conteneur contenant un Linux complet, sans son noyau.
 - **Passthrough** : donner un composant physique à une seule VM.
+- **Point de contrôle** : nom de l'instantané dans Hyper-V.
 - **Pont (bridge)** : commutateur réseau virtuel.
 - **RAID** : plusieurs disques qui supportent la panne de l'un d'eux. Pas une sauvegarde non plus.
 - **VirtIO** : périphériques virtuels rapides, qui demandent un pilote sous Windows.
@@ -33,6 +36,7 @@ description: Les mots techniques du site expliqués en une phrase.
 ## Windows
 
 - **AD DS** : l'annuaire des comptes et des machines.
+- **CAL** : licence d'accès, une par personne ou par appareil.
 - **Contrôleur de domaine** : serveur qui porte cet annuaire.
 - **DSRM** : mode de réparation d'un contrôleur, avec son propre mot de passe.
 - **FSMO** : cinq rôles que porte un seul contrôleur à la fois.
@@ -41,12 +45,24 @@ description: Les mots techniques du site expliqués en une phrase.
 - **LAPS** : change et range le mot de passe administrateur local de chaque machine.
 - **NTFS** : système de fichiers de Windows, avec droits détaillés.
 - **OU** : dossier de l'annuaire, sur lequel on lie des GPO.
+- **RDP** : protocole du bureau à distance, sur le port 3389.
+- **RDS** : [bureaux partagés](/windows/rds/) par toute une équipe sur un même serveur.
+- **RemoteApp** : une application du serveur RDS affichée seule, comme si elle était installée sur le PC.
 - **SYSVOL** : partage qui distribue les GPO.
+- **WSUS** : [serveur de mises à jour](/windows/wsus/) qui les télécharge une fois pour tous les PC.
 
 ## Sécurité
 
 - **2FA, TOTP** : second code, changé toutes les 30 secondes, en plus du mot de passe.
 - **Autorité de certification** : signe les certificats auxquels vos machines font confiance.
+- **BitLocker** : [chiffrement du disque](/windows/client-windows-11/#5-activer-bitlocker) intégré à Windows.
+- **Clé de récupération** : code de 48 chiffres qui ouvre un disque BitLocker bloqué.
 - **IDS, IPS** : le premier détecte une attaque, le second la bloque aussi.
 - **Moindre privilège** : ne donner que les droits nécessaires, pas un de plus.
 - **TLS** : le chiffrement derrière le « s » de `https`.
+- **TPM** : puce qui garde les clés de chiffrement. Exigée par Windows 11.
+
+## Linux
+
+- **Cockpit** : [interface web](/linux/alma-rocky/#6-interface-web) pour administrer un serveur Linux.
+- **SELinux** : contrôle ce que chaque service a le droit de toucher, en plus des droits de fichiers. Actif sur [AlmaLinux et Rocky](/linux/alma-rocky/#5-vivre-avec-selinux).

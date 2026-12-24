@@ -25,12 +25,21 @@ Tous les guides utilisent ce réseau. Vous pouvez le recopier tel quel, ou cliqu
 | `10.10.10.10` | dc01 | Active Directory, DNS | [Windows Server](/windows/installation/) |
 | `10.10.10.11` | dc02 | Second contrôleur | [Active Directory](/windows/active-directory/) |
 | `10.10.10.12` | fs01 | Fichiers, IIS, WSUS | [Serveur de fichiers](/windows/fichiers/) |
+| `10.10.10.13` | rds01 | Bureaux à distance partagés | [RDS](/windows/rds/) |
 | `10.10.10.20` | dhcp01 | DHCP et DNS Debian | [Kea](/linux/dhcp-kea/) |
+| `10.10.10.21` | dns01 | DNS qui bloque la publicité | [AdGuard Home](/services/adguard-home/) |
+| `10.10.10.25` | web01 | Serveur web | [Serveur web](/linux/serveur-web/) |
+| `10.10.10.26` | smb01 | Partages Samba | [Samba](/linux/samba/) |
+| `10.10.10.27` | ubuntu01 | Ubuntu Server | [Ubuntu Server](/linux/ubuntu-server/) |
+| `10.10.10.28` | alma01 | AlmaLinux et Cockpit | [AlmaLinux](/linux/alma-rocky/) |
 | `10.10.10.30` | docker01 | Applications en conteneurs | [Docker](/services/docker/) |
+| `10.10.10.31` | cloud01 | Fichiers en ligne | [Nextcloud](/services/nextcloud/) |
 | `10.10.10.40` | panel01 | Pelican Panel | [Pelican](/services/pelican-panel/) |
 | `10.10.10.41` | node01 | Pelican Wings, serveurs de jeu | [Wings](/services/pelican-wings/) |
 | `10.10.10.50` | nas01 | Stockage | [TrueNAS](/services/truenas/) |
-| `10.10.10.100` à `.199` | postes | Adresses données par le DHCP | |
+| `10.10.10.100` à `.199` | postes | Adresses données par le DHCP | [Windows 11](/windows/client-windows-11/) |
+
+Vous n'avez pas besoin de toutes ces machines : créez seulement celles des guides que vous suivez.
 
 <Aside type="caution" title="Un seul serveur DHCP par réseau">
 Le site explique trois façons de faire du DHCP : Windows, Debian (Kea) et OPNsense. Choisissez-en **une** par réseau. Deux serveurs DHCP qui se répondent donnent des adresses en double et des pannes difficiles à comprendre.

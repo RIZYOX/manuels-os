@@ -54,9 +54,19 @@ Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1074, 6008 } -MaxE
 | Comptes verrouillés | `Search-ADAccount -LockedOut` |
 | Débloquer | `Unlock-ADAccount amartin` |
 | Changer un mot de passe | `Set-ADAccountPassword amartin -Reset -NewPassword (Read-Host -AsSecureString)` |
-| Comptes inactifs depuis 90 jours | `Search-ADAccount -AccountInactive -TimeSpan 90 -UsersOnly` |
+| Comptes inactifs depuis 90 jours | `Search-ADAccount -AccountInactive -TimeSpan 90.00:00:00 -UsersOnly` |
 | Groupes d'une personne | `Get-ADPrincipalGroupMembership amartin \| Select-Object Name` |
 | État de la réplication | `repadmin /replsummary` |
+
+## Mises à jour, VM, sessions et chiffrement
+
+| Je veux | Commande |
+|---|---|
+| Voir les VM Hyper-V | `Get-VM` |
+| Points de contrôle oubliés | `Get-VM \| Get-VMCheckpoint` |
+| Sessions ouvertes sur un serveur RDS | `quser` |
+| Nettoyer WSUS | [la commande complète](/windows/wsus/#5-nettoyer-chaque-mois) |
+| État de BitLocker | `Get-BitLockerVolume` |
 
 ## Écrire un script propre
 

@@ -3,6 +3,8 @@ title: Commandes Linux
 description: L'essentiel pour administrer un serveur, classé par ce que vous voulez faire.
 ---
 
+Vous préférez cliquer ? [Cockpit](/linux/alma-rocky/#6-interface-web) montre services, journaux et mises à jour dans un navigateur.
+
 ## Fichiers
 
 | Je veux | Commande |
@@ -43,7 +45,7 @@ description: L'essentiel pour administrer un serveur, classé par ce que vous vo
 | Mémoire libre (colonne *available*) | `free -h` |
 | Place disque et inodes | `df -h` et `df -i` |
 | Quel programme écrit sur le disque | `sudo iotop -o` |
-| Pourquoi la machine a redémarré | `last -x \| head` et `journalctl -b -1 -e` |
+| Pourquoi la machine a redémarré | `journalctl --list-boots` et `journalctl -b -1 -e` |
 | Un programme a-t-il été tué faute de mémoire | `journalctl -k -g 'out of memory'` |
 
 ## Réseau
