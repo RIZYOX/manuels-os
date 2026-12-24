@@ -2,7 +2,7 @@
 title: IDS, blocage et haute dispo
 description: Suricata, listes de blocage, CrowdSec, sauvegarde automatique et paire de pare-feu.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7" niveau={3} vm="4 cœurs, 8 Go avec Suricata"
   prerequis={[['Règles en place','/pare-feu/opnsense-configuration/']]}
@@ -10,27 +10,107 @@ import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
 
 ## 1. Bloquer les adresses connues comme malveillantes
 
-**Firewall → Aliases → +**
+<Etapes>
+1. **Firewall → Aliases → +** : type **URL Table (IPs)**, mise à jour tous les `1` jour, contenu `https://www.spamhaus.org/drop/drop.txt`. Puis **Save** et **Apply**.
 
-<Ecran genre="web" url="https://10.10.10.1" titre="Edit Alias" champs={[['Name','listes_noires'],['Type','URL Table (IPs)'],['Refresh Frequency','1 jour'],['Content','https://www.spamhaus.org/drop/drop.txt']]} boutons={['*Save']} />
+   <Capture img="opnsense/liste-alias" alt="Alias rempli avec la liste Spamhaus" clic={[91.6, 78]} />
 
-Créez ensuite deux règles **Block** : sur le WAN avec cette liste en *source*, et sur le LAN avec cette liste en *destination*. La seconde est la plus utile : elle empêche une machine infectée de contacter ses donneurs d'ordres.
+2. Vérifiez que la liste est chargée : la colonne **Loaded** compte plus de mille adresses.
+
+   <Capture img="opnsense/liste-chargee" alt="Liste chargée avec 1767 entrées" />
+
+3. **Firewall → Rules → +** : interface **WAN**, action **Block**, **Source** `listes_noires`. Cochez **Log**.
+
+   <Capture img="opnsense/liste-wan" alt="Règle du WAN avec la liste en source" clic={[81.7, 88]} />
+
+4. Seconde règle : interface **LAN**, action **Block**, **Destination** `listes_noires`.
+
+   <Capture img="opnsense/liste-lan" alt="Règle du LAN avec la liste en destination" clic={[81.7, 88]} />
+
+5. Cette règle arrive en bas, après celle qui autorise tout : elle ne sert alors à rien. Cochez-la, puis cliquez sur la flèche **←** de la première règle du LAN.
+
+   <Capture img="opnsense/liste-monter" alt="Flèche qui place la règle avant une autre" clic={[85.7, 42.3]} />
+
+6. Vérifiez qu'elle est bien en haut, puis cliquez sur **Apply**.
+
+   <Capture img="opnsense/liste-ordre" alt="Règle de blocage en première position" />
+</Etapes>
+
+La règle du LAN est la plus utile : elle empêche une machine infectée de contacter ses donneurs d'ordres. Les refus se voient dans **Firewall → Log Files → Live View**.
+
+<Capture img="opnsense/liste-journal" alt="Connexion vers une adresse de la liste, refusée" />
 
 ## 2. Bloquer la publicité et les sites piégés
 
-**Services → Unbound DNS → Blocklist** : cochez *Enable*, choisissez une ou deux listes, puis **Apply**. Pour des statistiques par appareil et des réglages plus fins, utilisez [AdGuard Home](/services/adguard-home/).
+<Etapes>
+1. **Services → Unbound DNS → Blocklists**, puis **+**.
+
+   <Capture img="opnsense/pub-liste" alt="Page Blocklists" clic={[89.8, 45.2]} />
+
+2. **Type of DNSBL** : une ou deux listes, par exemple **Steven Black List**. Puis **Save**.
+
+   <Capture img="opnsense/pub-choix" alt="Choix de la liste Steven Black" clic={[81.7, 73.6]} />
+
+3. Cliquez sur **Apply**. Le téléchargement prend une minute.
+
+   <Capture img="opnsense/pub-appliquer" alt="Liste à appliquer" clic={[22, 53.8]} />
+
+4. Essayez depuis un PC. La réponse doit être `0.0.0.0`.
+
+```powershell
+Resolve-DnsName ad.doubleclick.net -Server 10.10.10.1
+```
+</Etapes>
+
+Un site bloqué par erreur s'ajoute dans **Allowlist Domains**. Pour des statistiques par appareil et des réglages plus fins, utilisez [AdGuard Home](/services/adguard-home/).
 
 ## 3. Détection d'intrusion avec Suricata
 
 Suricata compare le trafic à des milliers de signatures.
 
 <Etapes>
-1. **Services → Intrusion Detection → Administration** : *Enabled* coché, interface **LAN**, et mode de capture *PCAP live mode (IDS)*, qui observe sans bloquer.
-2. Onglet **Download** : activez les jeux `ET open/emerging-malware`, `emerging-exploit` et `abuse.ch`, puis **Download & Update Rules**.
-3. Onglet **Schedule** : une mise à jour par jour.
-4. Regardez les **Alerts** pendant une à deux semaines et désactivez les fausses alertes.
-5. Passez ensuite à un mode **IPS**, qui bloque.
+1. **Services → Intrusion Detection → Administration** : cochez **Enabled**, choisissez l'interface **LAN** à la place du WAN. Le mode **PCAP live mode (IDS)** observe sans bloquer. Puis **Apply**.
+
+   <Capture img="opnsense/ids-reglages" alt="Suricata activé sur le LAN" clic={[22.4, 89.5]} />
+
+2. Onglet **Download** : cochez `ET open/emerging-malware`, `emerging-exploit` et `emerging-attack_response`.
+
+   <Capture img="opnsense/ids-jeux" alt="Jeu de signatures coché" />
+
+3. Cliquez sur la petite case **Enable selected**, sous le tableau.
+
+   <Capture img="opnsense/ids-activer" alt="Bouton Enable selected sous le tableau" clic={[92.8, 85.3]} />
+
+4. Cliquez sur **Download & Update Rules**.
+
+   <Capture img="opnsense/ids-telecharger" alt="Bouton de téléchargement des signatures" clic={[31.9, 86.5]} />
+
+5. Une fois fini, la date du téléchargement s'affiche.
+
+   <Capture img="opnsense/ids-telecharge" alt="Signatures téléchargées" />
+
+6. Onglet **Schedule** : OPNsense ouvre une tâche déjà prête, mais **désactivée**. Cochez **Enabled**, puis **Save**.
+
+   <Capture img="opnsense/ids-planifier" alt="Mise à jour chaque nuit à minuit" clic={[81.7, 80.7]} />
+
+7. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/ids-planifier-appliquer" alt="Tâche activée, à appliquer" clic={[22, 51.5]} />
+
+8. Provoquez une fausse alerte, sans danger, depuis un Linux du LAN.
+
+```bash
+curl -d 'uid=0(root) gid=0(wheel)' http://10.10.10.1/
+```
+
+9. Elle apparaît dans l'onglet **Alerts**, avec l'adresse de la machine.
+
+   <Capture img="opnsense/ids-alertes" alt="Alerte de test dans Suricata" />
+
+10. Regardez les alertes pendant une à deux semaines et désactivez les fausses dans l'onglet **Rules**. Passez ensuite au mode **Netmap (IPS)**, qui peut bloquer.
 </Etapes>
+
+<Aside title="Les listes abuse.ch">OPNsense prévoit une clé pour ces listes, dans le champ **abuse_ch.token**. Commencez par `ET open`, qui se télécharge sans clé.</Aside>
 
 <Aside title="Pourquoi le LAN et pas le WAN ?">Sur le WAN, vous verriez surtout le bruit d'Internet, déjà bloqué par le pare-feu, et toutes les machines auraient la même adresse. Sur le LAN, l'alerte vous dit **laquelle** a un problème.</Aside>
 
@@ -38,11 +118,37 @@ Le trafic étant presque toujours chiffré, Suricata n'en voit que l'enveloppe. 
 
 ## 4. CrowdSec
 
-Installez `os-crowdsec` dans **System → Firmware → Plugins**. Il bloque les adresses signalées par les autres utilisateurs, et partage les siennes. Il consomme peu et ne demande presque aucun réglage.
+CrowdSec bloque les adresses signalées par les autres utilisateurs, et partage celles qui vous attaquent.
+
+<Aside type="caution" title="Il démarre dès l'installation">Le module s'active tout seul et s'inscrit auprès des serveurs de CrowdSec, sans rien demander. Lisez leurs conditions avant de l'installer.</Aside>
+
+<Etapes>
+1. **System → Firmware → Plugins** : affichez les modules de la communauté, cherchez `crowdsec`, puis **+**.
+
+   <Capture img="opnsense/crowdsec" alt="Module os-crowdsec trouvé" clic={[94, 29.7]} />
+
+2. **Services → CrowdSec → Settings**, onglet **Settings** : les trois premières cases sont déjà cochées. La clé d'inscription (*Enrollment key*) est facultative.
+
+   <Capture img="opnsense/crowdsec-reglages" alt="Réglages de CrowdSec après installation" />
+</Etapes>
+
+Les blocages venus de vos journaux sont dans **Services → CrowdSec → Decisions**. Ceux de la communauté se voient seulement en console, avec `cscli decisions list -a`.
 
 ## 5. Sauvegarder la configuration
 
-**System → Configuration → Backups** propose Nextcloud en destination, et Git avec le module `os-git-backup`. Chaque changement est alors enregistré, avec un historique lisible. Le fichier contient des secrets : utilisez un dépôt **privé**.
+Avec le module `os-git-backup`, chaque changement part dans un dépôt Git, avec un historique lisible.
+
+<Etapes>
+1. **System → Firmware → Plugins** : cherchez `git-backup`, puis **+**.
+
+   <Capture img="opnsense/git-module" alt="Module os-git-backup trouvé" clic={[93.1, 29.7]} />
+
+2. **System → Configuration → Backups**, cadre **Git** en bas : cochez **Enable**, tapez l'adresse du dépôt et la clé SSH. Puis **Setup/Test Git**.
+
+   <Capture img="opnsense/git-reglages" alt="Cadre Git, vide" />
+</Etapes>
+
+Le fichier contient des secrets : utilisez un dépôt **privé**. Le module `os-nextcloud-backup` fait la même chose vers Nextcloud.
 
 ## 6. Deux pare-feu en secours
 
@@ -58,10 +164,16 @@ Avec **CARP**, deux OPNsense partagent une adresse virtuelle. Si le premier tomb
 Il faut trois adresses par réseau (une par machine et la virtuelle), et un lien dédié entre les deux pour `pfsync`.
 
 <Etapes>
-1. **Interfaces → Virtual IPs** : type *CARP*, `10.10.10.1/24`, un mot de passe et un numéro de groupe (VHID). Même chose sur les deux.
-2. **System → High Availability → Settings** : synchronisation des états sur le lien dédié. Sur `fw01` seulement, ajoutez l'adresse de `fw02` et les éléments à copier.
+1. **Interfaces → Virtual IPs → Settings → +** : mode **CARP**, interface **LAN**, `10.10.10.1/24`, un mot de passe et un numéro de groupe (**VHID**). Même chose sur les deux. Recommencez pour le WAN avec un autre numéro.
+
+   <Capture img="opnsense/carp-ip" alt="Adresse virtuelle CARP du LAN" clic={[81.7, 80.9]} />
+2. **System → High Availability → Settings** : dans **Synchronize all states via**, choisissez le lien dédié. Sur `fw01` seulement, ajoutez l'adresse de `fw02`, son compte et les services à copier.
+
+   <Capture img="opnsense/carp-synchro" alt="Copie des réglages vers fw02" clic={[22, 89.6]} />
 3. **Firewall → NAT → Source NAT** : traduisez vers l'adresse WAN virtuelle.
-4. Testez : *Interfaces → Virtual IPs → Status → Enter Persistent CARP Maintenance Mode* sur `fw01`. Un `ping` continu ne doit perdre que quelques paquets.
+4. Testez sur `fw01` : **Interfaces → Virtual IPs → Status → Enter Persistent CARP Maintenance Mode**. Un `ping` continu ne doit perdre que quelques paquets.
+
+   <Capture img="opnsense/carp-etat" alt="Page d’état et bouton du mode maintenance" clic={[74, 58]} />
 </Etapes>
 
 Dans Proxmox, l'adresse MAC virtuelle doit pouvoir circuler : décochez **Firewall** et **MAC filter** sur les cartes de ces VM.
