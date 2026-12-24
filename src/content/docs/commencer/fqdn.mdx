@@ -225,13 +225,13 @@ Ces interfaces donnent la main sur tout le réseau. Créez le nom **seulement da
 | Appli | Exemple de nom | Adresse | Où régler le nom |
 |---|---|---|---|
 | [Proxmox](/proxmox/installation/) | `pve01.exemple.fr` | `10.10.10.2`, port `8006` | À l'installation |
-| [TrueNAS](/services/truenas/) | `nas01.exemple.fr` | `10.10.10.50` | **Network → Global Configuration → Settings** : *Hostname* et *Domain* |
+| [TrueNAS](/services/truenas/) | `nas.exemple.fr` | `10.10.10.50` | **Système → Réseau → Configuration réseau → Paramètres** : *Nom d'hôte* et *Domaine* |
 | [OPNsense](/pare-feu/opnsense-configuration/) | `fw01.exemple.fr` | `10.10.10.1` | **System → Settings → General**. Pour un autre nom, ajoutez-le dans **Administration → Alternate Hostnames** |
 | [AdGuard Home](/services/adguard-home/) | `dns01.exemple.fr` | `10.10.10.21` | Rien |
 | Zabbix | `zabbix.exemple.fr` | Celle de sa machine | **Administration → General → Other** : *Frontend URL* |
 | Guacamole | `bureau.exemple.fr` | Celle de sa machine | Rien, mais ajoutez `/guacamole/` à la fin. Derrière Nginx, il faut `proxy_buffering off;` |
 
-<Aside type="tip" title="Un vrai certificat, même pour l'interne">Votre navigateur affiche une alerte sur ces interfaces, car leur certificat d'origine n'est signé par personne de connu. Proxmox sait obtenir un certificat Let's Encrypt par validation DNS, sans ouvrir de port : **Datacenter → ACME** pour le compte et le module DNS, puis **Certificates** dans le menu du serveur. TrueNAS le fait aussi, dans **Credentials → Certificates**.</Aside>
+<Aside type="tip" title="Un vrai certificat, même pour l'interne">Votre navigateur affiche une alerte sur ces interfaces, car leur certificat d'origine n'est signé par personne de connu. Proxmox sait obtenir un certificat Let's Encrypt par validation DNS, sans ouvrir de port : **Datacenter → ACME** pour le compte et le module DNS, puis **Certificates** dans le menu du serveur. TrueNAS le fait aussi, dans **Identifiants → Certificats**.</Aside>
 
 ## 7. Vérifier
 
