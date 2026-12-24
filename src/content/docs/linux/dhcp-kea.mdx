@@ -147,6 +147,14 @@ Ajoutez un bloc par réseau dans `subnet4`, avec un `id` différent. Sur le rout
 }
 ```
 
+Attention à la virgule entre les deux blocs :
+
+<Capture img="kea/07-vlan" alt="Le bloc du VLAN 20 ajouté dans subnet4" />
+
+Refaites le contrôle de l'étape 3, puis redémarrez le service.
+
+<Capture img="kea/08-vlan-controle" alt="Contrôle réussi avec deux réseaux" legende="Les deux réseaux sont reconnus : 10.10.10.0/24 et 10.10.20.0/24." />
+
 ## 6. Démarrer des PC par le réseau (PXE)
 
 Dans le bloc du réseau concerné :
