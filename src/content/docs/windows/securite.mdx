@@ -18,12 +18,12 @@ Un mot de passe d'administrateur du domaine tapé sur un PC infecté donne tout 
   {id:'t0',c:1,l:0,t:'Niveau 0',s:'contrôleurs, PKI',k:'reseau'},
   {id:'t1',c:1,l:1,t:'Niveau 1',s:'serveurs, données'},
   {id:'t2',c:1,l:2,t:'Niveau 2',s:'postes de travail'},
-  {id:'a',c:0,l:0,t:'adm0-tim',s:'jamais ailleurs',k:'service'},
-  {id:'b',c:0,l:1,t:'adm1-tim',k:'service'},
-  {id:'c',c:0,l:2,t:'adm2-tim',k:'service'},
+  {id:'a',c:0,l:0,t:'adm0-alice',s:'jamais ailleurs',k:'service'},
+  {id:'b',c:0,l:1,t:'adm1-alice',k:'service'},
+  {id:'c',c:0,l:2,t:'adm2-alice',k:'service'},
 ]} liens={[['a','t0'],['b','t1'],['c','t2']]} />
 
-Ajoutez les comptes de niveau 0 au groupe **Protected Users** : leurs identifiants ne restent plus en mémoire. Gardez un compte de secours en dehors.
+Ajoutez les comptes de niveau 0 au groupe **Protected Users** : leurs identifiants ne restent plus en mémoire. Gardez un compte de secours en dehors. Les membres du groupe ne peuvent plus utiliser NTLM : connectez-vous aux serveurs par leur nom, pas par leur adresse IP.
 
 ```powershell
 Add-ADGroupMember -Identity (Get-ADGroup "$((Get-ADDomain).DomainSID)-525") -Members 'adminlab'
@@ -32,6 +32,8 @@ Add-ADGroupMember -Identity (Get-ADGroup "$((Get-ADDomain).DomainSID)-525") -Mem
 ## 2. LAPS : un mot de passe local différent par machine
 
 Sans LAPS, le même mot de passe d'administrateur local ouvre tous les postes. LAPS le change tout seul et le range dans Active Directory. Il est intégré à Windows.
+
+La première commande modifie le schéma de l'annuaire. Lancez-la avec le compte `Administrateur` du domaine : `adminlab` n'est pas membre des *Administrateurs du schéma*.
 
 ```powershell
 Update-LapsADSchema -Confirm:$false
@@ -133,6 +135,6 @@ Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4625; StartTime = (G
 - [ ] LAPS actif sur les postes et les serveurs
 - [ ] SMB1, LLMNR et Spooler coupés
 - [ ] Aucun port 3389 ou 445 ouvert sur Internet
-- [ ] BitLocker sur les portables, clés rangées dans l'annuaire
+- [ ] [BitLocker](/windows/client-windows-11/#5-activer-bitlocker) sur les portables, clés rangées dans l'annuaire
 - [ ] Sauvegarde hors ligne testée
 - [ ] Rapport PingCastle relu

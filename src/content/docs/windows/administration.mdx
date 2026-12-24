@@ -59,7 +59,7 @@ OpenSSH est installé d'origine dans Windows Server 2025, mais arrêté.
 ```powershell
 Set-Service sshd -StartupType Automatic
 Start-Service sshd
-Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP'
+Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Domain, Private
 
 # Ouvrir PowerShell au lieu de cmd
 New-ItemProperty 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType String -Force `

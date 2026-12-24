@@ -5,7 +5,7 @@ description: Télécharger les mises à jour une seule fois et choisir quand les
 import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025, WSUS" niveau={2} vm="4 cœurs, 8 Go, 200 Go pour les mises à jour"
-  prerequis={[['Serveur joint au domaine','/windows/active-directory/']]}
+  prerequis={[['Serveur joint au domaine','/windows/active-directory/#6-joindre-un-pc-au-domaine'],['Disque D:','/windows/fichiers/#1-préparer-un-disque-de-données']]}
   sources={[['WSUS','https://learn.microsoft.com/windows-server/administration/windows-server-update-services/get-started/windows-server-update-services-wsus']]} />
 
 <Aside type="caution" title="WSUS n'évolue plus">Microsoft l'a déclaré obsolète en septembre 2024. Il fonctionne et reste pris en charge dans Windows Server 2025, mais sans nouveauté. Pour un nouveau parc, regardez aussi **Windows Autopatch** ou **Azure Update Manager**.</Aside>
@@ -18,6 +18,8 @@ import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 ]} liens={[['ms','w','la nuit'],['w','p','J+0'],['w','t','J+7']]} />
 
 ## 1. Installer
+
+<Aside type="danger" title="Mettez d'abord Windows à jour">Une faille critique de WSUS (CVE-2025-59287) permet de prendre le contrôle du serveur sans mot de passe. Elle est corrigée depuis le 23 octobre 2025 : installez toutes les mises à jour **avant** d'ajouter le rôle, et n'ouvrez jamais les ports 8530 et 8531 sur Internet.</Aside>
 
 ```powershell
 Install-WindowsFeature UpdateServices -IncludeManagementTools -Restart
@@ -97,7 +99,7 @@ Restart-WebAppPool WsusPool
 
 ## 3. Diriger les postes vers WSUS
 
-Dans une GPO liée à l'OU **Postes** : *Configuration ordinateur → Modèles d'administration → Composants Windows → Windows Update*.
+Dans une GPO liée à l'OU **Postes** : *Configuration ordinateur → Modèles d'administration → Composants Windows → Windows Update*. Avec les modèles récents, ces réglages sont rangés dans ses sous-dossiers.
 
 | Réglage | Valeur |
 |---|---|

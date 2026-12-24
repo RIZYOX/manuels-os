@@ -244,11 +244,19 @@ Add-BitLockerKeyProtector -MountPoint 'C:' -RecoveryPasswordProtector
 Resume-BitLocker -MountPoint 'C:'
 ```
 
-Sur un PC du domaine, rangez aussi la clé dans Active Directory, puis vérifiez qu'elle y est :
+Sur un PC du domaine, rangez aussi la clé dans Active Directory. Il faut d'abord l'autoriser par [GPO](/windows/gpo/) : *Configuration ordinateur → Modèles d'administration → Composants Windows → Chiffrement de lecteur BitLocker → Lecteurs du système d'exploitation*, réglage sur la **récupération des lecteurs**, avec l'enregistrement dans AD DS coché. Puis, sur le PC :
 
 ```powershell
 $cles = (Get-BitLockerVolume C:).KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword'
 $cles | ForEach-Object { Backup-BitLockerKeyProtector -MountPoint 'C:' -KeyProtectorId $_.KeyProtectorId }
+```
+
+Vérifiez sur `dc01` que la clé est arrivée :
+
+```powershell
+$pc = (Get-ADComputer 'pc-alice').DistinguishedName
+Get-ADObject -SearchBase $pc -Filter 'objectClass -eq "msFVE-RecoveryInformation"' |
+  Select-Object Name
 ```
 
 ## 6. Réparer un Windows abîmé

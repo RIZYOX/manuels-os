@@ -5,7 +5,7 @@ description: Administration simple, puis bureaux partagés avec licences et appl
 import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="rds01" ip="10.10.10.13" version="Windows Server 2025" niveau={3} vm="4 cœurs, 8 Go + 1 à 2 Go par utilisateur"
-  prerequis={[['Serveur joint au domaine','/windows/active-directory/']]}
+  prerequis={[['Serveur joint au domaine','/windows/active-directory/#6-joindre-un-pc-au-domaine']]}
   sources={[['Services Bureau à distance','https://learn.microsoft.com/windows-server/remote/remote-desktop-services/overview']]} />
 
 ## Deux usages à ne pas confondre
@@ -135,6 +135,7 @@ Set-RDSessionCollectionConfiguration -CollectionName 'Bureaux' -ConnectionBroker
 Sans serveur de licences, RDS cesse d'accepter les connexions au bout de 120 jours.
 
 ```powershell
+$s = 'rds01.ad.exemple.fr'
 Add-RDServer -Server $s -Role RDS-LICENSING -ConnectionBroker $s
 Set-RDLicenseConfiguration -LicenseServer $s -Mode PerUser -ConnectionBroker $s -Force
 ```
@@ -146,6 +147,7 @@ Activez-le ensuite dans `licmgr.exe` et installez vos CAL.
 La personne voit l'application comme si elle était installée sur son PC.
 
 ```powershell
+$s = 'rds01.ad.exemple.fr'
 New-RDRemoteApp -CollectionName 'Bureaux' -DisplayName 'Bloc-notes' `
   -FilePath 'C:\Windows\System32\notepad.exe' -ConnectionBroker $s
 ```
@@ -154,7 +156,7 @@ Lancez ces commandes avec un compte **administrateur du domaine**. Avec le déma
 
 ## 5. Le portail web
 
-Son certificat d'origine est refusé par Edge et Chrome (`ERR_SSL_KEY_USAGE_INCOMPATIBLE`). Remplacez-le par un certificat de [votre autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne) :
+Son certificat d'origine est refusé par Edge et Chrome (`ERR_SSL_KEY_USAGE_INCOMPATIBLE`). Remplacez-le par un certificat de [votre autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne). Donnez d'abord à `rds01` le droit *Inscrire* sur le modèle `ServeurWebInterne`, puis :
 
 ```powershell
 Import-Module WebAdministration

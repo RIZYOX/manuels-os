@@ -81,7 +81,7 @@ Pour gérer Windows 11, téléchargez ses modèles récents chez Microsoft et aj
 | Longueur des mots de passe | Ordi → Paramètres Windows → Sécurité → Stratégies de comptes | 14 caractères minimum |
 | Verrouillage après échecs | Même endroit → Verrouillage du compte | 10 essais, 15 minutes |
 | Verrouiller l'écran | Ordi → Paramètres Windows → Sécurité → Stratégies locales → Options | Limite d'inactivité : 600 s |
-| Connecter un lecteur réseau | Util → Préférences → Paramètres Windows → Mappages de lecteurs | `\\fs01\Commun` sur `S:` |
+| Connecter un lecteur réseau | Util → Préférences → Paramètres Windows → Mappages de lecteurs | `\\fs01\Compta` sur `S:` |
 | Installer une imprimante | Util → Préférences → Panneau de configuration → Imprimantes | Imprimante partagée |
 | Bloquer l'invite de commandes | Util → MA → Système | Désactiver l'accès à l'invite |
 | Interdire les clés USB | Ordi → MA → Système → Accès au stockage amovible | Toutes les classes : refuser |
@@ -114,7 +114,8 @@ Sur le PC concerné :
 ```powershell
 gpupdate /force
 gpresult /r
-gpresult /h C:\Temp\gpo.html
+gpresult /h "$env:TEMP\gpo.html" /f
+Invoke-Item "$env:TEMP\gpo.html"
 ```
 
 Le rapport HTML montre quelles GPO sont appliquées, lesquelles sont refusées et pourquoi.

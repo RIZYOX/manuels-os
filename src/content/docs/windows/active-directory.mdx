@@ -142,7 +142,7 @@ Enable-ADOptionalFeature 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -
 
 ## 4. Organiser l'annuaire
 
-Ne laissez pas les comptes dans `Users` et `Computers` : les GPO ne s'appliquent pas à ces conteneurs. Créez vos propres unités d'organisation (OU).
+Ne laissez pas les comptes dans `Users` et `Computers` : on ne peut pas lier de GPO à ces conteneurs. Créez vos propres unités d'organisation (OU).
 
 <Schema titre="Une arborescence simple qui tient dans le temps" noeuds={[
   {id:'r',c:1,l:0,t:'ad.exemple.fr',k:'reseau'},
@@ -303,6 +303,14 @@ Add-Computer -DomainName 'ad.exemple.fr' -Credential 'EXEMPLE\adminlab' -Restart
 
    <Capture img="winsrv/30-dc01" alt="Case Domaine" clic={[7.8, 42.1]} />
 </Etapes>
+
+### Joindre un serveur
+
+La méthode est la même pour `fs01` ou `rds01`. Comme `redircmp` envoie toutes les nouvelles machines dans `Postes`, déplacez ensuite le serveur, sinon il recevra les GPO des postes. Sur `dc01` :
+
+```powershell
+Get-ADComputer 'fs01' | Move-ADObject -TargetPath 'OU=Serveurs,OU=Ordinateurs,OU=Societe,DC=ad,DC=exemple,DC=fr'
+```
 
 ## 7. Ajouter un second contrôleur
 

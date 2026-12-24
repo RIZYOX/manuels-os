@@ -134,7 +134,7 @@ Supprimez-les vite : chaque point de contrôle ralentit la VM et grossit sans li
 
 ## 5. Répliquer vers un second hôte
 
-Hyper-V copie la VM toutes les 30 secondes, 5 ou 15 minutes vers un autre serveur.
+Hyper-V copie la VM toutes les 30 secondes, 5 ou 15 minutes vers un autre serveur. Les deux hôtes doivent être dans le domaine, car ils s'identifient ici avec Kerberos.
 
 ```powershell
 # Sur l'hôte de secours

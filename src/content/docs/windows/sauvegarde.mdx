@@ -133,7 +133,7 @@ wbadmin get versions
 
    ```powershell
    wbadmin get versions -backupTarget:E:
-   wbadmin start systemstaterecovery -version:12/20/2026-21:00 -backupTarget:E: -quiet
+   wbadmin start systemstaterecovery -version:12/20/2026-21:00 -backupTarget:E: -authsysvol -quiet
    ```
 
 4. Revenez au démarrage normal.
@@ -144,7 +144,7 @@ wbadmin get versions
    ```
 </Etapes>
 
-<Aside type="caution" title="S'il reste un autre contrôleur en vie">N'utilisez pas cette méthode : installez simplement un nouveau contrôleur, qui recopiera l'annuaire. Et n'ajoutez jamais `-authsysvol` sans savoir pourquoi.</Aside>
+<Aside type="caution" title="S'il reste un autre contrôleur en vie">N'utilisez pas cette méthode : installez simplement un nouveau contrôleur, qui recopiera l'annuaire. L'option `-authsysvol` déclare que ce serveur a la bonne copie de SYSVOL (les GPO) : elle est faite pour le premier contrôleur restauré, jamais pour les suivants.</Aside>
 
 ## 6. Restaurer un serveur entier
 

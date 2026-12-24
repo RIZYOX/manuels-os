@@ -297,6 +297,7 @@ Avec DFS, les postes utilisent `\\ad.exemple.fr\Partages\Compta`. Si le serveur 
 ```powershell
 Install-WindowsFeature FS-DFS-Namespace, FS-DFS-Replication -IncludeManagementTools
 New-Item 'D:\DFS\Partages' -ItemType Directory -Force
+$auth = ([Security.Principal.SecurityIdentifier]'S-1-5-11').Translate([Security.Principal.NTAccount]).Value
 New-SmbShare -Name 'Partages' -Path 'D:\DFS\Partages' -ReadAccess $auth
 New-DfsnRoot -Path '\\ad.exemple.fr\Partages' -TargetPath '\\fs01\Partages' -Type DomainV2
 New-DfsnFolder -Path '\\ad.exemple.fr\Partages\Compta' -TargetPath '\\fs01\Compta'
