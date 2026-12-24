@@ -2,7 +2,7 @@
 title: Serveur DNS (Unbound)
 description: Un résolveur privé, rapide et validé par DNSSEC, avec vos noms internes.
 ---
-import { Fiche, Schema, Aside } from '@c';
+import { Fiche, Capture, Schema, Aside } from '@c';
 
 <Fiche hote="dhcp01" ip="10.10.10.20" version="Unbound 1.26 (paquets Debian 13)" niveau={2} vm="1 cœur, 512 Mo"
   prerequis={[['Debian installé','/linux/debian-installation/']]} sources={[['Unbound','https://unbound.docs.nlnetlabs.nl/']]} />
@@ -24,6 +24,10 @@ sudo apt install -y unbound dns-root-data dnsutils
 ```
 
 ## 2. Configurer
+
+```bash
+sudo nano /etc/unbound/unbound.conf.d/lab.conf
+```
 
 ```yaml title="/etc/unbound/unbound.conf.d/lab.conf"
 server:
@@ -57,6 +61,8 @@ server:
     local-data-ptr: "10.10.10.50 nas.lab.exemple.fr"
 ```
 
+<Capture img="linux/dns01-fichier" alt="Fichier lab.conf ouvert dans nano" legende="Ctrl+O puis Entrée pour enregistrer, Ctrl+X pour quitter." />
+
 <Aside type="danger" title="Ne l'ouvrez pas à Internet">Un résolveur public sert à amplifier des attaques contre d'autres. Les lignes `access-control` limitent les réponses à votre réseau, et votre pare-feu ne doit pas laisser entrer le port 53.</Aside>
 
 ## 3. Vérifier et démarrer
@@ -64,9 +70,20 @@ server:
 ```bash
 sudo unbound-checkconf
 sudo systemctl restart unbound
+systemctl status unbound --no-pager | head -5
+```
+
+<Capture img="linux/dns02-etat" alt="Fichier sans erreur et service actif" />
+
+Posez une question publique, puis vos noms internes dans les deux sens :
+
+```bash
 dig @127.0.0.1 www.debian.org +short
 dig @127.0.0.1 nas.lab.exemple.fr +short
+dig @127.0.0.1 -x 10.10.10.50 +short
 ```
+
+<Capture img="linux/dns03-reponses" alt="Les trois questions obtiennent une réponse" />
 
 Contrôlez DNSSEC : le premier nom doit répondre, le second doit échouer avec `SERVFAIL`.
 
@@ -74,6 +91,8 @@ Contrôlez DNSSEC : le premier nom doit répondre, le second doit échouer avec 
 dig @127.0.0.1 internetsociety.org +dnssec | grep flags     # cherchez « ad »
 dig @127.0.0.1 dnssec-failed.org | grep status              # SERVFAIL attendu
 ```
+
+<Capture img="linux/dns04-dnssec" alt="Drapeau ad présent, puis SERVFAIL" legende="« ad » : la signature est valide. SERVFAIL : la signature est fausse, donc refusée." />
 
 Si `ufw` est actif : `sudo ufw allow from 10.10.10.0/24 to any port 53`. Indiquez ensuite `10.10.10.20` comme DNS dans votre [DHCP](/linux/dhcp-kea/).
 
@@ -90,6 +109,14 @@ stub-zone:
     name: "ad.exemple.fr"
     stub-addr: 10.10.10.10
 ```
+
+```bash
+sudo unbound-checkconf
+sudo systemctl restart unbound
+dig @127.0.0.1 dc01.ad.exemple.fr +short
+```
+
+<Capture img="linux/dns05-ad" alt="Unbound trouve l'adresse du contrôleur de domaine" />
 
 ## Si ça ne marche pas
 

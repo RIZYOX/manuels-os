@@ -2,7 +2,7 @@
 title: Partage de fichiers (Samba)
 description: Partager un dossier avec Windows, macOS et Linux, avec corbeille et droits par groupe.
 ---
-import { Fiche, Ecran, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="smb01" ip="10.10.10.26" version="Samba 4.22 (paquets Debian 13)" niveau={2} vm="2 cœurs, 2 Go, un disque de données"
   prerequis={[['Debian installé','/linux/debian-installation/']]} sources={[['Samba','https://wiki.samba.org/']]} />
@@ -17,9 +17,12 @@ sudo groupadd famille
 sudo mkdir -p /srv/partages/commun
 sudo chown root:famille /srv/partages/commun
 sudo chmod 2770 /srv/partages/commun
+ls -ld /srv/partages/commun
 ```
 
 Le `2` de `2770` fait hériter le groupe : tout nouveau fichier appartient à `famille`.
+
+<Capture img="linux/smb01-dossier" alt="Dossier partagé avec le groupe famille" />
 
 ## 2. Créer les comptes
 
@@ -27,8 +30,11 @@ Samba garde ses propres mots de passe, séparés de ceux de Linux. Ces comptes n
 
 ```bash
 sudo useradd -M -s /usr/sbin/nologin -G famille alice
+id alice
 sudo smbpasswd -a alice
 ```
+
+<Capture img="linux/smb02-compte" alt="Compte alice ajouté à Samba" />
 
 ## 3. Configurer
 
@@ -63,13 +69,21 @@ sudo nano /etc/samba/smb.conf
    recycle:repository = .corbeille/%U
    recycle:keeptree = yes
    recycle:versions = yes
+   recycle:directory_mode = 0770
+   recycle:subdir_mode = 0700
 ```
+
+<Capture img="linux/smb03-fichier" alt="Fichier smb.conf ouvert dans nano" />
+
+<Aside type="caution" title="Gardez les deux dernières lignes">Sans elles, la corbeille appartient à la première personne qui supprime un fichier. Les fichiers supprimés par les autres sont alors perdus pour de bon, sans message.</Aside>
 
 ```bash
 testparm -s
 sudo systemctl restart smbd
 sudo ufw allow from 10.10.10.0/24 to any app Samba
 ```
+
+<Capture img="linux/smb04-controle" alt="testparm accepte le fichier" legende="« Loaded services file OK » : le fichier est bon." />
 
 ## 4. Se connecter
 
@@ -88,12 +102,18 @@ sudo apt install -y cifs-utils
 sudo mkdir -p /mnt/commun
 sudo mount -t cifs //10.10.10.26/Commun /mnt/commun -o username=alice,uid=$(id -u)
 ```
+
+<Capture img="linux/smb05-monter" alt="Partage monté et fichier créé depuis Linux" />
 </TabItem>
 </Tabs>
 
 ## 5. Vider la corbeille
 
-Les fichiers supprimés vont dans `.corbeille`. Effacez ceux de plus de 30 jours chaque nuit :
+Les fichiers supprimés vont dans `.corbeille`, dans un dossier par personne.
+
+<Capture img="linux/smb06-corbeille" alt="Le fichier supprimé se trouve dans la corbeille d'alice" />
+
+Effacez ceux de plus de 30 jours chaque nuit :
 
 ```bash
 sudo tee /etc/cron.daily/corbeille-samba > /dev/null <<'EOF'
@@ -109,4 +129,4 @@ sudo chmod +x /etc/cron.daily/corbeille-samba
 
 - **Windows refuse le mot de passe.** Il réutilise d'anciens identifiants : `net use * /delete`, puis réessayez.
 - **On voit le partage mais on ne peut pas écrire.** Le compte n'est pas dans le groupe : `id alice`.
-- **Le serveur n'apparaît pas dans « Réseau ».** Installez `wsdd`, ou tapez directement l'adresse.
+- **Le serveur n'apparaît pas dans « Réseau ».** Installez `wsdd2` et ouvrez son port avec `sudo ufw allow from 10.10.10.0/24 to any port 3702 proto udp`, ou tapez directement l'adresse.

@@ -2,7 +2,7 @@
 title: Serveur web (Nginx, PHP, MariaDB)
 description: Héberger un site PHP avec base de données et certificat HTTPS gratuit.
 ---
-import { Fiche, Schema, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Aside } from '@c';
 
 <Fiche hote="web01" ip="10.10.10.25" version="Debian 13 : Nginx 1.26, PHP 8.4, MariaDB 11.8" niveau={2} vm="2 cœurs, 2 Go, 32 Go"
   prerequis={[['Premiers réglages','/linux/premiers-reglages/']]}
@@ -20,18 +20,26 @@ import { Fiche, Schema, Aside, Tabs, TabItem } from '@c';
 
 ```bash
 sudo apt install -y nginx mariadb-server php-fpm php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip
-php -v
 sudo ufw allow 'Nginx Full'
+php -v
+systemctl is-active nginx mariadb php8.4-fpm
 ```
 
-## 2. Sécuriser MariaDB et créer une base
+<Capture img="linux/web01-versions" alt="PHP 8.4 installé, les trois services sont actifs" />
+
+## 2. Créer une base
+
+Sur Debian, MariaDB est déjà protégé : pas de compte anonyme, pas de base de test, et `root` n'entre qu'avec `sudo`. Vérifiez-le :
 
 ```bash
-sudo mariadb-secure-installation
-sudo mariadb
+sudo mariadb -e 'SELECT user, host FROM mysql.user; SHOW DATABASES'
 ```
 
-Gardez l'authentification par `unix_socket`, puis répondez oui pour supprimer les comptes anonymes et la base de test. Dans la console `MariaDB` :
+<Capture img="linux/web02-defaut" alt="Comptes et bases présents après l'installation" />
+
+<Aside title="Et mariadb-secure-installation ?">Beaucoup de tutoriels le demandent. Sur Debian 13, le script annonce lui-même qu'il est inutile et qu'il va disparaître.</Aside>
+
+Ouvrez la console avec `sudo mariadb`, puis tapez :
 
 ```sql
 CREATE DATABASE monsite CHARACTER SET utf8mb4;
@@ -39,6 +47,8 @@ CREATE USER 'monsite'@'localhost' IDENTIFIED BY 'remplacez-moi';
 GRANT ALL PRIVILEGES ON monsite.* TO 'monsite'@'localhost';
 EXIT;
 ```
+
+<Capture img="linux/web03-base" alt="Base et compte créés dans la console MariaDB" />
 
 Un compte par site, jamais `root` : si un site est piraté, les autres bases restent à l'abri. Générez le mot de passe avec `openssl rand -base64 24`.
 
@@ -52,6 +62,10 @@ sudo chmod -R u=rwX,g=rX,o= /var/www/monsite
 ```
 
 Nginx et PHP peuvent lire, pas modifier. Donnez l'écriture à `www-data` seulement sur les dossiers d'envoi de fichiers.
+
+```bash
+sudo nano /etc/nginx/sites-available/monsite
+```
 
 ```nginx title="/etc/nginx/sites-available/monsite"
 server {
@@ -82,10 +96,31 @@ server {
 }
 ```
 
+<Capture img="linux/web04-fichier" alt="Configuration du site ouverte dans nano" />
+
 ```bash
 sudo ln -s /etc/nginx/sites-available/monsite /etc/nginx/sites-enabled/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
+curl -i -H 'Host: www.exemple.fr' http://10.10.10.25/
+```
+
+<Capture img="linux/web05-controle" alt="Configuration valide et réponse 200 du site" />
+
+Dans un navigateur, une fois le nom relié au serveur :
+
+<Capture img="linux/web06-page" alt="La page affiche PHP fonctionne" />
+
+### Autoriser les gros fichiers
+
+Nginx accepte ici 32 Mo, mais PHP s'arrête à 2 Mo par défaut. Alignez les deux :
+
+```bash
+sudo tee /etc/php/8.4/fpm/conf.d/90-monsite.ini > /dev/null <<'EOF'
+upload_max_filesize = 32M
+post_max_size = 32M
+EOF
+sudo systemctl reload php8.4-fpm
 ```
 
 ## 4. HTTPS gratuit
@@ -105,10 +140,21 @@ Certbot modifie Nginx, redirige vers HTTPS et renouvelle seul le certificat.
 ## 5. Sauvegarder
 
 ```bash
-sudo mkdir -p /var/backups/monsite
+sudo install -d -m 700 /var/backups/monsite
 sudo sh -c 'mariadb-dump --single-transaction monsite | gzip > /var/backups/monsite/base-$(date +%F).sql.gz'
 sudo tar czf "/var/backups/monsite/fichiers-$(date +%F).tar.gz" -C /var/www monsite
+sudo ls -lh /var/backups/monsite
 ```
+
+<Capture img="linux/web07-sauvegarde" alt="Sauvegarde de la base et des fichiers" />
+
+Le dossier est réservé à `root`, car la sauvegarde contient toutes vos données. Pour remettre la base en place, avec la bonne date :
+
+```bash
+sudo sh -c 'zcat /var/backups/monsite/base-2026-12-24.sql.gz | mariadb monsite'
+```
+
+Copiez aussi ces fichiers sur une autre machine.
 
 ## Si ça ne marche pas
 
