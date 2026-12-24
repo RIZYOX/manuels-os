@@ -1,0 +1,449 @@
+---
+title: Labo de cybersécurité isolé
+description: Une machine Parrot, une cible fragile, un réseau fermé. Voir une faille, puis la corriger.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="parrot et cible" ip="10.99.0.10 et 10.99.0.20" version="Parrot Security 7.4, Debian 13.8, Juice Shop 20.5.0, DVWA" niveau={2} vm="Parrot : 2 cœurs, 4 Go, 40 Go. Cible : 2 cœurs, 1 Go, 10 Go"
+  prerequis={[['Créer une VM','/proxmox/vm-et-conteneurs/'],['Installer Debian','/linux/debian-installation/']]}
+  sources={[['Code pénal, article 323-1','https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047052655'],['Installer Parrot','https://parrotsec.org/docs/installation/installation-parrot/'],['Lancer Juice Shop','https://help.owasp-juice.shop/part1/running.html'],['DVWA','https://github.com/digininja/DVWA'],['Filtre OWASP CRS','https://github.com/coreruleset/modsecurity-crs-docker']]} />
+
+Vous allez essayer deux failles web connues sur des applications faites pour ça, retrouver leurs traces dans les journaux, les corriger, puis vérifier que la correction tient.
+
+## La règle d'or
+
+**Uniquement vos propres machines, dans ce réseau fermé.** Pas le site d'un ami, pas le Wi-Fi du voisin, pas le réseau de votre école ou de votre employeur.
+
+<Aside type="danger" title="Ce que dit la loi">
+En France, entrer ou rester sans droit dans un système informatique est puni de **3 ans de prison et 100 000 € d'amende**, et davantage si des données sont modifiées ou supprimées (article 323-1 du Code pénal). « Je voulais juste tester » n'est pas une autorisation : il faut un accord écrit du propriétaire.
+</Aside>
+
+## 1. Le plan
+
+<Schema titre="Un réseau sans porte de sortie" noeuds={[
+  {id:'p',c:0,l:0,t:'parrot',s:'10.99.0.10',k:'poste'},
+  {id:'r',c:1,l:0,t:'Réseau du labo',s:'ni passerelle, ni DHCP',k:'reseau'},
+  {id:'c',c:2,l:0,t:'cible',s:'10.99.0.20',k:'service'},
+]} liens={[['p','r'],['r','c']]} />
+
+Rien ne relie ce réseau à votre box. Même si une application de la cible est piratée, elle ne peut joindre personne d'autre.
+
+Dans Proxmox, deux façons de faire :
+
+- **Un pont vide** : créez un *Linux Bridge* sans rien dans **Bridge ports** ni **IPv4** ([la marche à suivre](/proxmox/installation/)). C'est le plus simple à comprendre.
+- **Un VLAN réservé** : sur un pont *VLAN aware*, mettez un numéro inutilisé dans **VLAN Tag** sur la carte des deux VM. Aucun routeur ne doit utiliser ce numéro.
+
+Cette fiche a été testée avec un VLAN réservé, le 991. Le pont vide n'a pas été testé ici.
+
+## 2. Préparer la cible
+
+Créez une VM Debian minimale, sans bureau, avec **deux cartes réseau** :
+
+- la première sur le réseau du labo, avec **Disconnect** coché pendant l'installation ;
+- la seconde sur votre réseau habituel. Elle est **temporaire** : elle sert à télécharger, puis on la supprime.
+
+Suivez [l'installation de Debian](/linux/debian-installation/), nommez la machine `cible`, puis connectez-vous.
+
+<Etapes>
+1. Installez Docker :
+
+   ```bash
+   sudo apt install -y docker.io docker-compose
+   ```
+
+   <Capture img="labo/c01-docker" alt="Docker installé sur la cible" />
+
+2. Créez le fichier du labo :
+
+   ```bash
+   sudo mkdir -p /opt/labo && cd /opt/labo
+   sudo nano compose.yaml
+   ```
+
+   ```yaml title="/opt/labo/compose.yaml"
+   services:
+     juice:
+       image: bkimminich/juice-shop:v20.5.0
+       ports:
+         - "3000:3000"
+
+     dvwa:
+       image: ghcr.io/digininja/dvwa:latest
+       depends_on: [db]
+       environment:
+         DB_SERVER: db
+       ports:
+         - "4280:80"
+
+     db:
+       image: mariadb:10
+       environment:
+         MYSQL_ROOT_PASSWORD: dvwa
+         MYSQL_DATABASE: dvwa
+         MYSQL_USER: dvwa
+         MYSQL_PASSWORD: p@ssw0rd
+       ports:
+         - "3306:3306"
+
+     filtre:
+       image: owasp/modsecurity-crs:4.32.0-nginx-202612220412
+       profiles: [defense]
+       depends_on: [juice]
+       environment:
+         BACKEND: http://juice:3000
+       ports:
+         - "8080:8080"
+   ```
+
+   La base de données est ouverte sur le réseau : c'est une erreur volontaire, vous la corrigerez. Le `filtre` ne démarre pas tout de suite. Il n'y a pas de `restart` : ces applications ne se relancent jamais seules.
+
+3. Téléchargez tout, **sans rien démarrer** :
+
+   ```bash
+   sudo docker compose --profile defense pull --quiet
+   sudo docker images
+   ```
+
+   <Capture img="labo/c02-images" alt="Les quatre images téléchargées" />
+</Etapes>
+
+## 3. Fermer la porte
+
+<Etapes>
+1. Sur la cible, remplacez tout le contenu du fichier réseau. Vérifiez d'abord avec `ip -br a` que la carte du labo s'appelle bien `ens18`.
+
+   ```bash
+   sudo nano /etc/network/interfaces
+   ```
+
+   ```ini title="/etc/network/interfaces"
+   auto lo
+   iface lo inet loopback
+
+   auto ens18
+   iface ens18 inet static
+       address 10.99.0.20/24
+   ```
+
+   Pas de ligne `gateway` : sans passerelle, pas de sortie.
+
+2. Éteignez la cible. Dans Proxmox, **Hardware** : supprimez la **seconde carte réseau** et décochez **Disconnect** sur la première.
+
+3. Rallumez, puis vérifiez. Remplacez `192.168.1.1` par l'adresse de votre box.
+
+   ```bash
+   for ip in 192.168.1.1 1.1.1.1; do ping -c 2 -W 2 $ip > /dev/null 2>&1 && echo "$ip JOIGNABLE : STOP" || echo "$ip injoignable : OK"; done
+   ```
+
+   <Capture img="labo/c03-isolement" alt="La cible ne joint ni la box ni Internet" />
+</Etapes>
+
+<Aside type="caution" title="Une seule ligne STOP ? On s'arrête">
+Ne démarrez pas les applications. Une carte est restée sur le mauvais réseau : reprenez l'étape 2.
+</Aside>
+
+Tout est fermé ? Démarrez les applications :
+
+```bash
+cd /opt/labo
+sudo docker compose up -d
+sudo docker compose ps --format "table {{.Service}}\t{{.Status}}\t{{.Ports}}"
+```
+
+<Capture img="labo/c04-demarrage" alt="Applications démarrées" />
+
+## 4. Installer Parrot
+
+Créez la VM avec l'ISO **Parrot Security** et **une seule carte**, sur le réseau du labo. L'installation n'a pas besoin d'Internet. Parrot demande 4 Go de mémoire et 40 Go de disque ; nos essais ont tourné avec 3 Go et 30 Go, mais la mémoire a fini par manquer.
+
+<Etapes>
+1. Choisissez **Try / Install**, puis **Log In** : il n'y a pas de mot de passe.
+
+   <Capture img="labo/p01-demarrage" alt="Menu de démarrage de Parrot" />
+
+2. Double-cliquez sur **Install Parrot**.
+
+   <Capture img="labo/p02-bureau" alt="Bureau de Parrot" clic={[4.5, 13]} />
+
+3. Choisissez **français**, puis **Suivant**. L'avertissement apparaît sous 4 Go de mémoire.
+
+   <Capture img="labo/p03-langue" alt="Installateur en français" clic={[78.5, 89.6]} />
+
+4. Région **Europe**, zone **Paris**.
+
+   <Capture img="labo/p04-emplacement" alt="Fuseau horaire de Paris" clic={[78.5, 89.6]} />
+
+5. Le clavier français est déjà choisi.
+
+   <Capture img="labo/p05-clavier" alt="Clavier français" clic={[78.5, 89.6]} />
+
+6. Cochez **Effacer le disque**. Il s'agit du disque virtuel de la VM.
+
+   <Capture img="labo/p06-disque" alt="Effacer le disque de la VM" clic={[26.4, 29.3]} />
+
+7. Créez votre compte et nommez la machine `parrot`.
+
+   <Capture img="labo/p07-compte" alt="Compte et nom de la machine" clic={[78.5, 96.7]} />
+
+8. Relisez, puis **Installer**.
+
+   <Capture img="labo/p08-resume" alt="Résumé de l'installation" clic={[78.5, 96.7]} />
+
+9. Confirmez avec **Installer Maintenant**.
+
+   <Capture img="labo/p09-confirmation" alt="Confirmation" clic={[53, 59.3]} />
+
+10. À la fin, laissez **Redémarrer maintenant** coché et cliquez sur **Terminé**. Retirez l'ISO de la VM.
+
+    <Capture img="labo/p10-termine" alt="Installation terminée" clic={[86.5, 96.7]} />
+
+11. Connectez-vous.
+
+    <Capture img="labo/p11-connexion" alt="Écran de connexion de Parrot" />
+
+12. Ouvrez un terminal et donnez une adresse fixe, toujours sans passerelle :
+
+    ```bash
+    nmcli connection show
+    nmcli connection modify "Connexion filaire 1" ipv4.method manual ipv4.addresses 10.99.0.10/24 ipv6.method disabled
+    nmcli connection up "Connexion filaire 1"
+    ip -br a; ip route
+    ```
+
+    <Capture img="labo/p12-adresse" alt="Adresse fixe de Parrot" />
+
+13. Refaites le test d'isolement ici aussi. Seule la cible doit répondre.
+
+    ```bash
+    for ip in 192.168.1.1 1.1.1.1; do ping -c 2 -W 2 $ip > /dev/null 2>&1 && echo "$ip JOIGNABLE : STOP" || echo "$ip injoignable : OK"; done
+    ping -c 2 10.99.0.20
+    ```
+
+    <Capture img="labo/p13-isolement" alt="Parrot ne voit que la cible" />
+</Etapes>
+
+<Aside type="note" title="Et avec Kali ?">
+Le principe est le même : une seule carte sur le réseau du labo et une adresse fixe. Cette fiche n'a pas été testée avec Kali.
+</Aside>
+
+**Prenez un instantané de la cible maintenant.** Dans Proxmox : la VM → **Snapshots → Take Snapshot**, nom `avant-exercices`.
+
+## 5. Faire l'inventaire
+
+`nmap` liste les ports ouverts d'une machine. Donnez-lui **une seule adresse**, celle de la cible :
+
+```bash
+nmap -n -sV -p- 10.99.0.20 | grep -E "PORT|open"
+```
+
+<Capture img="labo/n01-inventaire" alt="Quatre ports ouverts sur la cible" />
+
+| Port | Service | Normal ? |
+|---|---|---|
+| 22 | SSH, pour administrer | Oui |
+| 3000 | Juice Shop, que nmap ne reconnaît pas | Oui |
+| 3306 | Base de données | **Non**, seul DVWA en a besoin |
+| 4280 | DVWA | Oui |
+
+C'est votre premier constat : un service exposé pour rien.
+
+## 6. DVWA : voir la faille, lire le code
+
+<Etapes>
+1. Dans Firefox, sur Parrot, ouvrez `http://10.99.0.20:4280`. Compte de démonstration : `admin` / `password`.
+
+   <Capture img="labo/d01-connexion" alt="Connexion à DVWA" clic={[50, 65.3]} />
+
+2. En bas de la page, cliquez sur **Create / Reset Database**, puis reconnectez-vous.
+
+   <Capture img="labo/d02-base" alt="Création de la base DVWA" clic={[38.6, 71.6]} />
+
+3. Menu **DVWA Security** : choisissez **Low**, puis **Submit**. Le code n'a plus aucune protection.
+
+   <Capture img="labo/d03-niveau-low" alt="Niveau Low" clic={[42, 78.8]} />
+</Etapes>
+
+### Injection SQL
+
+<Etapes>
+1. Menu **SQL Injection**. Tapez `1` : une seule personne s'affiche, c'est normal.
+
+   <Capture img="labo/d04a-normal" alt="Une demande normale" />
+
+2. Tapez maintenant :
+
+   ```text
+   1' OR '1'='1
+   ```
+
+   Toute la liste sort. L'apostrophe a fermé le texte attendu, et le reste est devenu une condition toujours vraie.
+
+   <Capture img="labo/d04-injection" alt="Toute la table s'affiche" />
+
+3. En bas de page, **View Source** montre la cause : `$id` est collé tel quel dans la requête.
+
+   <Capture img="labo/d06-code-low" alt="Code fragile" />
+</Etapes>
+
+### Script dans la page (XSS)
+
+Menu **XSS (Reflected)**. À la place d'un nom, tapez :
+
+```html
+<script>alert('test du labo')</script>
+```
+
+<Capture img="labo/e01-xss" alt="Le navigateur exécute le script" />
+
+Le site renvoie le texte sans le nettoyer, et le navigateur l'exécute.
+
+### Côté défense : les traces
+
+Sur la cible :
+
+```bash
+sudo docker compose logs dvwa | grep -E "OR|script" | cut -d ' ' -f 1-14
+```
+
+<Capture img="labo/d05-journaux" alt="Les deux essais dans les journaux" />
+
+Tout y est : l'adresse de Parrot, l'heure et le texte envoyé. `%27` est une apostrophe, `%3C` et `%3E` sont `<` et `>`. La première ligne n'est que le démarrage d'Apache.
+
+### Corriger et rejouer
+
+<Etapes>
+1. **DVWA Security** → **Impossible** → **Submit**. DVWA utilise alors son code corrigé.
+
+   <Capture img="labo/d07-impossible" alt="Niveau Impossible" clic={[42, 78.8]} />
+
+2. Rejouez `1' OR '1'='1` : plus rien ne sort.
+
+   <Capture img="labo/d08-bloque" alt="Injection sans effet" />
+
+3. **View Source** montre pourquoi : la valeur doit être un nombre, et elle voyage à part de la requête (`prepare` puis `bindParam`).
+
+   <Capture img="labo/d09-code-corrige" alt="Code corrigé" />
+
+4. Rejouez le script : il s'affiche comme du simple texte, grâce à `htmlspecialchars`.
+
+   <Capture img="labo/e02-xss-bloque" alt="Script affiché comme du texte" />
+</Etapes>
+
+## 7. Juice Shop : quand on ne peut pas toucher au code
+
+<Etapes>
+1. Ouvrez `http://10.99.0.20:3000` et fermez le message d'accueil avec **Dismiss**.
+
+   <Capture img="labo/j01-accueil" alt="Accueil de Juice Shop" clic={[61, 94]} />
+
+2. **Account → Login**. Dans l'adresse e-mail, tapez `' OR 1=1--`, avec n'importe quel mot de passe.
+
+   <Capture img="labo/j02-champ" alt="Injection dans le champ e-mail" clic={[50, 78.3]} />
+
+3. Vous êtes connecté en administrateur, sans son mot de passe.
+
+   <Capture img="labo/j03-admin" alt="Défi Login Admin réussi" />
+
+4. La page `http://10.99.0.20:3000/#/score-board` liste tous les défis. Commencez par ceux à une étoile.
+
+   <Capture img="labo/j04-scores" alt="Tableau des défis" />
+</Etapes>
+
+La vraie correction se fait dans le code, comme dans DVWA. En attendant, on peut **placer un filtre devant** et **fermer les accès inutiles**.
+
+<Etapes>
+1. Sur la cible, gardez une copie du fichier, puis modifiez-le :
+
+   ```bash
+   sudo cp compose.yaml compose.origine.yaml
+   sudo nano compose.yaml
+   ```
+
+   - Service `juice` : remplacez `"3000:3000"` par `"127.0.0.1:3000:3000"`.
+   - Service `db` : supprimez les deux lignes `ports:` et `- "3306:3306"`.
+
+2. Relancez, cette fois avec le filtre :
+
+   ```bash
+   diff compose.origine.yaml compose.yaml
+   sudo docker compose --profile defense up -d
+   sudo docker compose ps --format "table {{.Service}}\t{{.Ports}}"
+   ```
+
+   <Capture img="labo/f01-correction" alt="Ports fermés et filtre démarré" />
+
+3. Depuis Parrot, l'ancienne adresse ne répond plus.
+
+   <Capture img="labo/f02-ferme" alt="Port 3000 fermé" />
+
+4. Passez par le filtre, `http://10.99.0.20:8080/#/login`, et rejouez l'injection : **403 Forbidden**.
+
+   <Capture img="labo/f03-bloque" alt="Injection bloquée par le filtre" />
+
+5. Essayez une adresse e-mail ordinaire. Le site répond normalement : le filtre laisse passer les vraies demandes de connexion.
+
+   <Capture img="labo/f04-normal" alt="Une connexion ordinaire passe le filtre" />
+
+6. Le filtre a noté la raison de chaque blocage :
+
+   ```bash
+   sudo docker compose logs filtre | grep -oE '"message":"(SQL|XSS)[^"]*"' | sort | uniq -c
+   ```
+
+   <Capture img="labo/f05-journal-filtre" alt="Injections reconnues par le filtre" />
+
+   Les lignes XSS viennent d'un essai de script fait aussi à travers le filtre.
+</Etapes>
+
+<Aside type="note" title="Un filtre se trompe aussi">
+Ici, il bloque en plus les notifications en direct de Juice Shop (`/socket.io`), pourtant normales. C'est un faux positif : sur un vrai site, on lit les journaux et on règle le filtre avant de s'y fier.
+</Aside>
+
+## 8. Rescanner pour prouver
+
+Même commande qu'au début :
+
+```bash
+nmap -n -sV -p- 10.99.0.20 | grep -E "PORT|open"
+```
+
+<Capture img="labo/f06-rescan" alt="Ports 3000 et 3306 fermés" />
+
+| Constat | Correction | Preuve |
+|---|---|---|
+| Base ouverte sur le réseau | Port 3306 retiré | Absent du second scan |
+| Juice Shop en accès direct | Filtre devant, port 3000 local | Absent du scan, injection en 403 |
+| Injection SQL dans DVWA | Requête préparée | Le même texte ne sort plus rien |
+| Script dans DVWA | Texte nettoyé à l'affichage | Le script s'affiche sans s'exécuter |
+
+Constat, correction, preuve : gardez ce tableau, c'est la base d'un vrai rapport de sécurité.
+
+## 9. Remettre à zéro
+
+Pour recommencer, revenez à l'instantané : la VM → **Snapshots** → `avant-exercices` → **Rollback**. En ligne de commande, sur l'hôte Proxmox (remplacez `121` par le numéro de votre cible) :
+
+```bash
+qm stop 121
+qm rollback 121 avant-exercices
+qm start 121
+```
+
+Puis, sur la cible :
+
+```bash
+cd /opt/labo && sudo docker compose up -d
+```
+
+<Capture img="labo/g01-remise-a-zero" alt="Applications relancées après retour arrière" />
+
+Quand vous avez fini, éteignez la cible. Ne la rebranchez jamais sur votre réseau avec ses applications démarrées.
+
+## Si ça ne marche pas
+
+- **L'installation de Debian ne trouve pas le réseau** : elle essaie la carte du labo, qui n'a pas de DHCP. Cochez **Disconnect** sur cette carte et recommencez.
+- **Parrot affiche « La configuration IP n'était indisponible »** : normal avant l'étape 12, il n'y a pas de DHCP.
+- **`docker compose pull` échoue** : la carte temporaire est déjà retirée. Éteignez les applications avec `sudo docker compose down`, remettez la carte, téléchargez, puis retirez-la et refaites le test d'isolement.
+- **DVWA renvoie toujours vers la page Setup** : la base n'est pas créée. Cliquez sur **Create / Reset Database**.
+- **L'injection ne marche pas dans DVWA** : le niveau est resté sur *Impossible*, son réglage de départ.
+- **« Pénurie de mémoire évitée » ou Firefox qui plante sur Parrot** : vu avec 3 Go. Donnez 4 Go à la VM.
+- **Plus rien ne tourne après un redémarrage de la cible** : c'est voulu. Relancez `sudo docker compose up -d`.
