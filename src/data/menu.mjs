@@ -21,6 +21,7 @@ export const menu = [
   ]),
   g('Windows', [
     ['Installer Windows Server 2025', 'windows/installation'],
+    ['Sans bureau (Server Core)', 'windows/server-core'],
     ['Active Directory', 'windows/active-directory'],
     ['DNS et DHCP', 'windows/dns-dhcp'],
     ['Stratégies de groupe (GPO)', 'windows/gpo'],
