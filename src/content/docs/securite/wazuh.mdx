@@ -1,0 +1,569 @@
+---
+title: Surveiller la sécurité (Wazuh)
+description: Voir les connexions ratées, les fichiers modifiés et les logiciels vulnérables de ses machines, être prévenu et bloquer.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="wazuh01" ip="10.10.10.35" version="Wazuh 5.0.0, Ubuntu Server 26.04.1" niveau={3} vm="4 cœurs, 8 Go de mémoire, 60 Go de disque"
+  prerequis={[['Ubuntu Server installé','/linux/ubuntu-server/'],['Une machine Linux à surveiller','/linux/debian-installation/']]}
+  sources={[['Installation rapide','https://documentation.wazuh.com/current/quickstart.html'],['Documentation Wazuh 5.0','https://documentation.wazuh.com/current/index.html']]} />
+
+Wazuh installe un petit programme, l'**agent**, sur chaque machine. L'agent envoie les journaux, les fichiers modifiés et la liste des logiciels à un serveur, qui signale ce qui est suspect.
+
+<Schema titre="Les agents parlent au serveur" noeuds={[
+  {id:'a',c:0,l:0,t:'Agent Linux',s:'agent01, 10.10.10.36',k:'service'},
+  {id:'b',c:0,l:1,t:'Agent Windows',s:'même principe',k:'service'},
+  {id:'m',c:1,l:0,t:'Manager',s:'port 1517'},
+  {id:'i',c:2,l:0,t:'Indexeur',s:'constats et alertes',k:'stock'},
+  {id:'d',c:2,l:1,t:'Tableau de bord',s:'port 443'},
+]} liens={[['a','m','chiffré'],['b','m'],['m','i'],['d','i','lit']]} />
+
+## 1. Est-ce fait pour vous ?
+
+| Votre besoin | Le bon outil |
+|---|---|
+| Savoir si un site répond | [Uptime Kuma](/services/supervision/) |
+| Suivre processeur, disque et mémoire | [Zabbix](/services/zabbix/) |
+| Savoir qui a essayé d'entrer, ce qui a changé, ce qui est vulnérable | **Wazuh** |
+
+Pour une ou deux machines, Wazuh est lourd : le serveur consomme plus que ce qu'il surveille. Des mises à jour automatiques, des clés SSH et des sauvegardes protègent déjà beaucoup. Wazuh devient utile à partir de quelques machines, ou pour apprendre.
+
+<Aside type="caution" title="Wazuh ne remplace rien">Il observe et prévient. Il ne remplace ni les mises à jour, ni le pare-feu, ni les sauvegardes. N'installez l'agent que sur des machines dont vous êtes responsable : il lit leurs journaux.</Aside>
+
+### Le matériel
+
+| | Mémoire | Processeur | Disque |
+|---|---|---|---|
+| Recommandé par Wazuh, de 1 à 25 agents | 8 Go | 4 cœurs | 120 Go pour 90 jours |
+| Notre essai, 1 agent | 4 Go, puis 5 Go | 4 cœurs | 40 Go, dont 22 Go occupés |
+
+**4 Go ne suffisent pas.** L'installation réussit et les exercices de cette page ont fonctionné, mais l'indexeur a refusé 69 requêtes en 35 minutes, faute de mémoire : des cadres affichaient « Error » et les listes de menaces ne se chargeaient pas toutes. Avec 5 Go et 1280 Mo pour Java (réglage dans le [dépannage](#si-ça-ne-marche-pas)), les listes se sont toutes chargées et les pages s'affichaient sans erreur, mais il restait quelques refus, avec un seul agent et un essai court. Prévoyez 8 Go.
+
+Le disque surprend aussi : la base des vulnérabilités occupe à elle seule 9,5 Go.
+
+Le serveur s'installe sur **Ubuntu 24.04 ou 26.04**, Amazon Linux 2023, ou Red Hat 9 et 10. **Debian n'est pas pris en charge pour le serveur**, mais il l'est pour les agents.
+
+## 2. Installer le serveur
+
+Donnez d'abord une [adresse fixe](/linux/ubuntu-server/) au serveur, et décidez du nom que les agents utiliseront. Ici, `wazuh.exemple.fr`.
+
+<Etapes>
+1. Téléchargez l'installateur officiel et lancez-le. `-a` installe tout sur la même machine, `-id` ajoute les dépendances, `-as` inscrit votre nom dans le certificat des agents.
+
+   ```bash
+   curl -sO https://packages.wazuh.com/production/5.x/installation-assistant/wazuh-install-5.0.0.sh
+   sudo bash ./wazuh-install-5.0.0.sh -a -id -as wazuh.exemple.fr
+   ```
+
+   Sous 8 Go, un avertissement s'affiche et l'installation continue.
+
+   <Capture img="wazuh/01-installer" alt="Début de l'installation, avec l'avertissement sur la mémoire" />
+
+2. Attendez le résumé : trois minutes et quart dans notre essai. Notez le mot de passe `admin`, flouté ici.
+
+   <Capture img="wazuh/02-installe" alt="Installation terminée, adresses et mot de passe" />
+</Etapes>
+
+Si le pare-feu est actif, ouvrez les deux ports utiles : `443` pour vous, `1517` pour les agents.
+
+```bash
+sudo ufw allow from 10.10.10.0/24 to any port 443,1517 proto tcp
+```
+
+<Aside type="danger">N'exposez pas Wazuh sur Internet. Son tableau de bord décrit toutes les faiblesses de vos machines. Depuis l'extérieur, passez par un VPN.</Aside>
+
+## 3. Première connexion
+
+<Etapes>
+1. Remplacez le mot de passe `admin`. Il faut 12 caractères au moins, avec majuscule, minuscule, chiffre et symbole. Tapez le chemin complet : ce dossier est réservé à root, `cd` y est refusé.
+
+   ```bash
+   sudo bash /usr/share/wazuh-indexer/tools/wazuh-passwords-tool.sh -u admin -p
+   ```
+
+   <Capture img="wazuh/03-mdp" alt="Mot de passe admin changé" />
+
+2. Ouvrez `https://10.10.10.35`. Le navigateur signale un certificat inconnu, c'est normal avant l'étape 11. Connectez-vous avec `admin`.
+
+   <Capture img="wazuh/04-connexion" alt="Page de connexion de Wazuh" clic={[50, 67]} />
+
+3. L'accueil est vide. Cliquez sur **Deploy new agent**.
+
+   <Capture img="wazuh/05-accueil" alt="Accueil sans agent" clic={[25.5, 35]} />
+</Etapes>
+
+Le mot de passe `admin` est aussi écrit dans `/etc/wazuh-indexer/export/credentials.env`, lisible par root seulement. Les autres comptes ont reçu un mot de passe aléatoire : il n'y a rien à y changer.
+
+## 4. Ajouter une machine Linux
+
+<Etapes>
+1. Choisissez **DEB amd64** pour Debian et Ubuntu, puis votre nom dans la liste **Server address**.
+
+   <Capture img="wazuh/06-paquet" alt="Choix du paquet et de l'adresse du serveur" clic={[12.1, 43.4]} />
+
+2. Cliquez sur **Generate token**. Ce jeton autorise l'inscription pendant un jour.
+
+   <Capture img="wazuh/07-jeton" alt="Bouton de création du jeton" clic={[11.3, 18.8]} />
+
+3. Donnez un nom à la machine dans **Assign an agent name**, ici `agent01`. Ce nom ne pourra plus changer.
+
+   <Capture img="wazuh/08-jeton-pret" alt="Jeton créé, champ du nom de l'agent" clic={[15, 83]} />
+
+4. Survolez la longue commande, cliquez sur **Copy command** et collez-la sur la machine à surveiller. Elle vérifie la signature du paquet avant de l'installer.
+
+   <Capture img="wazuh/09-commandes" alt="Commandes d'installation de l'agent" />
+
+5. Démarrez l'agent et contrôlez la connexion. La réponse attendue est `status='connected'`.
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now wazuh-agent
+   sudo grep ^status /var/ossec/var/run/wazuh-agentd.state
+   ```
+
+   <Capture img="wazuh/12-agent-connecte" alt="L'agent est connecté" />
+
+6. Dans **Agents management → Summary**, la machine est **active**.
+
+   <Capture img="wazuh/13-agents" alt="Liste des agents, agent01 actif" />
+</Etapes>
+
+La machine doit savoir trouver `wazuh.exemple.fr`. Sans serveur DNS, ajoutez `10.10.10.35 wazuh.exemple.fr` dans son fichier `/etc/hosts`.
+
+## 5. Ajouter une machine Windows
+
+<Aside type="caution" title="Non testé ici">Nous n'avons pas installé d'agent Windows. Ces étapes viennent de la documentation officielle.</Aside>
+
+<Etapes>
+1. Dans **Deploy new agent**, choisissez **MSI 32/64 bits**, l'adresse et le jeton, comme pour Linux.
+
+2. Sur le PC, ouvrez **PowerShell en administrateur** et collez la commande proposée. Windows 10, 11 et Server 2012 R2 à 2025 sont acceptés.
+
+3. Démarrez le service et vérifiez-le :
+
+   ```powershell
+   Start-Service WazuhSvc
+   Get-Service WazuhSvc
+   Select-String -Path "C:\Program Files (x86)\ossec-agent\ossec.log" -Pattern "enrollment succeeded"
+   ```
+</Etapes>
+
+Sans ligne de commande : lancez l'installateur, ouvrez **Wazuh Agent Manager**, puis **Manage → Enroll**, et collez le jeton.
+
+## 6. Lire le tableau de bord
+
+Wazuh appelle **finding** (constat) tout ce qui mérite un regard, du niveau *informational* au niveau *critical*. L'accueil résume toutes les machines.
+
+<Capture img="wazuh/14-accueil" alt="Accueil avec un agent et ses constats" />
+
+Cliquez sur une machine pour ouvrir ses rubriques :
+
+| Rubrique | Ce qu'elle répond |
+|---|---|
+| **Threat Hunting** | Que s'est-il passé ? |
+| **File Integrity Monitoring** | Quels fichiers ont changé ? |
+| **Vulnerability Detection** | Quels logiciels ont une faille connue ? |
+| **Configuration Assessment** | Quels réglages sont trop permissifs ? |
+
+<Capture img="wazuh/15-agent" alt="Page de la machine agent01" />
+
+**Configuration Assessment** compare la machine à un guide public, le CIS. Notre Debian tout neuf obtient 41 %. Ne cherchez pas 100 % : lisez les contrôles échoués, et appliquez ceux que vous comprenez.
+
+<Capture img="wazuh/17-reglages" alt="Résultat du contrôle des réglages : 76 réussis, 106 échoués" />
+
+## 7. S'exercer sans danger
+
+Ces trois exercices se font sur **votre propre machine**, contre elle-même.
+
+### Des connexions SSH ratées
+
+<Etapes>
+1. Sur `agent01`, essayez six fois de vous connecter avec un compte qui n'existe pas. L'adresse est celle de la machine elle-même.
+
+   ```bash
+   for i in 1 2 3 4 5 6; do ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new intrus@10.10.10.36; done
+   ```
+
+   <Capture img="wazuh/19-echecs-ssh" alt="Six connexions refusées" />
+
+2. Attendez une à deux minutes, ouvrez **Threat Hunting**, puis **Findings**.
+
+   <Capture img="wazuh/16-chasse" alt="Résumé des constats de la machine" clic={[13.2, 9.9]} />
+
+3. Chaque essai apparaît : « Failed authentication attempt - intrus ». La loupe à gauche montre l'adresse d'origine.
+
+   <Capture img="wazuh/20-constats" alt="Liste des connexions ratées" clic={[2, 73.8]} />
+</Etapes>
+
+### Un fichier modifié
+
+L'agent surveille déjà `/etc`, `/boot` et les programmes. Ajoutons un dossier à vous.
+
+<Etapes>
+1. Créez le dossier et un fichier d'essai.
+
+   ```bash
+   sudo mkdir -p /srv/important
+   echo 'version 1' | sudo tee /srv/important/tarifs.txt
+   sudo nano /var/ossec/etc/ossec.conf
+   ```
+
+2. Sous `<directories>/boot</directories>`, ajoutez ces lignes. `whodata` retient qui a fait la modification, `report_changes` retient le texte modifié.
+
+   ```xml title="/var/ossec/etc/ossec.conf"
+   <directories whodata="yes" report_changes="yes">/srv/important</directories>
+   <whodata>
+     <provider>ebpf</provider>
+   </whodata>
+   ```
+
+   <Capture img="wazuh/21-ossec" alt="Le dossier ajouté dans ossec.conf" />
+
+3. Redémarrez l'agent, attendez la fin du relevé (« scan ended »), puis modifiez le fichier.
+
+   ```bash
+   sudo systemctl restart wazuh-agent
+   sudo grep 6009 /var/ossec/logs/ossec.log
+   echo 'version 2' | sudo tee -a /srv/important/tarifs.txt
+   ```
+
+   <Capture img="wazuh/22-modifier" alt="Le fichier est modifié" />
+
+4. Dans **File Integrity Monitoring → Findings**, cliquez sur la loupe de la ligne.
+
+   <Capture img="wazuh/23-fichier" alt="Constat de modification du fichier" clic={[2, 73.8]} />
+
+5. Lisez `file.diff` (la ligne ajoutée), `process.name` (le programme) et, plus bas, `user.name` (la personne).
+
+   <Capture img="wazuh/24-detail" alt="Détail : texte ajouté, programme et date" />
+</Etapes>
+
+<Aside type="caution">Avec `report_changes`, le texte modifié est copié sur le serveur. Ne l'activez pas sur un dossier qui contient des mots de passe.</Aside>
+
+### Un logiciel vulnérable
+
+<Etapes>
+1. Ouvrez **Vulnerability Detection**. La première analyse attend le téléchargement de la base : un petit quart d'heure après l'installation dans notre essai.
+
+   <Capture img="wazuh/25-vulnerabilites" alt="791 vulnérabilités listées" />
+
+2. L'onglet **Inventory** donne le paquet, la version et la raison. « No fixed version yet » veut dire qu'aucune correction n'existe encore.
+
+   <Capture img="wazuh/26-inventaire" alt="Inventaire des vulnérabilités par paquet" />
+
+3. Corrigez avec les mises à jour. Notre machine était à jour, mais gardait un ancien noyau : 300 lignes venaient de lui. Vérifiez d'abord avec `uname -r` que vous ne retirez pas le noyau utilisé, et remplacez la version par la vôtre.
+
+   ```bash
+   sudo apt update && sudo apt full-upgrade
+   uname -r
+   dpkg -l 'linux-image*' | grep ^ii
+   sudo apt purge linux-image-6.12.117+deb13-amd64
+   ```
+
+   <Capture img="wazuh/27-purge" alt="Ancien noyau retiré" />
+
+4. L'inventaire est relevé toutes les heures, ou au redémarrage de l'agent, puis envoyé dans les cinq minutes. La liste passe de 791 à 491.
+
+   <Capture img="wazuh/28-apres" alt="491 vulnérabilités après le ménage" />
+</Etapes>
+
+Ces nombres font peur, mais beaucoup de lignes concernent un même paquet, ou une faille difficile à utiliser. Traitez d'abord les niveaux *critical* et *high* des services ouverts sur le réseau.
+
+## 8. Recevoir un e-mail
+
+<Etapes>
+1. Menu **Explore → Notifications → Email senders → Create SMTP sender**. Indiquez l'adresse d'envoi et votre serveur d'e-mail, puis **Create**.
+
+   <Capture img="wazuh/30-expediteur" alt="Expéditeur des e-mails" clic={[94.4, 71.8]} />
+
+   Notre essai utilise un serveur local sans chiffrement. Pour un vrai fournisseur, choisissez **STARTTLS** (port 587) ou **SSL/TLS** (port 465), et enregistrez le compte comme indiqué plus bas.
+
+2. **Channels → Create channel** : type **Email**, l'expéditeur, le destinataire. Cliquez sur **Send test message**.
+
+   <Capture img="wazuh/31-canal" alt="Canal d'e-mail" clic={[82.8, 95.9]} />
+
+3. Le message de réussite cache le bouton **Create** : fermez-le avec la croix, puis créez le canal.
+
+   <Capture img="wazuh/32-canal-test" alt="Message de test envoyé" clic={[96.9, 90.7]} />
+
+4. **Explore → Alerting → Monitors → Create monitor**. Donnez un nom et gardez **Per query monitor**.
+
+   <Capture img="wazuh/33-moniteur" alt="Nouveau moniteur" clic={[5.3, 42]} />
+
+5. Index : tapez `wazuh-findings-v5-system-activity` puis Entrée. Champ de temps : `@timestamp`.
+
+   <Capture img="wazuh/34-donnees" alt="Index et champ de temps du moniteur" />
+
+6. Durée : **5 minutes**. Filtre : `event.action` **is** `authentication-failure`.
+
+   <Capture img="wazuh/35-filtre" alt="Filtre sur les connexions ratées" />
+
+7. **Add trigger** : condition **IS ABOVE** `5`.
+
+   <Capture img="wazuh/36-declencheur" alt="Déclencheur au-dessus de cinq échecs" />
+
+8. **Add notification** : choisissez le canal, et limitez à un message toutes les 10 minutes. Terminez par **Create**.
+
+   <Capture img="wazuh/37-notification" alt="Notification par e-mail avec limite" />
+
+9. Refaites l'exercice SSH avec huit essais. L'alerte s'affiche et le message part, moins de deux minutes après dans notre essai.
+
+   <Capture img="wazuh/38-alerte" alt="Alerte active" />
+</Etapes>
+
+Pour un fournisseur avec mot de passe, enregistrez le compte sur le serveur. `courrier` est le nom de l'expéditeur. Lancez ces deux commandes l'une après l'autre : chacune demande une valeur, qui ne s'affiche pas.
+
+```bash
+sudo /usr/share/wazuh-indexer/bin/opensearch-keystore add opensearch.notifications.core.email.courrier.username
+```
+
+```bash
+sudo /usr/share/wazuh-indexer/bin/opensearch-keystore add opensearch.notifications.core.email.courrier.password
+```
+
+Rendez ensuite le fichier lisible à l'indexeur, sinon il ne redémarre pas :
+
+```bash
+sudo chown root:wazuh-indexer /etc/wazuh-indexer/opensearch.keystore
+sudo chmod 640 /etc/wazuh-indexer/opensearch.keystore
+sudo systemctl restart wazuh-indexer
+```
+
+Nous avons vérifié ces commandes, mais pas l'envoi par un vrai fournisseur.
+
+## 9. Bloquer automatiquement
+
+L'agent peut fermer la porte à une adresse pendant quelques minutes.
+
+<Aside type="danger" title="Vous pouvez vous enfermer dehors">
+Ce blocage ne compte pas les essais : **un seul échec suffit**, même une faute de frappe. Avant de l'activer, excluez l'adresse de votre PC, gardez une durée courte, et assurez-vous d'avoir la console de la machine.
+</Aside>
+
+<Etapes>
+1. Sur chaque agent, ajoutez vos adresses de confiance dans le bloc `<active-response>`, puis redémarrez l'agent. Le serveur Wazuh est toujours exclu.
+
+   ```xml title="/var/ossec/etc/ossec.conf"
+   <active-response>
+     <disabled>no</disabled>
+     <allowlist>10.10.10.50</allowlist>
+   ```
+
+2. **Explore → Active Responses → Create active response**. Programme `block-ip`, type **Stateful**, 180 secondes, emplacement **Local**.
+
+   <Capture img="wazuh/40-reponse" alt="Réponse de blocage de trois minutes" clic={[94.4, 96]} />
+
+3. Créez un moniteur de type **Active Response monitor**, chaque minute, sur le même index que l'alerte.
+
+   <Capture img="wazuh/41-moniteur-blocage" alt="Moniteur de blocage" />
+
+4. Requête : `event.action` **is** `authentication-failure`.
+
+   <Capture img="wazuh/42-requete" alt="Requête du blocage" />
+
+5. **Add trigger**, choisissez la requête, puis **Add active response** et votre réponse. Terminez par **Create**.
+
+   <Capture img="wazuh/43-action" alt="Action de blocage" />
+</Etapes>
+
+Pour l'essai, la machine se bloque elle-même. Un seul échec a suffi, et l'adresse a été refusée une minute après :
+
+<Capture img="wazuh/45-bloque" alt="Adresse bloquée, connexion impossible" />
+
+Trois minutes plus tard, le blocage est levé tout seul :
+
+<Capture img="wazuh/46-debloque" alt="Blocage puis déblocage dans le journal" />
+
+Une fois l'adresse dans `allowlist`, l'agent refuse de la bloquer et l'écrit :
+
+<Capture img="wazuh/47-exclu" alt="Blocage ignoré pour une adresse exclue" />
+
+**Bloqué par erreur ?** Attendez la fin du délai, ou redémarrez l'agent depuis la console : `sudo systemctl restart wazuh-agent` annule les blocages en cours. Pour tout arrêter, ouvrez le moniteur et cliquez sur **Disable**.
+
+## 10. Durée de conservation et disque
+
+Par défaut, les constats sont effacés 90 jours après la **rotation** de leur index, qui n'a lieu qu'à 20 Go ou 200 millions de lignes. Sur un petit réseau, ce seuil n'arrive jamais : **tout est gardé sans limite**.
+
+Pour une vraie limite, créez votre règle. Ne modifiez pas les règles fournies : elles sont réécrites à chaque démarrage.
+
+<Etapes>
+1. **Indexer management → Index Management → State management policies → Create policy**, puis **JSON editor**.
+
+   <Capture img="wazuh/50-politiques" alt="Règles de conservation" clic={[91.1, 15.4]} />
+
+2. Nommez-la `constats-90-jours`, collez ce texte, puis **Create**.
+
+   ```json
+   {
+     "policy": {
+       "description": "Constats : nouvel index chaque semaine, effacement 90 jours après sa création.",
+       "default_state": "hot",
+       "states": [
+         {
+           "name": "hot",
+           "actions": [
+             { "rollover": { "min_index_age": "7d", "min_primary_shard_size": "20gb" } }
+           ],
+           "transitions": [
+             { "state_name": "delete", "conditions": { "min_index_age": "90d" } }
+           ]
+         },
+         { "name": "delete", "actions": [ { "delete": {} } ], "transitions": [] }
+       ],
+       "ism_template": [
+         { "index_patterns": [".ds-wazuh-findings-v5-*"], "priority": 1 }
+       ]
+     }
+   }
+   ```
+
+   <Capture img="wazuh/51-politique" alt="Règle de 90 jours" />
+
+3. Appliquez-la aux index existants : **Policy managed indexes → Change policy**. Tapez `.ds-wazuh-findings-v5-`, l'étoile s'ajoute seule. Choisissez la règle, puis **Change**.
+
+   <Capture img="wazuh/52-changer" alt="Changement de règle" clic={[92.4, 93.6]} />
+</Etapes>
+
+Le changement prend 10 à 15 minutes. Ne redémarrez pas le serveur pendant ce temps. Nous avons vérifié que la règle est bien appliquée, pas l'effacement lui-même, qui demande 90 jours.
+
+Surveillez la place avec `df -h /`.
+
+## 11. Votre propre nom (FQDN)
+
+But : ouvrir `https://wazuh.exemple.fr` sans avertissement. Le DNS et l'obtention du certificat sont expliqués dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+<Etapes>
+1. Copiez sur le serveur le certificat complet (`wazuh-complet.pem`) et sa clé (`wazuh.key`). Gardez les anciens fichiers, puis installez les vôtres.
+
+   ```bash
+   sudo cp -a /etc/wazuh-dashboard/certs/dashboard.pem /etc/wazuh-dashboard/certs/dashboard-key.pem /root/
+   sudo install -m 640 -o root -g wazuh-dashboard wazuh-complet.pem /etc/wazuh-dashboard/certs/dashboard.pem
+   sudo install -m 640 -o root -g wazuh-dashboard wazuh.key /etc/wazuh-dashboard/certs/dashboard-key.pem
+   sudo systemctl restart wazuh-dashboard
+   rm wazuh.key
+   ```
+
+   <Capture img="wazuh/60-certificat" alt="Certificat installé" />
+
+2. Patientez une minute. « Not ready yet » est normal pendant le démarrage.
+
+   <Capture img="wazuh/61-demarrage" alt="Le tableau de bord démarre" />
+</Etapes>
+
+### Derrière un reverse proxy
+
+Si vous avez déjà un [reverse proxy](/services/reverse-proxy/), laissez le certificat d'origine sur Wazuh, faites pointer le nom vers le proxy, et renvoyez vers `https`, `10.10.10.35`, port `443`. Avec Nginx :
+
+```nginx title="/etc/nginx/conf.d/wazuh.conf"
+server {
+    listen 443 ssl;
+    server_name wazuh.exemple.fr;
+
+    ssl_certificate     /etc/nginx/certs/wazuh-complet.pem;
+    ssl_certificate_key /etc/nginx/certs/wazuh.key;
+
+    location / {
+        proxy_pass https://10.10.10.35;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffer_size 16k;
+        proxy_buffers 4 32k;
+        client_max_body_size 50m;
+    }
+}
+```
+
+Le proxy ne sert qu'à la page web. **Les agents doivent joindre directement le serveur** sur le port 1517. Si le nom mène au proxy, utilisez pour eux l'adresse `10.10.10.35` ou un second nom, choisi dans `-as` à l'installation.
+
+<Aside type="note">Nous avons testé la connexion à travers Nginx avec un certificat fait maison. Ni Let's Encrypt, qui exige un vrai domaine, ni Nginx Proxy Manager n'ont été testés avec Wazuh.</Aside>
+
+## 12. Sauvegarder
+
+Copier les fichiers ne suffit pas : les constats se sauvegardent par un **instantané** de l'indexeur. Ce script fait les deux.
+
+```bash
+sudo nano /usr/local/sbin/sauve-wazuh.sh
+```
+
+```bash title="/usr/local/sbin/sauve-wazuh.sh"
+#!/bin/bash
+# Sauvegarde complète d'un serveur Wazuh tout-en-un
+set -euo pipefail
+umask 077
+date=$(date +%F_%H-%M)
+dossier=/root/sauvegardes/$date
+mkdir -p "$dossier"
+trap 'systemctl start wazuh-manager' EXIT
+
+copier() {
+  for chemin in "$@"; do
+    if [ -e "$chemin" ]; then rsync -aR "$chemin" "$dossier"; fi
+  done
+}
+
+# 1. Comptes et droits de l'indexeur
+/usr/share/wazuh-indexer/bin/indexer-security-init.sh \
+  --options "-backup /etc/wazuh-indexer/wazuh-indexer-security -icl -nhnv" > /dev/null
+
+# 2. Constats et événements
+motdepasse=$(grep '^WAZUH_INDEXER_ADMIN_PASSWORD=' /etc/wazuh-indexer/export/credentials.env | cut -d= -f2-)
+api() { curl -sS --fail -k -K - "$@" <<< "user = \"admin:$motdepasse\""; }
+api -X PUT "https://127.0.0.1:9200/_snapshot/local" -H 'Content-Type: application/json' \
+  -d '{"type":"fs","settings":{"location":"/var/lib/wazuh-indexer/backup"}}' > /dev/null
+api -X PUT "https://127.0.0.1:9200/_snapshot/local/$date?wait_for_completion=true" \
+  | grep -o '"state":"[A-Z]*"'
+
+# 3. Réglages, certificats et liste des agents
+systemctl stop wazuh-manager
+copier /etc/wazuh-manager/ /var/wazuh-manager/api/configuration/ \
+  /var/wazuh-manager/queue/{db,tasks,keystore,authd}/ /var/wazuh-manager/data/
+systemctl start wazuh-manager
+copier /etc/wazuh-indexer/ /etc/wazuh-dashboard/ /var/lib/wazuh-indexer/backup/
+
+# 4. Une seule archive
+tar -C /root/sauvegardes -czf "/root/sauvegardes/wazuh-$date.tar.gz" "$date"
+rm -rf "$dossier"
+ls -lh /root/sauvegardes
+```
+
+```bash
+sudo chmod 700 /usr/local/sbin/sauve-wazuh.sh
+sudo /usr/local/sbin/sauve-wazuh.sh
+```
+
+<Capture img="wazuh/65-sauvegarde" alt="Archive de sauvegarde créée" />
+
+Une minute et 544 Mo dans notre essai. Pendant l'arrêt du manager, les agents gardent leurs événements et les envoient ensuite. Ne redémarrez pas un agent à ce moment-là : dans notre essai, un événement en attente a été perdu.
+
+Les instantanés restent aussi dans `/var/lib/wazuh-indexer/backup` et finissent par occuper de la place. Effacez les anciens dans **Index Management → Snapshots**.
+
+<Aside type="danger">L'archive contient les clés et les mots de passe de Wazuh. Copiez-la sur une autre machine, dans un endroit chiffré, puis effacez les anciennes archives.</Aside>
+
+Nous avons relu l'archive et restauré un index de constats sous un autre nom. La remise en route complète sur un nouveau serveur n'a pas été testée : suivez la [procédure officielle](https://documentation.wazuh.com/current/backup-guide/restoring/index.html), avec le même nom et les mêmes adresses. Si le serveur est une VM Proxmox, une [sauvegarde de la VM](/proxmox/sauvegardes/) est plus simple à restaurer.
+
+## 13. Mettre à jour
+
+- **Le système** : `sudo apt update && sudo apt full-upgrade`, comme d'habitude.
+- **Wazuh** : l'installateur n'ajoute aucun dépôt, donc `apt` ne le met pas à jour. La version 5.0.0 est la première de la série et aucune mise à jour n'existait pendant notre essai : **cette étape n'est pas testée**. Lisez les [notes de version](https://documentation.wazuh.com/current/release-notes/index.html), et sauvegardez avant.
+- **L'ordre** : le serveur d'abord, les agents ensuite. Un agent ne doit jamais être plus récent que le serveur.
+- **Les agents** : dans **Agents management → Summary**, un agent en retard porte la mention **Outdated**. Son menu **Actions** propose **Upgrade**.
+- **Depuis Wazuh 4** : il n'y a pas de mise à jour sur place. Il faut installer un serveur 5 neuf et suivre le [guide de migration](https://documentation.wazuh.com/current/migration-guide/index.html).
+
+## Si ça ne marche pas
+
+- **« Error » dans des cadres, « Data too large » ou « Internal Server Error ».** L'indexeur manque de mémoire. Cliquez sur **Refresh**. Si cela revient, donnez plus de mémoire à la machine, puis augmentez la part de Java, fixée à l'installation. Mettez un quart de la mémoire, deux fois la même valeur : `-Xms2g` et `-Xmx2g` pour 8 Go.
+
+  ```bash
+  sudo nano /etc/wazuh-indexer/jvm.options
+  sudo systemctl restart wazuh-indexer
+  ```
+
+  <Capture img="wazuh/70-memoire" alt="Erreur de mémoire de l'indexeur" />
+
+- **« Not ready yet » après cinq minutes.** Vérifiez les trois services : `systemctl status wazuh-indexer wazuh-manager wazuh-dashboard`.
+- **L'agent ne se connecte pas.** Lisez `sudo tail /var/ossec/logs/ossec.log`. Vérifiez que le nom du serveur répond, que le port 1517 est ouvert, et que le jeton a moins d'un jour.
+- **Aucun constat.** Attendez deux minutes, puis élargissez la période en haut à droite.
+- **Aucune vulnérabilité.** La base se télécharge encore. Cherchez « CVE feed fully loaded » : `sudo grep 'CVE feed' /var/wazuh-manager/logs/wazuh-manager.log`.
+- **Aucun e-mail.** Refaites **Send test message** dans le canal, puis regardez les colonnes **Active** et **Errors** du moniteur.
+- **Mot de passe admin perdu.** `sudo grep ^WAZUH_INDEXER_ADMIN_PASSWORD= /etc/wazuh-indexer/export/credentials.env`
