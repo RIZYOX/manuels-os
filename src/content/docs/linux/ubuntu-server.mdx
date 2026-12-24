@@ -2,7 +2,7 @@
 title: Installer Ubuntu Server 26.04
 description: Installation LTS, réseau avec Netplan et différences avec Debian.
 ---
-import { Fiche, Ecran, Etapes, Aside } from '@c';
+import { Fiche, Capture, Etapes, Aside } from '@c';
 
 <Fiche hote="ubuntu01" ip="10.10.10.27" version="Ubuntu Server 26.04.1 LTS" niveau={1} vm="2 cœurs, 2 Go, 25 Go"
   prerequis={[['Clé USB ou VM','/commencer/cle-usb/']]}
@@ -12,31 +12,111 @@ Prenez toujours une version **LTS** : elle reçoit cinq ans de mises à jour. Le
 
 ## 1. Installer
 
-L'installateur est en mode texte : flèches pour se déplacer, <kbd>Espace</kbd> pour cocher, <kbd>Entrée</kbd> pour valider.
+L'installateur est en mode texte : flèches pour se déplacer, <kbd>Espace</kbd> pour cocher, <kbd>Entrée</kbd> pour valider. Il mélange le français et l'anglais : c'est normal.
 
 <Etapes>
-1. Langue et clavier **French**.
+1. Démarrez sur l'image et validez **Try or Install Ubuntu Server**.
 
-2. Type d'installation : **Ubuntu Server**. La version *minimized* retire des outils dont vous aurez besoin.
+   <Capture img="ubuntu/01-menu" alt="Menu de démarrage" clic={[21.1, 18.0]} />
 
-3. Réseau : sélectionnez la carte, puis **Edit IPv4 → Manual**.
+2. Choisissez **Français**.
 
-   <Ecran genre="texte" titre="Edit ens18 IPv4 configuration" champs={[['Subnet','10.10.10.0/24'],['Address','10.10.10.27'],['Gateway','10.10.10.1'],['Name servers','10.10.10.1']]} boutons={['*Save','Cancel']} />
+   <Capture img="ubuntu/02-langue" alt="Choix de la langue" clic={[28.1, 25.1]} />
 
-4. Disque : **Use an entire disk**, avec LVM.
+3. Le clavier est déjà en français : **Terminé**.
 
-   <Aside type="caution" title="Le piège du disque à moitié utilisé">Sur un grand disque, l'installateur ne donne qu'une partie de l'espace à `/`. Dans le résumé, éditez `ubuntu-lv` et mettez la taille maximale.</Aside>
+   <Capture img="ubuntu/03-clavier" alt="Choix du clavier" clic={[50.0, 95.1]} />
 
-5. Profil : votre nom, `ubuntu01`, `adminlab` et un mot de passe.
+4. Gardez **Ubuntu Server**. La version *minimized* retire des outils dont vous aurez besoin.
 
-6. Cochez **Install OpenSSH server**. Vous pouvez importer directement vos clés depuis GitHub.
+   <Capture img="ubuntu/04-type" alt="Type d'installation" clic={[50.0, 95.1]} />
 
-7. Ne cochez aucun *snap*, puis redémarrez.
+5. Réseau : ouvrez votre carte, puis **Edit IPv4**. Pour rester en DHCP, passez directement à l'étape 8.
+
+   <Capture img="ubuntu/05-carte" alt="Menu de la carte réseau" clic={[36.6, 19.1]} />
+
+6. Choisissez **Manuel**.
+
+   <Capture img="ubuntu/06-manuel" alt="Méthode manuelle" clic={[41.3, 51.0]} />
+
+7. Remplissez l'adresse, puis **Sauvegarder** et **Terminé**. Le premier champ attend le réseau entier, avec son `/24`.
+
+   <Capture img="ubuntu/07-ipv4" alt="Adresse 10.10.10.27" clic={[49.6, 69.1]} />
+
+8. Laissez le proxy vide.
+
+   <Capture img="ubuntu/08-proxy" alt="Page du proxy" clic={[50.0, 95.1]} />
+
+9. Attendez `This mirror location passed tests`, puis **Terminé**.
+
+   <Capture img="ubuntu/09-miroir" alt="Test du miroir" clic={[50.0, 95.1]} />
+
+10. Gardez **Utiliser un disque entier** avec LVM.
+
+    <Capture img="ubuntu/10-disque" alt="Choix du disque" clic={[50.0, 95.1]} />
+
+11. **Le piège :** `/` ne reçoit qu'une partie du disque, ici 10 Go sur 18.
+
+    <Capture img="ubuntu/11-resume" alt="Résumé du stockage, 10 Go pour /" />
+
+12. Descendez sur `ubuntu-lv`, puis **Edit**.
+
+    <Capture img="ubuntu/12-edit" alt="Menu Edit de ubuntu-lv" clic={[63.7, 51.1]} />
+
+13. Recopiez la taille maximale affichée, puis **Sauvegarder**.
+
+    <Capture img="ubuntu/13-taille" alt="Taille maximale" clic={[50.0, 63.3]} />
+
+14. `/` occupe maintenant tout l'espace. **Terminé**.
+
+    <Capture img="ubuntu/14-plein" alt="Tout l'espace pour /" clic={[50.0, 93.1]} />
+
+15. Confirmez avec **Continuer** : c'est ici que le disque est effacé.
+
+    <Capture img="ubuntu/15-confirmer" alt="Confirmation avant effacement" clic={[50.0, 61.1]} />
+
+16. Entrez votre nom, `ubuntu01`, `adminlab` et un mot de passe.
+
+    <Capture img="ubuntu/16-profil" alt="Profil adminlab" clic={[50.0, 97.1]} />
+
+17. Laissez **Skip for now** pour Ubuntu Pro.
+
+    <Capture img="ubuntu/17-pro" alt="Ubuntu Pro ignoré" clic={[50.0, 95.1]} />
+
+18. Cochez **Installer le serveur OpenSSH** avec <kbd>Espace</kbd>. *Import SSH key* récupère vos clés publiques depuis GitHub.
+
+    <Capture img="ubuntu/18-ssh" alt="Serveur OpenSSH coché" clic={[11.3, 11.1]} />
+
+19. Ne cochez aucun *snap*. <kbd>Tab</kbd> amène sur **Terminé**.
+
+    <Capture img="ubuntu/19-snaps" alt="Liste des snaps" clic={[50.0, 95.1]} />
+
+20. L'installation démarre. À la fin, elle ajoute les correctifs de sécurité : cette partie est la plus longue.
+
+    <Capture img="ubuntu/20-copie" alt="Installation en cours" />
+
+21. Choisissez **Redémarrer maintenant**.
+
+    <Capture img="ubuntu/21-fin" alt="Installation terminée" clic={[50.0, 97.1]} />
+
+22. À ce message, retirez la clé ou l'ISO, puis <kbd>Entrée</kbd>.
+
+    <Capture img="ubuntu/21b-support" alt="Demande de retirer le support" />
+
+23. Connectez-vous avec `adminlab`.
+
+    <Capture img="ubuntu/22-connexion" alt="Premier démarrage" />
 </Etapes>
 
 ## 2. Changer l'adresse plus tard
 
-Ubuntu utilise **Netplan**. L'indentation compte : des espaces, jamais de tabulations.
+Ubuntu utilise **Netplan**, qui fusionne tous les fichiers de `/etc/netplan`. Mettez de côté celui de l'installateur, sinon ses réglages (DHCP) s'ajoutent aux vôtres :
+
+```bash
+sudo mv /etc/netplan/00-installer-config.yaml /root/
+```
+
+Créez ensuite le vôtre avec `sudo nano /etc/netplan/01-lab.yaml`. L'indentation compte : des espaces, jamais de tabulations.
 
 ```yaml title="/etc/netplan/01-lab.yaml"
 network:
@@ -58,7 +138,15 @@ sudo chmod 600 /etc/netplan/01-lab.yaml
 sudo netplan try
 ```
 
-`netplan try` annule tout au bout de deux minutes si vous ne confirmez pas : parfait à distance. S'il existe un fichier `50-cloud-init.yaml`, supprimez-le et empêchez son retour :
+<Capture img="ubuntu/25-try" alt="netplan try attend une confirmation" />
+
+Appuyez sur <kbd>Entrée</kbd> pour garder le réglage. Sans réponse, `netplan try` revient à l'ancienne adresse au bout de deux minutes : parfait à distance. Votre fichier reste pourtant en place : corrigez-le avant de redémarrer.
+
+Vérifiez avec `ip -br a`, `ip route` et `resolvectl dns` :
+
+<Capture img="ubuntu/26-ip" alt="Nouvelle adresse active" />
+
+Sur une image *cloud* toute prête, le fichier s'appelle `50-cloud-init.yaml` et revient à chaque démarrage. Supprimez-le et empêchez son retour :
 
 ```bash
 echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-sans-reseau.cfg
@@ -67,10 +155,14 @@ sudo rm /etc/netplan/50-cloud-init.yaml
 
 ## 3. Récupérer l'espace oublié
 
+Si vous avez laissé la taille proposée à l'installation, agrandissez `/` sans redémarrer :
+
 ```bash
 sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
 df -h /
 ```
+
+<Capture img="ubuntu/23-lvm" alt="La partition passe de 9,8 à 18 Go" />
 
 ## 4. Ce qui change par rapport à Debian
 
