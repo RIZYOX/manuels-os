@@ -1,52 +1,148 @@
 ---
 title: Préparer une clé USB
-description: Télécharger une ISO, vérifier qu'elle est intacte et créer une clé qui démarre.
+description: Télécharger une ISO, vérifier qu'elle est intacte et créer une clé qui démarre, avec Rufus ou Ventoy.
 ---
-import { Ecran, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Capture, Etapes, Aside, Tabs, TabItem } from '@c';
 
 À faire pour chaque machine **physique**. Pour une machine virtuelle, l'ISO suffit : pas besoin de clé.
 
-<Aside type="caution">La clé sera entièrement effacée. Prenez-en une de 8 Go ou plus, sans rien d'important dessus.</Aside>
+<Aside type="caution">La clé sera entièrement effacée. Prenez-en une de 8 Go ou plus, sans rien d'important dessus, et débranchez vos autres clés et disques USB.</Aside>
+
+<Aside title="Ce qui change sur un vrai PC">
+Les captures viennent de machines virtuelles, avec une clé USB virtuelle de 8 Go. Chez vous :
+
+- la clé porte le nom de sa marque, pas « QEMU » ni « NO_LABEL » ;
+- la copie dure plus ou moins longtemps selon la clé et le port ;
+- le menu de démarrage a l'aspect choisi par la marque du PC, et s'ouvre avec une touche différente (tableau plus bas).
+</Aside>
 
 ## 1. Vérifier l'ISO
 
-Chaque site officiel publie une empreinte SHA-256 à côté du téléchargement. Si la vôtre est identique, le fichier est complet et n'a pas été modifié. Remplacez le nom de l'exemple par celui de votre fichier, qui contient le numéro exact de version.
+<Etapes>
+1. Téléchargez l'ISO sur le site officiel. Ici, Debian : [debian.org/CD/netinst](https://www.debian.org/CD/netinst/).
 
-<Tabs syncKey="poste">
-<TabItem label="Windows">
-```powershell
-Get-FileHash .\debian-13-amd64-netinst.iso -Algorithm SHA256
-```
-</TabItem>
-<TabItem label="Linux">
-```bash
-sha256sum debian-13-amd64-netinst.iso
-```
-</TabItem>
-<TabItem label="macOS">
-```bash
-shasum -a 256 debian-13-amd64-netinst.iso
-```
-</TabItem>
-</Tabs>
+   <Capture img="cle-usb/01-iso" alt="Page de téléchargement de Debian, fichier netinst.iso" clic={[11.8,75.3]} />
+
+2. Au même endroit, ouvrez le fichier **SHA256SUMS**. Il donne l'empreinte de chaque ISO.
+
+   <Capture img="cle-usb/02-empreintes" alt="Fichier SHA256SUMS : une empreinte par ISO" />
+
+3. Calculez l'empreinte de votre fichier. Remplacez le nom par le vôtre.
+
+   <Tabs syncKey="poste">
+   <TabItem label="Windows">
+   ```powershell
+   cd ~\Downloads
+   Get-FileHash .\debian-13.8.0-amd64-netinst.iso | Format-List
+   ```
+   </TabItem>
+   <TabItem label="Linux">
+   ```bash
+   sha256sum debian-13.8.0-amd64-netinst.iso
+   ```
+   </TabItem>
+   <TabItem label="macOS">
+   ```bash
+   shasum -a 256 debian-13.8.0-amd64-netinst.iso
+   ```
+   </TabItem>
+   </Tabs>
+
+   <Capture img="cle-usb/03-controle" alt="Empreinte calculée par Get-FileHash dans PowerShell" legende="Comparez avec la ligne du site. Majuscules ou minuscules, peu importe." />
+</Etapes>
+
+Empreintes identiques : le fichier est complet et n'a pas été modifié. Sinon, supprimez-le et téléchargez-le de nouveau.
 
 ## 2. Écrire la clé
 
 <Tabs>
 <TabItem label="Rufus (une ISO)">
-Le plus simple sous Windows : [rufus.ie](https://rufus.ie/).
+Le plus simple sous Windows.
 
-<Ecran titre="Rufus" champs={[['Périphérique','Votre clé USB'],['Type de démarrage','debian-13-amd64-netinst.iso'],['Schéma de partition','GPT'],['Système de destination','UEFI (non CSM)']]} boutons={['*DÉMARRER','FERMER']} legende="Pour Proxmox, Rufus propose un mode : choisissez « Image DD »." />
+<Etapes>
+1. Ouvrez [rufus.ie](https://rufus.ie/fr/). **N'appuyez pas sur les gros « Télécharger ici »** : ce sont des publicités.
+
+   <Capture img="cle-usb/04-rufus-site" alt="Site de Rufus, avec deux publicités « Télécharger ici »" legende="Le grand bloc du haut et celui de droite sont des publicités." />
+
+2. Descendez jusqu'au tableau **Téléchargement** et prenez la première ligne.
+
+   <Capture img="cle-usb/05-rufus-telecharger" alt="Tableau des versions de Rufus" clic={[15.9,29.8]} />
+
+3. Clic droit sur le fichier, **Propriétés**, onglet **Signatures numériques** : le nom doit être **Akeo Consulting**.
+
+   <Capture img="cle-usb/06-signature" alt="Signature numérique d'Akeo Consulting" />
+
+4. Lancez Rufus. S'il propose de chercher les mises à jour, répondez comme vous voulez. Vérifiez que **Périphérique** montre bien votre clé, puis cliquez sur **SÉLECTION**.
+
+   <Capture img="cle-usb/07-rufus" alt="Fenêtre de Rufus avec la clé de 8 Go" clic={[82.5,23.5]} />
+
+5. Choisissez l'ISO, puis **Ouvrir**.
+
+   <Capture img="cle-usb/08-choisir-iso" alt="Choix de l'ISO de Debian" clic={[73.5,85.5]} />
+
+6. Laissez les réglages proposés et cliquez sur **DÉMARRER**.
+
+   <Capture img="cle-usb/09-pret" alt="Rufus prêt : schéma MBR, destination BIOS ou UEFI" clic={[61.8,79.4]} legende="« MBR » et « BIOS ou UEFI » : cette clé démarre sur les PC anciens et récents. Les deux ont été essayés." />
+
+7. Gardez **mode Image ISO (Recommandé)**, puis **OK**. Pour Proxmox, prenez plutôt **Image DD**.
+
+   <Capture img="cle-usb/10-mode-iso" alt="Choix entre le mode ISO et le mode DD" clic={[69.1,67.4]} />
+
+8. Rufus peut demander de télécharger des fichiers de démarrage (Grub, puis Syslinux) : **Oui**.
+
+   <Capture img="cle-usb/11-grub" alt="Rufus propose de télécharger Grub" clic={[43.9,71]} />
+
+9. Dernier avertissement : tout ce qui est sur la clé sera détruit. Relisez le nom de la clé, puis **OK**.
+
+   <Capture img="cle-usb/12-avertissement" alt="Avertissement avant effacement de la clé" clic={[61.8,51.2]} />
+
+10. La barre verte affiche **PRÊT** : c'est fini. Fermez Rufus.
+
+    <Capture img="cle-usb/13-termine" alt="Rufus a terminé" />
+
+11. Dans **Ce PC**, clic droit sur la clé, **Éjecter**, puis débranchez-la.
+
+    <Capture img="cle-usb/14-ejecter" alt="Éjecter la clé depuis l'explorateur" clic={[45.5,37.9]} />
+</Etapes>
 </TabItem>
 <TabItem label="Ventoy (plusieurs ISO)">
-[Ventoy](https://www.ventoy.net/) s'installe une fois sur la clé. Ensuite, vous copiez simplement vos ISO dessus et vous choisissez au démarrage. Idéal pour garder Windows, Debian et Proxmox sur la même clé.
+Ventoy s'installe une fois. Ensuite, vous copiez vos ISO sur la clé comme de simples fichiers, et vous choisissez au démarrage. Idéal pour garder Windows, Debian et Proxmox ensemble.
+
+<Etapes>
+1. Sur la [page des versions de Ventoy](https://github.com/ventoy/Ventoy/releases), section **Assets**, prenez le fichier qui finit par **windows.zip**.
+
+   <Capture img="cle-usb/15-ventoy-site" alt="Fichiers de Ventoy sur GitHub" clic={[13.7,88.8]} />
+
+2. Le programme n'est pas signé. Vérifiez donc l'empreinte, et comparez-la à celle affichée sur la même ligne du site.
+
+   ```powershell
+   cd ~\Downloads
+   Get-FileHash .\ventoy-1.1.19-windows.zip | Format-List
+   ```
+
+3. Décompressez l'archive et lancez **Ventoy2Disk.exe**. Vérifiez la clé dans **Device**, puis **Install**.
+
+   <Capture img="cle-usb/16-ventoy" alt="Ventoy2Disk avec la clé de 8 Go" clic={[30.7,78.8]} />
+
+4. Ventoy prévient deux fois que la clé sera effacée : **Oui**, puis encore **Oui**.
+
+   <Capture img="cle-usb/17-ventoy-efface" alt="Avertissement d'effacement de Ventoy" clic={[61.3,73.1]} />
+
+5. « Congratulations! » : la clé est prête.
+
+   <Capture img="cle-usb/18-ventoy-fini" alt="Installation de Ventoy réussie" />
+
+6. Ouvrez la clé **Ventoy** et copiez-y vos ISO. Attendez la fin de la copie, puis éjectez la clé.
+
+   <Capture img="cle-usb/19-ventoy-iso" alt="L'ISO de Debian copiée sur la clé Ventoy" />
+</Etapes>
 </TabItem>
 <TabItem label="Linux (dd)">
 Repérez d'abord la clé avec `lsblk`. Une erreur de lettre efface le mauvais disque.
 
 ```bash
 lsblk -o NAME,SIZE,MODEL,TRAN
-sudo dd if=debian-13-amd64-netinst.iso of=/dev/sdX bs=4M status=progress conv=fsync
+sudo dd if=debian-13.8.0-amd64-netinst.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 </TabItem>
 </Tabs>
@@ -55,7 +151,7 @@ sudo dd if=debian-13-amd64-netinst.iso of=/dev/sdX bs=4M status=progress conv=fs
 
 <Etapes>
 1. Branchez la clé et allumez la machine.
-2. Appuyez plusieurs fois sur la touche du menu de démarrage.
+2. Appuyez plusieurs fois sur la touche du menu de démarrage. Elle peut varier d'un modèle à l'autre.
 
    | Marque | Menu de démarrage | BIOS |
    |---|---|---|
@@ -66,11 +162,46 @@ sudo dd if=debian-13-amd64-netinst.iso of=/dev/sdX bs=4M status=progress conv=fs
    | MSI | F11 | Suppr |
    | Gigabyte | F12 | Suppr |
 
-3. Choisissez la ligne qui commence par **UEFI:** suivie du nom de la clé.
+3. Choisissez la ligne **UEFI** qui porte le nom de la clé ou le mot **USB**.
+
+   <Capture img="cle-usb/20-choix-demarrage" alt="Menu de démarrage UEFI d'une machine virtuelle" clic={[45,37.7]} legende="Le menu d'une machine virtuelle. Sur un vrai PC, l'aspect change mais le principe est le même." />
+
+4. Avec Ventoy, choisissez l'ISO, puis **Boot in normal mode**. Avec Rufus, cette étape n'existe pas.
+
+   <Capture img="cle-usb/26-ventoy-menu" alt="Menu de Ventoy : une ligne par ISO" />
+   <Capture img="cle-usb/27-mode-normal" alt="Ventoy : démarrer en mode normal" />
+
+5. Le menu de Debian s'affiche : la clé fonctionne.
+
+   <Capture img="cle-usb/21-menu-debian" alt="Menu de l'installateur Debian 13" />
+   <Capture img="cle-usb/22-installateur" alt="Premier écran de l'installateur : choix de la langue" legende="La suite est dans la fiche Installer Debian." />
 </Etapes>
+
+Suite : [Installer Debian](/linux/debian-installation/).
+
+## Ventoy et le Secure Boot
+
+La clé Rufus a démarré directement avec le Secure Boot actif. Celle de Ventoy affiche d'abord une erreur. C'est normal, et à faire **une seule fois par PC** :
+
+<Etapes>
+1. Sur **Verification failed**, appuyez sur Entrée, puis tout de suite sur une touche : vous avez 10 secondes.
+
+   <Capture img="cle-usb/23-secure-boot" alt="Erreur Security Violation au premier démarrage de Ventoy" />
+
+2. Choisissez **Enroll key from disk**, puis **VTOYEFI**, puis **ENROLL_THIS_KEY_IN_MOKMANAGER.cer**.
+
+   <Capture img="cle-usb/24-cle-ventoy" alt="Choix du certificat de Ventoy" />
+
+3. **Continue**, puis **Yes**, puis **Reboot**. Le menu de Ventoy apparaît.
+
+   <Capture img="cle-usb/25-confirmer" alt="Confirmer l'ajout de la clé avec Yes" />
+</Etapes>
+
+<Aside>Ce choix dit au PC de faire confiance à tout ce que Ventoy a signé. Ne le faites que sur vos propres machines.</Aside>
 
 ## Si ça ne marche pas
 
 - **La clé n'apparaît pas.** Désactivez le démarrage rapide (*Fast Boot*) dans le BIOS et essayez un port USB 2.
-- **« Secure Boot violation ».** Debian, Ubuntu, Windows et Proxmox démarrent avec le Secure Boot. OPNsense non : désactivez-le pour lui.
+- **« Security Violation ».** Avec Ventoy, voyez juste au-dessus. Debian, Ubuntu, Windows et Proxmox démarrent avec le Secure Boot. OPNsense non : désactivez-le pour lui.
 - **Écran noir après le menu.** Recréez la clé avec un autre outil, puis vérifiez de nouveau l'empreinte de l'ISO.
+- **Windows propose de « formater » la clé.** Refusez : c'est une clé écrite en mode DD, Windows ne sait pas la lire.

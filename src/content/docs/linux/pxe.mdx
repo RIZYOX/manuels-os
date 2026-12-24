@@ -1,0 +1,368 @@
+---
+title: Installer par le réseau (PXE)
+description: Démarrer et installer des machines sans clé USB, avec dnsmasq sur Debian 13, à la main ou de façon automatique.
+---
+import { Fiche, Capture, Schema, Echange, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="pxe01" ip="10.10.10.35" version="dnsmasq 2.91, installateur Debian 13" niveau={3} vm="1 cœur, 1 Go, 10 Go"
+  prerequis={[['Debian avec IP fixe','/linux/debian-installation/#5-mettre-une-ip-fixe']]}
+  sources={[['Manuel de dnsmasq','https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html'],['Installer Debian par le réseau','https://www.debian.org/releases/trixie/amd64/ch04s05.fr.html'],['Preseed','https://www.debian.org/releases/trixie/amd64/apb.fr.html']]} />
+
+<Aside type="danger" title="Jamais un deuxième DHCP chez vous">
+Ce serveur distribue des adresses. Branché sur le réseau de la maison, il entre en conflit avec votre box et coupe Internet à tout le monde. Deux solutions :
+
+- un **réseau séparé** (VLAN ou bridge du lab) sans autre DHCP : suivez la fiche dans l'ordre ;
+- un réseau qui a **déjà un DHCP** : utilisez le [mode proxy](#8-un-dhcp-existe-déjà), qui ne donne aucune adresse.
+</Aside>
+
+<Schema titre="Qui donne quoi" noeuds={[
+  {id:'c',c:0,l:0,t:'PC sans système',s:'démarre par le réseau',k:'externe'},
+  {id:'p',c:1,l:0,t:'pxe01',s:'DHCP et TFTP'},
+  {id:'d',c:1,l:1,t:'deb.debian.org',s:'paquets officiels',k:'reseau'},
+]} liens={[['p','c','menu'],['c','d','paquets']]} />
+
+<Echange titre="Le démarrage, pas à pas" gauche="PC" droite="pxe01" messages={[
+  ['>','DHCP','une adresse et un fichier ?'],
+  ['<','DHCP','10.10.10.36, bootnetx64.efi'],
+  ['>','TFTP','envoie-moi ce fichier'],
+  ['<','TFTP','GRUB, menu, noyau Debian'],
+]} />
+
+Tout a été testé en machines virtuelles, sur un VLAN coupé du reste. Ce VLAN n'a pas Internet : les paquets venaient d'une copie locale du dépôt officiel, placée en `10.10.10.1`. Chez vous, cette adresse est simplement votre routeur.
+
+## 1. Installer dnsmasq
+
+Un seul petit programme fait le DHCP, le DNS et l'envoi des fichiers (TFTP).
+
+```bash
+sudo apt update
+sudo apt install -y dnsmasq
+sudo systemctl stop dnsmasq
+```
+
+<Capture img="pxe/01-installer" alt="Installation du paquet dnsmasq" />
+
+## 2. Télécharger les fichiers de démarrage
+
+```bash
+sudo mkdir -p /srv/tftp
+cd /srv/tftp
+B=https://deb.debian.org/debian/dists/trixie/main/installer-amd64/current/images
+sudo wget -q $B/netboot/netboot.tar.gz $B/SHA256SUMS
+grep ' ./netboot/netboot.tar.gz' SHA256SUMS | sed 's|./netboot/||' | sha256sum -c
+sudo tar xzf netboot.tar.gz
+```
+
+<Capture img="pxe/02-fichiers" alt="Archive netboot vérifiée puis décompressée" legende="« Réussi » : l'archive est intacte." />
+
+Ajoutez ce lien. Sans lui, les PC en UEFI s'arrêtent avant le menu :
+
+```bash
+sudo ln -s debian-installer/amd64/grubx64.efi /srv/tftp/grubx64.efi
+ls -l /srv/tftp
+```
+
+<Capture img="pxe/03-lien" alt="Contenu de /srv/tftp avec le lien grubx64.efi" legende="Le fichier preseed.cfg arrive à l'étape 5." />
+
+## 3. Configurer dnsmasq
+
+Trouvez le nom de votre carte avec `ip -br a`, puis :
+
+```bash
+sudo nano /etc/dnsmasq.d/pxe.conf
+```
+
+```ini title="/etc/dnsmasq.d/pxe.conf"
+# Une seule carte : celle du lab
+interface=ens18
+bind-interfaces
+
+# Adresses et nom de domaine
+domain=exemple.fr
+dhcp-range=10.10.10.100,10.10.10.199,12h
+dhcp-option=option:router,10.10.10.1
+dhcp-option=option:dns-server,10.10.10.35
+host-record=pxe01.exemple.fr,10.10.10.35
+
+# Fichiers de démarrage, selon le type de PC
+enable-tftp
+tftp-root=/srv/tftp
+dhcp-match=set:bios,option:client-arch,0
+dhcp-match=set:uefi,option:client-arch,7
+dhcp-match=set:uefi,option:client-arch,9
+dhcp-boot=tag:bios,pxelinux.0
+dhcp-boot=tag:uefi,debian-installer/amd64/bootnetx64.efi
+log-dhcp
+```
+
+<Capture img="pxe/04-dnsmasq" alt="Fichier pxe.conf ouvert dans nano" />
+
+| Réglage | Rôle |
+|---|---|
+| `interface` et `bind-interfaces` | N'écouter que sur cette carte. **Ne les oubliez pas** |
+| `dhcp-range` | Les adresses à distribuer, pour 12 heures |
+| `client-arch` | Le PC annonce son type : 0 pour un BIOS, 7 ou 9 pour un UEFI |
+| `dhcp-boot` | Le fichier à démarrer selon ce type |
+
+## 4. Écrire le menu
+
+Le premier choix ne fait rien d'autre que démarrer le disque. Il part tout seul après 15 secondes : personne n'efface une machine par accident. Les textes sont sans accents, car ces menus les affichent mal.
+
+<Tabs>
+<TabItem label="PC en UEFI">
+```bash
+sudo nano /srv/tftp/debian-installer/amd64/grub/grub.cfg
+```
+
+```text title="/srv/tftp/debian-installer/amd64/grub/grub.cfg"
+set default=0
+set timeout=15
+
+menuentry 'Ne rien installer, demarrer sur le disque' {
+  if search --no-floppy --set=root --file /EFI/debian/shimx64.efi; then
+    chainloader /EFI/debian/shimx64.efi
+  elif search --no-floppy --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi; then
+    chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+  else
+    exit
+  fi
+}
+menuentry 'Debian 13 : installation normale' {
+  linux  /debian-installer/amd64/linux --- quiet
+  initrd /debian-installer/amd64/initrd.gz
+}
+menuentry 'Debian 13 : AUTOMATIQUE, EFFACE LE DISQUE' {
+  linux  /debian-installer/amd64/linux auto=true priority=critical url=tftp://10.10.10.35/preseed.cfg --- quiet
+  initrd /debian-installer/amd64/initrd.gz
+}
+```
+
+<Capture img="pxe/05-menu-uefi" alt="Menu UEFI ouvert dans nano" />
+</TabItem>
+<TabItem label="PC anciens (BIOS)">
+Remplacez le fichier d'origine, qui est un simple lien :
+
+```bash
+sudo rm /srv/tftp/pxelinux.cfg/default
+sudo nano /srv/tftp/pxelinux.cfg/default
+```
+
+```text title="/srv/tftp/pxelinux.cfg/default"
+path debian-installer/amd64/boot-screens/
+default debian-installer/amd64/boot-screens/vesamenu.c32
+prompt 0
+timeout 150
+menu title Installer par le reseau
+
+label disque
+  menu label Ne rien installer, demarrer sur le disque
+  menu default
+  localboot 0
+label normale
+  menu label Debian 13 : installation normale
+  kernel debian-installer/amd64/linux
+  append initrd=debian-installer/amd64/initrd.gz --- quiet
+label auto
+  menu label Debian 13 : AUTOMATIQUE, EFFACE LE DISQUE
+  kernel debian-installer/amd64/linux
+  append initrd=debian-installer/amd64/initrd.gz auto=true priority=critical url=tftp://10.10.10.35/preseed.cfg --- quiet
+```
+
+<Capture img="pxe/06-menu-bios" alt="Menu BIOS ouvert dans nano" />
+</TabItem>
+</Tabs>
+
+## 5. Préparer l'installation automatique
+
+Un fichier **preseed** répond à toutes les questions de l'installateur. Fabriquez d'abord l'empreinte du mot de passe :
+
+```bash
+openssl passwd -6
+```
+
+<Capture img="pxe/07-mot-de-passe" alt="Empreinte du mot de passe créée par openssl" />
+
+```bash
+sudo nano /srv/tftp/preseed.cfg
+```
+
+Collez l'empreinte à la place de `COLLEZ_ICI` :
+
+```text title="/srv/tftp/preseed.cfg"
+# Langue, clavier, réseau
+d-i debian-installer/locale string fr_FR.UTF-8
+d-i keyboard-configuration/xkb-keymap select fr(latin9)
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string debian
+d-i netcfg/get_domain string exemple.fr
+
+# Dépôt officiel
+d-i mirror/country string manual
+d-i mirror/http/hostname string deb.debian.org
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+
+# Compte : pas de root, un utilisateur avec sudo
+d-i passwd/root-login boolean false
+d-i passwd/user-fullname string adminlab
+d-i passwd/username string adminlab
+d-i passwd/user-password-crypted password COLLEZ_ICI
+
+# Heure
+d-i clock-setup/utc boolean true
+d-i time/zone string Europe/Paris
+
+# Disque : tout effacer, une seule partition
+d-i partman-auto/method string regular
+d-i partman-auto/choose_recipe select atomic
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+
+# Logiciels
+tasksel tasksel/first multiselect standard, ssh-server
+popularity-contest popularity-contest/participate boolean false
+
+# Démarrage et fin
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/bootdev string default
+d-i finish-install/reboot_in_progress note
+```
+
+<Capture img="pxe/08-preseed" alt="Fichier preseed.cfg ouvert dans nano" />
+
+<Aside type="caution" title="Ce fichier est public">TFTP n'a pas de mot de passe : toute machine du réseau peut lire cette empreinte. Mettez un mot de passe provisoire, et changez-le avec `passwd` à la première connexion.</Aside>
+
+## 6. Démarrer le service
+
+```bash
+sudo dnsmasq --test
+sudo systemctl enable dnsmasq
+sudo systemctl restart dnsmasq
+sudo ss -lnup | grep dnsmasq
+```
+
+<Capture img="pxe/09-ports" alt="dnsmasq écoute sur les ports 53, 67 et 69" legende="Port 67 (DHCP) : une seule ligne, avec le nom de la bonne carte. 10.10.10.1 est une adresse ajoutée pour nos essais." />
+
+Si `ufw` est actif :
+
+```bash
+sudo ufw allow 53
+sudo ufw allow 67/udp
+sudo ufw allow 69/udp
+```
+
+## 7. Installer une machine
+
+<Etapes>
+1. Allumez le PC et ouvrez son menu de démarrage ([la touche selon la marque](/commencer/cle-usb/#3-démarrer-dessus)). Choisissez la ligne **PXE IPv4**, **Network** ou **LAN**.
+
+   <Capture img="pxe/10-demarrage" alt="Menu de démarrage : UEFI PXEv4" legende="Le menu d'une machine virtuelle. Sur un vrai PC, activez d'abord « Network boot » ou « PXE » dans le BIOS s'il n'apparaît pas." />
+
+2. Le menu arrive par le réseau. Prenez **installation normale** pour répondre vous-même aux questions, ou **AUTOMATIQUE** pour tout laisser faire.
+
+   <Tabs>
+   <TabItem label="PC en UEFI">
+   <Capture img="pxe/11-menu" alt="Menu GRUB reçu par le réseau" />
+   </TabItem>
+   <TabItem label="PC anciens (BIOS)">
+   <Capture img="pxe/12-menu-bios" alt="Menu reçu par le réseau sur un PC en BIOS" />
+   </TabItem>
+   </Tabs>
+
+3. En automatique, il n'y a plus rien à faire. Le PC redémarre seul à la fin.
+
+   <Capture img="pxe/13-automatique" alt="Installation automatique en cours" legende="Moins de 4 minutes dans nos essais, avec les paquets sur place. Comptez plus avec Internet." />
+
+   En installation normale, on retrouve les écrans de la fiche [Installer Debian](/linux/debian-installation/).
+
+   <Capture img="pxe/16-normale" alt="Installation normale : choix de la langue" />
+
+4. Connectez-vous avec `adminlab` et votre mot de passe.
+
+   <Capture img="pxe/14-connexion" alt="Première connexion : web02.exemple.fr, Secure Boot actif" legende="Le Secure Boot est resté actif du début à la fin." />
+</Etapes>
+
+Sur le serveur, on suit tout dans le journal :
+
+```bash
+sudo journalctl -u dnsmasq -o cat | grep -E 'DHCP(DISC|OFF|REQ|ACK)|envoy'
+```
+
+<Capture img="pxe/15-journal" alt="Journal de dnsmasq : adresse donnée, puis fichiers envoyés" />
+
+## 8. Un DHCP existe déjà
+
+Votre box ou votre routeur garde les adresses. pxe01 ajoute seulement « voici le fichier de démarrage ». C'est le **proxy DHCP**. Il **remplace** le fichier de l'étape 3 :
+
+```bash
+sudo rm /etc/dnsmasq.d/pxe.conf
+sudo nano /etc/dnsmasq.d/pxe-proxy.conf
+```
+
+```ini title="/etc/dnsmasq.d/pxe-proxy.conf"
+# Une seule carte, et pas de DNS
+interface=ens18
+bind-interfaces
+port=0
+
+# Le DHCP existe déjà : on ne distribue AUCUNE adresse
+dhcp-range=10.10.10.0,proxy
+log-dhcp
+
+# On ajoute seulement les fichiers de démarrage
+enable-tftp
+tftp-root=/srv/tftp
+pxe-service=x86PC,"Installer par le reseau",pxelinux
+pxe-service=X86-64_EFI,"Installer par le reseau",debian-installer/amd64/bootnetx64.efi
+pxe-service=BC_EFI,"Installer par le reseau",debian-installer/amd64/bootnetx64.efi
+```
+
+<Capture img="pxe/18-proxy" alt="Fichier pxe-proxy.conf ouvert dans nano" legende="Le mot « proxy » est essentiel. Mettez l'adresse de votre réseau, qui finit par .0." />
+
+```bash
+sudo dnsmasq --test && sudo systemctl restart dnsmasq
+```
+
+`pxelinux` s'écrit sans `.0` : dnsmasq l'ajoute. Si `ufw` est actif, ouvrez aussi `4011/udp`.
+
+<Capture img="pxe/19-proxy-journal" alt="Journal en mode proxy : pxe01 envoie les fichiers à 10.10.10.110" legende="L'adresse 10.10.10.110 vient de l'autre DHCP. pxe01 n'a envoyé que les fichiers." />
+
+<Aside>Dans ce mode, pxe01 ne fait plus le DNS. Réservez les adresses et les noms sur le DHCP existant.</Aside>
+
+## Votre propre nom (FQDN)
+
+Remplacez `exemple.fr` par votre domaine dans `pxe.conf` et dans `preseed.cfg`. Pour qu'une machine reçoive son nom complet dès l'installation, ajoutez une ligne par machine à la fin de `pxe.conf` :
+
+```ini
+# adresse MAC de la machine, nom, adresse IP
+dhcp-host=bc:24:11:a0:e4:6b,web02,10.10.10.36
+```
+
+```bash
+sudo systemctl restart dnsmasq
+host -t A web02.exemple.fr 10.10.10.35
+```
+
+<Capture img="pxe/17-nom" alt="web02.exemple.fr répond 10.10.10.36" />
+
+L'adresse MAC est écrite dans le menu de démarrage du PC, à côté de « PXE ». Le nom donné par le DHCP passe avant celui du preseed : `hostname -f` a répondu `web02.exemple.fr` sans autre réglage. Une machine inconnue s'appellera `debian`.
+
+Pour choisir le domaine et obtenir un certificat : [Utiliser votre propre nom](/commencer/fqdn/).
+
+## Si ça ne marche pas
+
+| Ce que vous voyez | À faire |
+|---|---|
+| Pas de ligne PXE au démarrage | Activez « Network boot » ou « PXE » dans le BIOS |
+| Reste sur « Start PXE over IPv4 » | Pas de réponse DHCP : vérifiez `interface=`, le VLAN et le pare-feu |
+| « grubx64.efi » introuvable | Il manque le lien de l'étape 2 (capture ci-dessous) |
+| Le menu de démarrage revient au lieu du disque | Aucun système Debian ou Windows trouvé sur le disque |
+| Clavier américain après l'installation | Écrivez bien `fr(latin9)`. Avec `fr` seul, le réglage est ignoré sans message |
+| « Aucun module noyau trouvé » | L'archive netboot est trop vieille : refaites l'étape 2 |
+| Échec à « Choisir et installer des logiciels » | Un paquet n'a pas pu être téléchargé : vérifiez Internet et le DNS. Alt+F4 montre le détail |
+
+<Capture img="pxe/20-panne-grub" alt="Erreur TFTP : grubx64.efi non trouvé" legende="La panne exacte sans le lien : bootnetx64.efi arrive, mais grubx64.efi est cherché à la racine." />
+
+Dans le journal, trois fichiers `revocations_….efi` et `shim_certificate_0.efi` sont notés « non trouvé ». C'est normal, ils sont facultatifs.
