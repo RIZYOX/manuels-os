@@ -57,9 +57,9 @@ La règle du LAN est la plus utile : elle empêche une machine infectée de cont
 
 4. Essayez depuis un PC. La réponse doit être `0.0.0.0`.
 
-```powershell
-Resolve-DnsName ad.doubleclick.net -Server 10.10.10.1
-```
+   ```powershell
+   Resolve-DnsName ad.doubleclick.net -Server 10.10.10.1
+   ```
 </Etapes>
 
 Un site bloqué par erreur s'ajoute dans **Allowlist Domains**. Pour des statistiques par appareil et des réglages plus fins, utilisez [AdGuard Home](/services/adguard-home/).
@@ -99,9 +99,9 @@ Suricata compare le trafic à des milliers de signatures.
 
 8. Provoquez une fausse alerte, sans danger, depuis un Linux du LAN.
 
-```bash
-curl -d 'uid=0(root) gid=0(wheel)' http://10.10.10.1/
-```
+   ```bash
+   curl -d 'uid=0(root) gid=0(wheel)' http://10.10.10.1/
+   ```
 
 9. Elle apparaît dans l'onglet **Alerts**, avec l'adresse de la machine.
 

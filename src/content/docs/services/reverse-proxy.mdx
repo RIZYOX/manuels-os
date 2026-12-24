@@ -29,7 +29,7 @@ Vous avez une seule adresse publique et un seul port 443. Le reverse proxy lit l
 
 <Etapes>
 1. Chez votre fournisseur de domaine, créez un enregistrement `A` pour chaque nom, ou un joker `*.exemple.fr`, vers votre adresse publique.
-2. Sur la box et [OPNsense](/pare-feu/opnsense-configuration/#5-rendre-un-service-visible-depuis-internet), redirigez les ports TCP 80 et 443 vers `10.10.10.30`.
+2. Sur la box et [OPNsense](/pare-feu/opnsense-configuration/#6-rendre-un-service-visible-depuis-internet), redirigez les ports TCP 80 et 443 vers `10.10.10.30`.
 3. Créez un réseau Docker commun : `sudo docker network create proxy`.
 </Etapes>
 
