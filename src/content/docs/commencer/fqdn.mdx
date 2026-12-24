@@ -211,12 +211,12 @@ Ces noms mènent au reverse proxy, `10.10.10.30`. Le proxy transmet ensuite en `
 
 | Appli | Exemple de nom | Port | À régler dans l'appli |
 |---|---|---|---|
-| Jellyfin | `jellyfin.exemple.fr` | `8096` | Tableau de bord → Réseau : l'adresse du proxy dans les **proxys connus**, puis redémarrer |
+| [Jellyfin](/services/jellyfin/) | `jellyfin.exemple.fr` | `8096` | Tableau de bord → Réseau : le proxy dans **Proxies connus** et l'URI publié, puis redémarrer |
 | [Nextcloud](/services/nextcloud/#2-relier-au-reverse-proxy) | `cloud.exemple.fr` | `11000` | Le nom se choisit dans l'assistant et ne se change plus ensuite |
 | [Vaultwarden](/services/vaultwarden/#2-installer) | `coffre.exemple.fr` | `80` | `DOMAIN` dans le fichier Compose |
 | [Uptime Kuma](/services/supervision/) | `etat.exemple.fr` | `3001` | Rien |
-| Home Assistant | `maison.exemple.fr` | `8123` | Déclarer le proxy comme **proxy de confiance**, sinon « 400: Bad Request » |
-| GLPI | `glpi.exemple.fr` | `80` | L'**URL de l'application**, utilisée dans les liens des e-mails |
+| [Home Assistant](/services/home-assistant/) | `maison.exemple.fr` | `8123` | Réseau → Serveur HTTP → **Proxy inverse** : faire confiance au proxy, sinon « 400: Bad Request » |
+| [GLPI](/services/glpi/) | `glpi.exemple.fr` | `80` | L'**URL de l'application**, utilisée dans les liens des e-mails |
 
 [Pelican](/services/pelican-panel/) a son propre serveur web et ses certificats : suivez son guide. Le nom du panneau se change avec `p:environment:setup --url`.
 
@@ -230,8 +230,8 @@ Ces interfaces donnent la main sur tout le réseau. Créez le nom **seulement da
 | [TrueNAS](/services/truenas/) | `nas.exemple.fr` | `10.10.10.50` | **Système → Réseau → Configuration réseau → Paramètres** : *Nom d'hôte* et *Domaine* |
 | [OPNsense](/pare-feu/opnsense-configuration/) | `fw01.exemple.fr` | `10.10.10.1` | **System → Settings → General**. Pour un autre nom, ajoutez-le dans **Administration → Alternate Hostnames** |
 | [AdGuard Home](/services/adguard-home/) | `dns01.exemple.fr` | `10.10.10.21` | Rien |
-| Zabbix | `zabbix.exemple.fr` | Celle de sa machine | **Administration → General → Other** : *Frontend URL* |
-| Guacamole | `bureau.exemple.fr` | Celle de sa machine | Rien, mais ajoutez `/guacamole/` à la fin. Derrière Nginx, il faut `proxy_buffering off;` |
+| [Zabbix](/services/zabbix/) | `zabbix.exemple.fr` | Celle de sa machine | **Administration → Général → Autres** : *URL du serveur* |
+| [Guacamole](/services/guacamole/) | `bureau.exemple.fr` | Celle de sa machine | `WEBAPP_CONTEXT=ROOT` dans le fichier Compose, pour ne pas avoir à taper `/guacamole/` |
 
 <Aside type="tip" title="Un vrai certificat, même pour l'interne">Votre navigateur affiche une alerte sur ces interfaces, car leur certificat d'origine n'est signé par personne de connu. Proxmox sait obtenir un certificat Let's Encrypt par validation DNS, sans ouvrir de port : **Datacenter → ACME** pour le compte et le module DNS, puis **Certificates** dans le menu du serveur. TrueNAS le fait aussi, dans **Identifiants → Certificats**.</Aside>
 
