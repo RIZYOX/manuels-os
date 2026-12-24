@@ -1,0 +1,292 @@
+---
+title: Parc et tickets (GLPI)
+description: Inventaire automatique des machines et suivi des demandes, dans une seule page web.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="GLPI 12.0, MariaDB 11.8" niveau={2} vm="2 cœurs, 2 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Documentation GLPI','https://glpi-project.org/documentation/'],['Image Docker','https://hub.docker.com/r/glpi/glpi'],['GLPI Agent','https://glpi-agent.readthedocs.io/']]} />
+
+GLPI répond à deux questions : **quelles machines avons-nous** et **qui a demandé quoi**. Un petit agent installé sur chaque poste remplit l'inventaire tout seul.
+
+<Schema titre="L'agent envoie, GLPI range" noeuds={[
+  {id:'a',c:0,l:0,t:'GLPI Agent',s:'sur chaque machine',k:'service'},
+  {id:'g',c:1,l:0,t:'GLPI',s:'inventaire et tickets'},
+  {id:'d',c:2,l:0,t:'MariaDB',s:'données',k:'stock'},
+]} liens={[['a','g','inventaire'],['g','d']]} />
+
+## 1. Installer
+
+```bash
+sudo mkdir -p /opt/glpi && cd /opt/glpi
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/glpi/compose.yaml"
+services:
+  glpi:
+    image: glpi/glpi:12.0.3
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      GLPI_DB_HOST: db
+      GLPI_DB_PORT: 3306
+      GLPI_DB_NAME: glpi
+      GLPI_DB_USER: glpi
+      GLPI_DB_PASSWORD: ${GLPI_MDP}
+      TZ: Europe/Paris
+    volumes:
+      - glpi:/var/glpi
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: glpi
+      MARIADB_USER: glpi
+      MARIADB_PASSWORD: ${GLPI_MDP}
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  glpi:
+  db:
+```
+
+```bash
+echo "GLPI_MDP=$(openssl rand -hex 24)" | sudo tee .env > /dev/null
+sudo chmod 600 .env
+sudo docker compose up -d
+```
+
+<Capture img="services2/gl01" alt="Images téléchargées et conteneurs GLPI démarrés" />
+
+GLPI crée sa base tout seul au premier démarrage. Comptez une minute avant d'ouvrir la page.
+
+## 2. Première connexion
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:8080`. Identifiant `glpi`, mot de passe `glpi`.
+
+   <Capture img="services2/gl02" alt="Connexion à GLPI" clic={[50, 87.6]} />
+
+2. Le bandeau orange rappelle que les quatre comptes d'origine ont un mot de passe connu de tous. Les chiffres affichés sont une démonstration : **Disable demonstration** les retire.
+
+   <Capture img="services2/gl03" alt="Tableau de bord au premier démarrage" />
+
+3. En haut à droite, ouvrez le menu de votre compte, puis **My settings**. Dans **Language**, choisissez **Francais**, puis **Save** en bas de page.
+
+   <Capture img="services2/gl04" alt="Choix du français" clic={[30.5, 37.5]} />
+
+4. Sur la même page, tout en bas, cliquez sur **Modifier le mot de passe**.
+
+   <Capture img="services2/gl05" alt="Bouton Modifier le mot de passe" clic={[29.1, 84.1]} />
+
+5. GLPI redemande le mot de passe actuel avant tout réglage sensible.
+
+   <Capture img="services2/gl06" alt="Confirmation d'identité" clic={[61.1, 75.4]} />
+
+6. Saisissez l'ancien, puis deux fois le nouveau.
+
+   <Capture img="services2/gl07" alt="Nouveau mot de passe" clic={[67.7, 70.6]} />
+</Etapes>
+
+### Français et bonne heure pour tous
+
+GLPI compte en heure universelle tant que les fuseaux horaires ne sont pas activés : vos tickets auraient une ou deux heures de retard. Activez-les :
+
+```bash
+cd /opt/glpi
+MDP=$(sudo docker compose logs db | sed -n "s/.*GENERATED ROOT PASSWORD: //p")
+sudo docker compose exec db mariadb -uroot -p"$MDP" -e "GRANT SELECT ON mysql.time_zone_name TO 'glpi'@'%'"
+sudo docker compose exec glpi /var/www/glpi/bin/console database:enable_timezones
+```
+
+<Capture img="services2/gl23" alt="Fuseaux horaires activés" />
+
+<Etapes>
+1. **Configuration → Générale → Valeurs par défaut** : mettez la langue sur **Francais**.
+
+   <Capture img="services2/gl08" alt="Langue par défaut" clic={[44.5, 39.4]} />
+
+2. Plus bas sur la page, choisissez le fuseau **Europe/Paris**, puis **Sauvegarder**.
+
+   <Capture img="services2/gl23b" alt="Fuseau horaire par défaut" clic={[81, 59.5]} />
+</Etapes>
+
+## 3. Remplacer les comptes d'origine
+
+<Etapes>
+1. **Administration → Utilisateurs** : cochez `post-only`, `tech` et `normal`, puis **Actions**. Gardez `glpi` et `glpi-system`.
+
+   <Capture img="services2/gl09" alt="Comptes d'origine sélectionnés" clic={[24.4, 12.9]} />
+
+2. Choisissez **Mettre à la corbeille**, puis **Envoyer**.
+
+   <Capture img="services2/gl10" alt="Mise à la corbeille" clic={[50, 23.4]} />
+
+3. Il reste votre compte et celui du système.
+
+   <Capture img="services2/gl11" alt="Comptes restants" />
+
+4. Le **+** en haut de la page crée un compte. Remplissez l'identifiant et le nom.
+
+   <Capture img="services2/gl12" alt="Nouveau compte" />
+
+5. Plus bas, dans **Habilitation**, choisissez son profil : **Technician** traite les tickets, **Self-Service** ne fait que les créer.
+
+   <Capture img="services2/gl13" alt="Choix du profil" clic={[74.5, 45.5]} />
+
+6. Donnez un mot de passe, puis **Ajouter**.
+
+   <Capture img="services2/gl14" alt="Mot de passe du nouveau compte" clic={[92.4, 91.3]} />
+</Etapes>
+
+## 4. Inventorier les machines
+
+<Etapes>
+1. **Administration → Inventaire** : activez l'inventaire. Il est coupé par défaut.
+
+   <Capture img="services2/gl15" alt="Activation de l'inventaire" clic={[56.3, 43.3]} />
+
+2. **Authentification des agents** est obligatoire. Choisissez **Authentification basique**, avec un identifiant et un mot de passe réservés aux agents.
+
+   <Capture img="services2/gl17" alt="Identifiants des agents" />
+
+3. **Sauvegarder**, tout en bas.
+
+   <Capture img="services2/gl18" alt="Enregistrement des réglages" clic={[91.6, 94.4]} />
+</Etapes>
+
+### Sous Linux
+
+```bash
+curl -fLO https://github.com/glpi-project/glpi-agent/releases/download/1.22/glpi-agent-1.22-linux-installer.pl
+sudo perl glpi-agent-1.22-linux-installer.pl --install --server=http://10.10.10.30:8080/ --user=agent --password=Lab-demo-2026 --runnow
+sudo journalctl -u glpi-agent -n 6 --no-pager
+```
+
+La ligne *New inventory* confirme l'envoi. Ensuite, l'agent recommence une fois par jour.
+
+<Capture img="services2/gl16" alt="Agent installé et inventaire envoyé" />
+
+### Sous Windows
+
+Prenez `GLPI-Agent-1.22-x64.msi` sur [la page officielle](https://github.com/glpi-project/glpi-agent/releases). Dans une console administrateur :
+
+```powershell
+msiexec /i GLPI-Agent-1.22-x64.msi /quiet SERVER="http://10.10.10.30:8080/" USER="agent" PASSWORD="Lab-demo-2026" RUNNOW=1
+```
+
+Pour tout un domaine, déployez ce fichier avec [une GPO](/windows/gpo/). Cette partie Windows suit la documentation, elle n'a pas été rejouée dans notre labo.
+
+### Voir le résultat
+
+<Etapes>
+1. **Parc → Ordinateurs** : la machine est là, avec son système et son processeur.
+
+   <Capture img="services2/gl19" alt="Ordinateur remonté par l'agent" clic={[24.8, 23.1]} />
+
+2. Ouvrez-la : logiciels, volumes et ports réseau sont déjà remplis.
+
+   <Capture img="services2/gl20" alt="Détail de l'ordinateur" />
+</Etapes>
+
+## 5. Traiter un ticket
+
+<Etapes>
+1. **Assistance → Créer un ticket** : un titre, une description, puis **Ajouter**.
+
+   <Capture img="services2/gl21" alt="Création d'un ticket" clic={[93.3, 89.6]} />
+
+2. Le technicien ouvre le ticket. La flèche à côté de **Répondre** propose **Ajouter une solution**.
+
+   <Capture img="services2/gl27" alt="Menu de réponse au ticket" clic={[54.7, 76.9]} />
+
+3. Écrivez ce qui a été fait, puis **Ajouter**.
+
+   <Capture img="services2/gl28" alt="Rédaction de la solution" clic={[42.4, 87.3]} />
+
+4. Le statut passe à **Résolu**.
+
+   <Capture img="services2/gl29" alt="Ticket résolu" />
+</Etapes>
+
+## 6. Votre propre nom (FQDN)
+
+But : ouvrir `https://glpi.exemple.fr` au lieu de l'adresse et du port. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Reliez GLPI au réseau du [reverse proxy](/services/reverse-proxy/). Dans `compose.yaml`, ajoutez une ligne au service `glpi` et un bloc à la fin :
+
+```yaml title="/opt/glpi/compose.yaml"
+services:
+  glpi:
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+```bash
+sudo docker compose up -d
+```
+
+<Etapes>
+1. Dans Nginx Proxy Manager, ajoutez un hôte : `glpi.exemple.fr` vers `http`, `glpi`, port `80`. C'est le port **interne**, pas 8080.
+
+   <Capture img="services2/gl-npm" alt="Hôte proxy pour GLPI" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : choisissez le certificat et **Forcer SSL**. Puis **Enregistrer**.
+
+   <Capture img="services2/gl-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+
+3. Dans GLPI, **Configuration → Générale** : mettez `https://glpi.exemple.fr` dans **URL de l'application**, puis **Sauvegarder**. Sans cela, les liens des e-mails mènent à `http://localhost`.
+
+   <Capture img="services2/gl24" alt="URL de l'application" />
+
+4. Ouvrez `https://glpi.exemple.fr` et connectez-vous.
+
+   <Capture img="services2/gl26" alt="GLPI ouvert par son nom" />
+</Etapes>
+
+Une fois le nom en service, retirez les deux lignes `ports:` du service `glpi`, et donnez la nouvelle adresse aux agents.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici.</Aside>
+
+## 7. Sauvegarder
+
+```bash
+sudo install -d -m 700 /var/backups/glpi
+cd /opt/glpi
+sudo docker compose exec -T db sh -c 'exec mariadb-dump -uglpi -p"$MARIADB_PASSWORD" glpi' | gzip | sudo tee /var/backups/glpi/base-$(date +%F).sql.gz > /dev/null
+sudo docker run --rm -v glpi_glpi:/s:ro -v /var/backups/glpi:/d debian:13-slim tar czf /d/fichiers-$(date +%F).tar.gz -C /s .
+sudo ls -lh /var/backups/glpi
+```
+
+<Capture img="services2/gl30" alt="Base et fichiers sauvegardés" />
+
+Le second fichier contient aussi la clé qui déchiffre les mots de passe enregistrés dans GLPI : gardez les deux ensemble. Pour restaurer la base :
+
+```bash
+sudo zcat /var/backups/glpi/base-2026-12-24.sql.gz | sudo docker compose exec -T db sh -c 'exec mariadb -uglpi -p"$MARIADB_PASSWORD" glpi'
+```
+
+## Si ça ne marche pas
+
+- **L'agent affiche « 403 Forbidden ».** L'inventaire est désactivé, ou l'authentification des agents est restée vide : la page ne garde alors pas vos réglages.
+- **Page blanche ou erreur au premier démarrage.** La base se crée encore. Suivez `sudo docker compose logs -f glpi`.
+- **Un ticket a une heure de retard.** Les fuseaux horaires ne sont pas activés (étape 2).
+- **502 par le nom, mais l'adresse IP marche.** Le conteneur n'est pas sur le réseau `proxy`, ou vous avez mis 8080 au lieu de 80.
+- **GLPI réclame une connexion sécurisée.** Vous avez forcé `session.cookie_secure` dans PHP : derrière un proxy, retirez ce réglage.
