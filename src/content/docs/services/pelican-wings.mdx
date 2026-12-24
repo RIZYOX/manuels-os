@@ -2,7 +2,7 @@
 title: Pelican Wings et serveurs de jeu
 description: Installer Wings, le relier au Panel, ouvrir les ports et créer un premier serveur.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="node01" ip="10.10.10.41" version="Pelican Wings 1.x" niveau={2} vm="4 cœurs, 8 Go ou plus, 80 Go"
   prerequis={[['Panel installé','/services/pelican-panel/']]}
@@ -33,11 +33,25 @@ Le port 80 doit arriver sur cette machine pendant la demande. Si le Panel occupe
 
 ## 3. Créer le nœud dans le Panel
 
-**Admin → Nodes → +**
+Dans l'administration : **Nœuds → +**
 
-<Ecran genre="web" url="https://panel.exemple.fr/admin/nodes/create" titre="Create Node" champs={[['Domain Name','node.exemple.fr'],['Communicate over SSL','HTTPS (SSL)'],['Port','8080'],['Display Name','node01'],['SFTP Port','2022'],['Memory','7000 MiB'],['Disk','70000 MiB']]} boutons={['*Create']} legende="Gardez environ 1 Go de mémoire pour le système." />
+<Etapes>
+1. Le nom de domaine, puis le nom affiché. *Valide* apparaît si le nom existe dans le DNS. Gardez le port `8080` et **HTTPS (SSL)**.
 
-Dans l'onglet **Configuration File**, cliquez sur **Auto Deploy Command → Standalone** et lancez la commande affichée sur `node01`. Elle contient un jeton secret : ne la partagez pas.
+   <Capture img="services/pw01-noeud" alt="Réglages de base du nœud" clic={[94.8, 73.4]} />
+
+2. Limitez la mémoire et le disque, en gardant environ 1 Go pour le système. Le **+** crée le nœud.
+
+   <Capture img="services/pw02-limites" alt="Limites du nœud" clic={[94.8, 84.9]} />
+
+3. Modifiez le nœud (crayon), onglet **Fichier de configuration**, puis **Commande de déploiement automatique**.
+
+   <Capture img="services/pw03-config" alt="Fichier de configuration" clic={[45.5, 88.6]} />
+
+4. Choisissez **Standalone** et lancez la commande sur `node01`. Elle contient un jeton secret : ne la partagez pas.
+
+   <Capture img="services/pw04-commande" alt="Commande à copier" />
+</Etapes>
 
 ## 4. Premier démarrage
 
@@ -74,7 +88,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now wings
 ```
 
-Dans le Panel, un cœur vert apparaît à côté du nœud.
+<Etapes>
+1. Dans le Panel, un cœur vert apparaît à côté du nœud.
+
+   <Capture img="services/pw05-coeur" alt="Nœud en bonne santé" />
+</Etapes>
 
 ## 5. Ouvrir les ports
 
@@ -90,15 +108,41 @@ Redirigez-les vers `10.10.10.41` sur votre pare-feu : [Destination NAT](/pare-fe
 ## 6. Créer un serveur
 
 <Etapes>
-1. **Nœud → Allocations → +** : l'adresse IP `10.10.10.41`, l'alias `jeux.exemple.fr` et les ports `25565-25575`. Derrière un NAT, mettez bien l'adresse **locale** : c'est sur elle que Wings écoute.
+1. Modifiez le nœud, puis plus bas **Allocations** et l'icône **Créer**.
 
-2. **Eggs → Import** : un *egg* est la recette d'un jeu. Trouvez-la sur [pelican.dev/eggs](https://pelican.dev/eggs) et collez son adresse.
+   <Capture img="services/pw06-allocations" alt="Allocations du nœud" clic={[30.2, 56.5]} />
 
-3. **Servers → +** : nom, propriétaire, nœud et allocation, puis l'egg et ses variables.
+2. L'adresse `10.10.10.41`, l'alias `jeux.exemple.fr` et les ports `25565-25575`, suivis de <kbd>Entrée</kbd>. Derrière un NAT, prenez bien l'adresse **locale** : c'est sur elle que Wings écoute.
 
-   <Ecran genre="web" url="https://panel.exemple.fr/admin/servers/create" titre="Create Server" champs={[['Name','Survie entre amis'],['Primary Allocation','10.10.10.41:25565'],['Egg','Paper'],['Memory','4096 MiB'],['Disk Space','15000 MiB'],['CPU','200 %']]} boutons={['*Create Server']} legende="200 % de processeur = deux cœurs entiers." />
+   <Capture img="services/pw07-ports" alt="Création des ports" clic={[19.3, 65.7]} />
 
-4. L'installation prend quelques minutes. Ouvrez ensuite la console et cliquez sur **Start**.
+3. **Serveurs → +** : nom, nœud, propriétaire et allocation principale.
+
+   <Capture img="services/pw09-serveur" alt="Informations du serveur" clic={[94.8, 84.9]} />
+
+4. Choisissez l'egg. S'il manque, importez-le depuis **Eggs**, avec son adresse trouvée sur [pelican.dev/eggs](https://pelican.dev/eggs).
+
+   <Capture img="services/pw10-egg" alt="Choix de l'egg" clic={[94.8, 146]} />
+
+5. Paper exige un **User Agent** : le nom de votre installation et un moyen de contact, demandés par le site de téléchargement.
+
+   <Capture img="services/pw11-variables" alt="Variables de l'egg" clic={[94.8, 84.8]} />
+
+6. Limitez le processeur, la mémoire et le disque. `200 %` = deux cœurs entiers.
+
+   <Capture img="services/pw12-limites" alt="Limites du serveur" />
+
+7. Plus bas, autorisez quelques **sauvegardes** : à `0`, elles sont interdites. Le **+** crée le serveur.
+
+   <Capture img="services/pw13-creer" alt="Création du serveur" clic={[94.8, 84.8]} />
+
+8. L'installation prend de quelques secondes à quelques minutes. Ouvrez ensuite la console du serveur et cliquez sur **Démarrer**.
+
+   <Capture img="services/pw15-console" alt="Console du serveur" clic={[72.9, 7]} />
+
+9. Minecraft demande d'accepter son contrat (CLUF). Lisez-le : sans accord, le serveur s'arrête.
+
+   <Capture img="services/pw16-eula" alt="Contrat de Minecraft" />
 </Etapes>
 
 ### Combien de mémoire ?
@@ -114,7 +158,23 @@ Pour les jeux, la vitesse d'un cœur compte plus que leur nombre.
 
 ## 7. Sauvegarder
 
-Les mondes sont dans `/var/lib/pelican/volumes`. Dans le Panel, **Schedules** programme une sauvegarde chaque nuit. Envoyez-les hors de la machine en réglant un stockage S3 dans les paramètres d'administration, ou sauvegardez toute la VM avec [PBS](/proxmox/sauvegardes/).
+Les mondes sont dans `/var/lib/pelican/volumes`. 
+
+<Etapes>
+1. Dans le serveur, **Planifications** : un nom, **Daily** et une heure. Décochez *Seulement lorsque le serveur est en ligne*. L'heure suit le fuseau de votre profil.
+
+   <Capture img="services/pw17-planif" alt="Planification de nuit" clic={[29.9, 96.6]} />
+
+2. Une planification vide ne fait rien : ajoutez une tâche **Créer une sauvegarde**.
+
+   <Capture img="services/pw21-tache" alt="Tâche de sauvegarde" clic={[19.3, 56]} />
+
+3. Testez avec l'icône **Run now**. Le résultat est dans **Sauvegardes**.
+
+   <Capture img="services/pw22-sauvegarde" alt="Sauvegarde réussie" />
+</Etapes>
+
+Ces copies restent sur la même machine. Envoyez-les ailleurs avec un stockage S3, dans **Avancé → Hôtes de sauvegarde**, ou sauvegardez toute la VM avec [PBS](/proxmox/sauvegardes/).
 
 ## Si ça ne marche pas
 

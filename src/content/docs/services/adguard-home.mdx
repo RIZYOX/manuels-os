@@ -2,7 +2,7 @@
 title: Bloquer la pub (AdGuard Home)
 description: Filtrer publicités et sites piégés pour toute la maison, au niveau du DNS.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="dns01" ip="10.10.10.21" version="AdGuard Home 1.x" niveau={1} vm="1 cœur, 512 Mo, 8 Go (LXC)"
   prerequis={[['Un conteneur LXC Debian','/proxmox/vm-et-conteneurs/#5-créer-un-conteneur-lxc']]}
@@ -29,25 +29,68 @@ Il se place dans `/opt/AdGuardHome`. Sur Ubuntu, libérez d'abord le port 53 : c
 
 ## 2. L'assistant
 
-Ouvrez `http://10.10.10.21:3000`.
+<Etapes>
+1. Ouvrez `http://10.10.10.21:3000`, puis **Lancez l'assistant**.
 
-<Ecran genre="web" url="http://10.10.10.21:3000" titre="AdGuard Home : configuration" champs={[["Interface web d'administration",'Toutes les interfaces, port 80'],['Serveur DNS','Toutes les interfaces, port 53'],["Nom d'utilisateur",'adminlab'],['Mot de passe','••••••••••••']]} boutons={['*Suivant']} />
+   <Capture img="services/ag01-debut" alt="Première page de l'assistant" clic={[20, 79.3]} />
+
+2. Choisissez un identifiant et un mot de passe, lisez les conditions, cochez la case, puis **Suivant**.
+
+   <Capture img="services/ag02-compte" alt="Création du compte administrateur" clic={[11.7, 79.8]} />
+
+3. Gardez les ports proposés, **80** pour l'interface et **53** pour le DNS, puis allez au bout de l'assistant.
+
+4. L'interface est maintenant sur `http://10.10.10.21`, sans `:3000`. Connectez-vous.
+
+   <Capture img="services/ag03-connexion" alt="Page de connexion" clic={[36.3, 72.6]} />
+</Etapes>
 
 ## 3. Régler
 
 <Etapes>
-1. **Paramètres → Paramètres DNS**, serveurs en amont : `https://dns.quad9.net/dns-query`, ou `10.10.10.20` si vous avez [Unbound](/linux/dns-unbound/).
+1. **Paramètres → DNS**, puis **Adresses des serveurs**.
 
-2. Avec un domaine Active Directory, ajoutez cette ligne pour que le domaine continue de marcher :
+   <Capture img="services/ag05-dns" alt="Réglages DNS" clic={[42, 40.7]} />
+
+2. Une adresse par ligne : un DNS chiffré comme `https://cloudflare-dns.com/dns-query`, ou `10.10.10.20` si vous avez [Unbound](/linux/dns-unbound/). Avec un domaine Active Directory, ajoutez la seconde ligne pour qu'il continue de marcher. **Sauvegarder**.
 
    ```text
+   https://cloudflare-dns.com/dns-query
    [/ad.exemple.fr/]10.10.10.10
    ```
 
-3. **Filtres → Listes de blocage DNS** : gardez la liste par défaut, ajoutez-en une ou deux au plus. Empiler les listes casse surtout des sites.
+   <Capture img="services/ag06-amont" alt="Adresses des serveurs en amont" clic={[32.8, 72.8]} />
 
-4. **Filtres → Réécritures DNS** pour vos noms locaux : `*.lab.exemple.fr` vers `10.10.10.30`.
+3. **Filtres → Listes de blocage** : la colonne *Règles* doit afficher un grand nombre. Si elle affiche `0`, cliquez sur **Vérifier les mises à jour**. Une ou deux listes de plus suffisent : les empiler casse surtout des sites.
+
+   <Capture img="services/ag08-listes" alt="Liste de blocage active" clic={[30, 21.3]} />
+
+4. **Filtres → Réécritures DNS → Ajouter une réécriture DNS** pour vos noms locaux.
+
+   <Capture img="services/ag10-reecriture" alt="Page des réécritures DNS" clic={[31, 24]} />
+
+5. `*.lab.exemple.fr` vers `10.10.10.30`, puis **Ajouter**. Tous ces noms mènent alors à votre [reverse proxy](/services/reverse-proxy/).
+
+   <Capture img="services/ag11-ajouter" alt="Ajout d'une réécriture" clic={[32.2, 65.3]} />
 </Etapes>
+
+### Vérifier
+
+Depuis un autre poste :
+
+```bash
+dig +short @10.10.10.21 debian.org          # une vraie adresse
+dig +short @10.10.10.21 doubleclick.net     # 0.0.0.0 : bloqué
+dig +short @10.10.10.21 nas.lab.exemple.fr  # 10.10.10.30
+```
+
+Le **Journal des requêtes** montre ce qui est bloqué, et pourquoi :
+
+<Capture img="services/ag12-journal" alt="Requêtes bloquées dans le journal" />
+
+Le tableau de bord en fait le total :
+
+<Capture img="services/ag13-tableau" alt="Tableau de bord AdGuard Home" />
 
 ## 4. L'utiliser partout
 
@@ -59,6 +102,11 @@ Pour un vrai secours, installez un deuxième AdGuard Home.
 
 ## Si ça ne marche pas
 
-- **Un site est cassé.** **Journal des requêtes** : trouvez la ligne rouge, cliquez sur **Débloquer**.
+- **Un site est cassé.** **Journal des requêtes** : cliquez sur les trois points de la ligne bloquée, puis **Ajouter à la liste blanche**.
+
+  <Capture img="services/ag12-debloquer" alt="Débloquer un domaine" clic={[33.2, 80.3]} />
+
+- **Aucune réponse, et « no addresses » dans `journalctl -u AdGuardHome`.** AdGuard ne trouve pas l'adresse de son DNS chiffré, souvent parce que le pare-feu bloque les DNS extérieurs. Dans **Serveurs DNS d'amorçage**, mettez l'adresse de votre routeur.
+- **Réponse « REFUSED ».** Le fournisseur en amont refuse vos requêtes : essayez-en un autre et cliquez sur **Tester les upstreams**.
 - **Des publicités restent sur YouTube.** Elles viennent du même serveur que les vidéos : le DNS ne peut pas les séparer. Il faut une extension de navigateur.
 - **Plus rien ne marche.** Si AdGuard s'arrête, tout le réseau perd le DNS. Mettez temporairement `9.9.9.9` dans le DHCP.

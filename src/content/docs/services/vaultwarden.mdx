@@ -2,7 +2,7 @@
 title: Mots de passe (Vaultwarden)
 description: Votre gestionnaire de mots de passe, compatible avec toutes les applications Bitwarden.
 ---
-import { Fiche, Ecran, Etapes, Aside } from '@c';
+import { Fiche, Capture, Etapes, Aside } from '@c';
 
 <Fiche hote="docker01" ip="10.10.10.30" version="Vaultwarden 1.38" niveau={2} vm="Moins de 100 Mo de mémoire"
   prerequis={[['Reverse proxy avec HTTPS','/services/reverse-proxy/']]}
@@ -57,13 +57,74 @@ Dans le reverse proxy, faites pointer `coffre.exemple.fr` vers `vaultwarden`, po
 
 ## 3. Créer votre compte, puis fermer la porte
 
+### Créer le compte
+
 <Etapes>
-1. Ouvrez `https://coffre.exemple.fr` et créez votre compte. Le mot de passe principal n'est **pas récupérable** : écrivez-le sur papier et rangez-le en lieu sûr.
-2. Activez la double authentification dans **Paramètres → Sécurité**.
-3. Passez `SIGNUPS_ALLOWED` à `"false"`, puis relancez `sudo docker compose up -d`. Les proches seront invités depuis `/admin`.
+1. Ouvrez `https://coffre.exemple.fr`, puis **Créez un compte**.
+
+   <Capture img="services/vw01-accueil" alt="Page de connexion Vaultwarden" clic={[50, 84.7]} />
+
+2. Votre adresse e-mail et votre nom, puis **Continuer**.
+
+   <Capture img="services/vw02-compte" alt="Création du compte" clic={[50, 65.4]} />
+
+3. Choisissez un mot de passe principal d'au moins 12 caractères. Il n'est **pas récupérable** : écrivez-le sur papier et rangez-le en lieu sûr. **Créez un compte**.
+
+   <Capture img="services/vw03-mdp" alt="Mot de passe principal" clic={[50, 67.7]} />
+
+4. L'extension de navigateur peut attendre : **Ajoutez la plus tard**, puis **Passer à l'application web**.
+
+   <Capture img="services/vw04-plustard" alt="Proposition d'installer l'extension" clic={[50, 73]} />
+
+5. Votre coffre est prêt. **Ajouter** crée un premier élément.
+
+   <Capture img="services/vw10-coffre" alt="Coffre vide" clic={[86.5, 6.5]} />
 </Etapes>
 
-<Ecran titre="Application Bitwarden" champs={[['Serveur','Auto-hébergé'],['URL du serveur','https://coffre.exemple.fr'],['Adresse e-mail','vous@exemple.fr']]} boutons={['*Continuer']} legende="Dans l'application ou l'extension officielle, changez le serveur avant de vous connecter." />
+### Activer la double authentification
+
+<Etapes>
+1. **Paramètres → Sécurité → Authentification à deux facteurs**. Sur la ligne *Application d'authentification*, cliquez sur **Gérer** et confirmez votre mot de passe.
+
+   <Capture img="services/vw06-2fa" alt="Fournisseurs de double authentification" clic={[91.8, 70.1]} />
+
+2. Scannez le code avec votre application, saisissez les 6 chiffres, puis **Activer**.
+
+   <Capture img="services/vw08" alt="Code QR et code de vérification" clic={[33.9, 87.5]} />
+
+3. Une coche verte apparaît. Cliquez sur **Voir le code de récupération** et notez-le sur papier : il sert si vous perdez votre téléphone.
+
+   <Capture img="services/vw09-active" alt="Double authentification active" clic={[35.7, 52.5]} />
+</Etapes>
+
+### Fermer les inscriptions
+
+Passez `SIGNUPS_ALLOWED` à `"false"` dans `compose.yaml`, puis :
+
+```bash
+cd /opt/vaultwarden
+sudo docker compose up -d
+```
+
+Vous invitez ensuite vos proches vous-même :
+
+<Etapes>
+1. Ouvrez `https://coffre.exemple.fr/admin` et saisissez le mot de passe choisi à l'étape 1, pas l'empreinte.
+
+   <Capture img="services/vw11-admin" alt="Accès à l'administration" clic={[4.6, 24.9]} />
+
+2. Onglet **Users** : saisissez l'adresse dans *Invite User*, puis **Invite**.
+
+   <Capture img="services/vw12-inviter" alt="Inviter un utilisateur" clic={[47.5, 65.3]} />
+
+3. La personne est marquée *Invited*. Elle peut maintenant créer son compte avec cette adresse.
+
+   <Capture img="services/vw13" alt="Utilisateur invité" />
+</Etapes>
+
+### Dans les applications
+
+Dans l'application ou l'extension officielle Bitwarden, choisissez le serveur **Auto-hébergé** et donnez `https://coffre.exemple.fr` **avant** de vous connecter.
 
 ## 4. Sauvegarder
 
