@@ -44,6 +44,7 @@ export const menu = [
     ['Partage de fichiers (Samba)', 'linux/samba'],
     ['Installer Ubuntu Server 26.04', 'linux/ubuntu-server'],
     ['Installer AlmaLinux ou Rocky 10', 'linux/alma-rocky'],
+    ['Installer par le réseau (PXE)', 'linux/pxe'],
     ['Régler plusieurs serveurs (Ansible)', 'linux/ansible'],
   ]),
   g('Pare-feu', [
