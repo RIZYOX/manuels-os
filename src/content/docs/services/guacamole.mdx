@@ -1,0 +1,222 @@
+---
+title: Bureaux à distance (Guacamole)
+description: Ouvrir ses bureaux Windows et ses terminaux Linux depuis un simple navigateur.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Guacamole 1.6.0, PostgreSQL 17" niveau={2} vm="1 cœur, 1 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Installation avec Docker','https://guacamole.apache.org/doc/gug/guacamole-docker.html'],['Reverse proxy','https://guacamole.apache.org/doc/gug/reverse-proxy.html']]} />
+
+Guacamole affiche vos machines dans une page web : bureau Windows (RDP), terminal Linux (SSH) ou écran VNC. Rien à installer sur le poste qui se connecte.
+
+<Schema titre="Une seule porte d'entrée" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',s:'port 8082',k:'poste'},
+  {id:'g',c:1,l:0,t:'Guacamole',s:'page web et comptes'},
+  {id:'d',c:2,l:0,t:'guacd',s:'traduit RDP, SSH, VNC'},
+  {id:'m',c:3,l:0,t:'Vos machines',s:'ports 3389 et 22',k:'service'},
+]} liens={[['n','g'],['g','d'],['d','m']]} />
+
+## 1. Installer
+
+Créez le dossier, puis demandez à l'image le fichier qui prépare la base :
+
+```bash
+sudo mkdir -p /opt/guacamole && cd /opt/guacamole
+sudo docker run --rm guacamole/guacamole:1.6.0 /opt/guacamole/bin/initdb.sh --postgresql | sudo tee initdb.sql > /dev/null
+wc -l initdb.sql
+```
+
+<Capture img="services2/gu01" alt="Fichier de base généré" />
+
+Le fichier doit compter plusieurs centaines de lignes. S'il est vide, recommencez avant de continuer.
+
+```bash
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/guacamole/compose.yaml"
+services:
+  guacamole:
+    image: guacamole/guacamole:1.6.0
+    restart: unless-stopped
+    ports:
+      - "8082:8080"
+    environment:
+      GUACD_HOSTNAME: guacd
+      POSTGRESQL_HOSTNAME: db
+      POSTGRESQL_DATABASE: guacamole
+      POSTGRESQL_USERNAME: guacamole
+      POSTGRESQL_PASSWORD: ${GUAC_MDP}
+      WEBAPP_CONTEXT: ROOT
+    depends_on: [guacd, db]
+
+  guacd:
+    image: guacamole/guacd:1.6.0
+    restart: unless-stopped
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: guacamole
+      POSTGRES_USER: guacamole
+      POSTGRES_PASSWORD: ${GUAC_MDP}
+    volumes:
+      - ./initdb.sql:/docker-entrypoint-initdb.d/initdb.sql:ro
+      - db:/var/lib/postgresql/data
+
+volumes:
+  db:
+```
+
+`WEBAPP_CONTEXT: ROOT` ouvre Guacamole à la racine, sans `/guacamole` à la fin de l'adresse.
+
+```bash
+echo "GUAC_MDP=$(openssl rand -hex 24)" | sudo tee .env > /dev/null
+sudo chmod 600 .env
+sudo docker compose up -d
+```
+
+<Capture img="services2/gu02" alt="Conteneurs démarrés" />
+
+## 2. Remplacer le compte par défaut
+
+Tout le monde connaît `guacadmin` / `guacadmin`. Faites cette étape tout de suite.
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:8082` et connectez-vous avec `guacadmin` / `guacadmin`.
+
+   <Capture img="services2/gu03" alt="Première connexion" clic={[50, 64.6]} />
+
+2. Menu en haut à droite → **Paramètres → Utilisateurs**, puis **Nouvel Utilisateur**.
+
+   <Capture img="services2/gu04" alt="Liste des utilisateurs" />
+
+3. Donnez un nom et un mot de passe long, cochez toutes les **permissions**, puis **Enregistrer**.
+
+   <Capture img="services2/gu06" alt="Permissions de l'administrateur" clic={[46.1, 95.5]} />
+
+4. Déconnectez-vous, revenez avec le nouveau compte, ouvrez **guacadmin**, puis **Supprimer**.
+
+   <Capture img="services2/gu09" alt="Suppression de guacadmin" clic={[62, 95.5]} />
+
+5. Confirmez.
+
+   <Capture img="services2/gu10" alt="Confirmation de la suppression" clic={[46.2, 56.7]} />
+
+6. Il ne reste que votre compte.
+
+   <Capture img="services2/gu11" alt="Compte par défaut supprimé" />
+</Etapes>
+
+## 3. Ajouter un serveur Linux (SSH)
+
+<Etapes>
+1. **Paramètres → Connexions → Nouvelle Connexion**. Donnez un nom et choisissez le protocole **SSH**.
+
+   <Capture img="services2/gu07" alt="Nouvelle connexion SSH" />
+
+2. Dans **Paramètres → Réseau** : adresse et port `22`. Dans **Authentification** : l'identifiant. Laissez le mot de passe vide, Guacamole le demandera à chaque fois.
+
+   <Capture img="services2/gu08" alt="Adresse et identifiant" />
+
+3. Enregistrez, revenez à l'**Accueil** et cliquez sur la connexion.
+
+   <Capture img="services2/gu13" alt="Connexions disponibles" clic={[5.5, 31.4]} />
+
+4. Tapez le mot de passe : vous êtes dans le terminal.
+
+   <Capture img="services2/gu15" alt="Terminal Linux dans le navigateur" />
+</Etapes>
+
+La rubrique **Paramètres du proxy Guacamole (guacd)** reste vide : l'adresse de la machine va plus bas, dans **Réseau**.
+
+## 4. Ajouter un bureau (RDP)
+
+Le [Bureau à distance](https://learn.microsoft.com/fr-fr/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-access) doit être activé sur la machine Windows. Ici, le test est fait sur un bureau Debian avec `xrdp`.
+
+<Etapes>
+1. Nouvelle connexion, protocole **RDP**, port `3389`. Cochez **Ignorer le certificat du serveur** si la machine utilise son certificat d'origine, et choisissez l'agencement **Français (Azerty)**.
+
+   <Capture img="services2/gu12" alt="Réglages RDP" />
+
+2. Ouvrez la connexion et identifiez-vous.
+
+   <Capture img="services2/gu16" alt="Écran de connexion du bureau" />
+
+3. Le bureau s'affiche dans l'onglet.
+
+   <Capture img="services2/gu17" alt="Bureau à distance dans le navigateur" />
+
+4. **Ctrl + Alt + Maj** ouvre le menu : presse-papiers, clavier virtuel, déconnexion.
+
+   <Capture img="services2/gu18" alt="Menu de Guacamole" />
+</Etapes>
+
+<Aside type="caution">« Ignorer le certificat » convient sur votre réseau local. À travers un réseau que vous ne maîtrisez pas, installez un vrai certificat sur la machine.</Aside>
+
+## 5. Votre propre nom (FQDN)
+
+But : ouvrir `https://bureau.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Cette page ouvre toutes vos machines : ajoutez en même temps le code à six chiffres (TOTP). Complétez le service, puis relancez avec `sudo docker compose up -d` :
+
+```yaml title="/opt/guacamole/compose.yaml"
+services:
+  guacamole:
+    environment:
+      TOTP_ENABLED: "true"
+      REMOTE_IP_VALVE_ENABLED: "true"
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+`REMOTE_IP_VALVE_ENABLED` donne à Guacamole l'adresse réelle du visiteur au lieu de celle du proxy. Sans elle, le blocage après plusieurs erreurs viserait le proxy, donc tout le monde.
+
+<Etapes>
+1. Dans [Nginx Proxy Manager](/services/reverse-proxy/), ajoutez `bureau.exemple.fr` vers `http`, `guacamole`, port `8080`. Activez **Prise en charge de WebSockets** : l'écran distant passe par là.
+
+   <Capture img="services2/gu-npm" alt="Hôte proxy avec WebSockets" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : choisissez le certificat, **Forcer SSL**, puis **Enregistrer**.
+
+   <Capture img="services2/gu-ssl" alt="Certificat de l'hôte proxy" clic={[64.5, 48.7]} />
+
+3. Ouvrez `https://bureau.exemple.fr`. À la première connexion, scannez le code avec votre application, puis tapez les six chiffres.
+
+   <Capture img="services2/gu19" alt="Activation du code à six chiffres" />
+
+4. Ouvrez une connexion pour vérifier que l'écran distant passe bien par le nom.
+
+   <Capture img="services2/gu20" alt="Terminal ouvert par le nom de domaine" />
+</Etapes>
+
+Quand tout marche, retirez les `ports:` du service `guacamole` : on ne passe plus que par HTTPS.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici. Pour un accès depuis l'extérieur, un [VPN](/pare-feu/wireguard/) reste plus sûr qu'une page ouverte à tous.</Aside>
+
+## 6. Sauvegarder
+
+```bash
+sudo install -d -m 700 /var/backups/guacamole
+cd /opt/guacamole
+sudo docker compose exec -T db pg_dump -U guacamole -Fc guacamole | sudo tee /var/backups/guacamole/base-$(date +%F).dump > /dev/null
+sudo ls -lh /var/backups/guacamole
+```
+
+<Capture img="services2/gu22" alt="Base sauvegardée" />
+
+Copiez aussi `compose.yaml` et `.env`. Si vous enregistrez des mots de passe de machines, la base les contient : gardez la sauvegarde en lieu sûr.
+
+## Si ça ne marche pas
+
+- **« Une erreur est survenue » dès la connexion.** La base est vide : `initdb.sql` manquait au premier démarrage. Sur une installation neuve seulement, effacez tout avec `sudo docker compose down -v`, puis reprenez l'étape 1.
+- **Page introuvable.** Sans `WEBAPP_CONTEXT: ROOT`, l'adresse se termine par `/guacamole/`.
+- **La connexion s'ouvre puis se ferme.** Lisez `sudo docker compose logs guacd`. Vérifiez l'adresse, le port et le pare-feu de la machine.
+- **RDP refuse tout de suite.** Essayez **Ignorer le certificat**, puis le mode de sécurité **NLA** pour Windows.
+- **Lent ou figé derrière le proxy.** Les WebSockets sont désactivés dans l'hôte proxy.
+- **Code à six chiffres refusé.** L'heure du serveur est fausse : contrôlez avec `timedatectl`.

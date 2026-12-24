@@ -61,6 +61,7 @@ export const menu = [
     ['Supervision', 'services/supervision'],
     ['Supervision d\'un parc (Zabbix)', 'services/zabbix'],
     ['Parc et tickets (GLPI)', 'services/glpi'],
+    ['Bureaux à distance (Guacamole)', 'services/guacamole'],
     ['NAS avec TrueNAS', 'services/truenas'],
   ]),
   g('Outils interactifs', [
