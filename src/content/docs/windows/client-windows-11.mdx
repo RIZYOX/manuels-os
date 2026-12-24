@@ -2,65 +2,256 @@
 title: Poste client Windows 11
 description: Installer, configurer, joindre au domaine et équiper un PC Windows 11.
 ---
-import { Fiche, Ecran, Etapes, Aside } from '@c';
+import { Fiche, Capture, Etapes, Aside } from '@c';
 
 <Fiche hote="pc-alice" ip="DHCP" version="Windows 11 Professionnel" niveau={1} vm="2 cœurs, 4 Go au moins, 64 Go, TPM 2.0"
   sources={[['Télécharger Windows 11','https://www.microsoft.com/software-download/windows11'],['Configuration requise','https://learn.microsoft.com/windows/whats-new/windows-11-requirements']]} />
 
 ## 1. Installer
 
+Créez la clé avec l'ISO officielle : [préparer une clé USB](/commencer/cle-usb/). Démarrez dessus.
+
 <Etapes>
-1. Créez la clé avec l'ISO officielle : [préparer une clé USB](/commencer/cle-usb/).
-2. Choisissez **Windows 11 Professionnel**. L'édition Famille ne peut ni rejoindre un domaine, ni recevoir de GPO.
-3. Sur Proxmox, chargez le pilote `vioscsi\w11\amd64` depuis le CD VirtIO pour voir le disque, puis `NetKVM\w11\amd64` pour avoir le réseau.
-4. À l'écran du compte, choisissez **Options de connexion → Joindre le domaine à la place** : vous créez ainsi un compte local, et vous rejoindrez le domaine après.
+1. Vérifiez la langue, puis **Suivant**.
+
+   <Capture img="win11/w01-langue" alt="Choix de la langue" clic={[70.4, 79.5]} />
+
+2. Même chose pour le clavier. **Suivant**.
+
+   <Capture img="win11/w02-clavier" alt="Choix du clavier" clic={[70.4, 79.5]} />
+
+3. Laissez **Installer Windows 11** et cochez la case. **Attention : le disque choisi plus loin sera effacé.**
+
+   <Capture img="win11/w03-option" alt="Accepter l'effacement" clic={[26.3, 46.0]} />
+
+4. Entrez votre clé, ou cliquez sur **Je n'ai pas de clé de produit** pour activer plus tard.
+
+   <Capture img="win11/w04-cle" alt="Clé de produit" clic={[34.4, 71.8]} />
+
+5. Choisissez **Windows 11 Professionnel**. L'édition Famille ne peut ni rejoindre un domaine, ni recevoir de GPO.
+
+   <Capture img="win11/w05-edition" alt="Choix de l'édition" clic={[32.0, 51.6]} />
+
+6. Lisez la licence, puis **Accepter**.
+
+   <Capture img="win11/w06-licence" alt="Contrat de licence" clic={[70.4, 79.5]} />
+
+7. Sur Proxmox, la liste des disques est vide : cliquez sur **Charger le pilote**. Sur un vrai PC, votre disque est en général déjà là : passez à l'étape 11.
+
+   <Capture img="win11/w07-pilote" alt="Aucun disque visible" clic={[43.6, 39.4]} />
+
+8. Cliquez sur **Parcourir**.
+
+   <Capture img="win11/w08-parcourir" alt="Chargement d'un pilote" clic={[70.6, 36.6]} />
+
+9. Ouvrez le CD **virtio-win**, puis `vioscsi`, `w11`, `amd64`. **OK**.
+
+   <Capture img="win11/w09-dossier" alt="Dossier vioscsi, w11, amd64" clic={[55.8, 67.9]} />
+
+10. Cliquez sur le pilote dans la liste, puis **Installer**.
+
+    <Capture img="win11/w10-choix" alt="Pilote VirtIO SCSI" clic={[70.4, 79.5]} />
+
+11. Sélectionnez l'espace non alloué, puis **Suivant**.
+
+    <Capture img="win11/w11-disque" alt="Disque non alloué" clic={[70.4, 79.5]} />
+
+12. Vérifiez le résumé, puis **Installer**.
+
+    <Capture img="win11/w12-pret" alt="Résumé" clic={[70.4, 79.5]} />
+
+13. Le PC redémarre plusieurs fois. **N'appuyez sur aucune touche**, sinon l'installation recommence.
+
+    <Capture img="win11/w13-copie" alt="Copie des fichiers" />
 </Etapes>
 
-## 2. Mettre à jour et équiper
+## 2. Premier démarrage
+
+Ce parcours crée un **compte local**, sans compte Microsoft.
+
+<Etapes>
+1. Confirmez le pays : **Oui**.
+
+   <Capture img="win11/w14-pays" alt="Choix du pays" clic={[82.2, 83.4]} />
+
+2. Confirmez le clavier : **Oui**.
+
+   <Capture img="win11/w15-clavier" alt="Disposition du clavier" clic={[82.2, 83.4]} />
+
+3. Pas de second clavier : **Ignorer**.
+
+   <Capture img="win11/w16-ignorer" alt="Second clavier" clic={[82.2, 83.4]} />
+
+4. Pas de réseau sur Proxmox ? Cliquez sur **Installer le pilote**. Sur un vrai PC, branchez le câble ou choisissez le Wi-Fi.
+
+   <Capture img="win11/w17-reseau" alt="Page réseau sans carte" clic={[58.2, 63.1]} />
+
+5. Saisissez `D:\NetKVM\w11\amd64`, puis **Sélectionner un dossier**.
+
+   <Capture img="win11/w18-netkvm" alt="Pilote réseau NetKVM" clic={[82.0, 68.9]} />
+
+6. La carte passe à **Connecté**. Ignorez le message *Aucun pilote réseau trouvé* : il reste affiché alors que tout marche. **Suivant**.
+
+   <Capture img="win11/w19-connecte" alt="Réseau connecté" clic={[82.2, 83.4]} />
+
+7. Nommez le PC, puis **Suivant**. Il redémarre.
+
+   <Capture img="win11/w20-nom" alt="Nom du PC" clic={[82.2, 83.4]} />
+
+8. Choisissez **Configurer pour le travail ou l'école**.
+
+   <Capture img="win11/w21-travail" alt="Usage professionnel" clic={[68.8, 55.0]} />
+
+9. N'entrez pas d'adresse : cliquez sur **Options de connexion**.
+
+   <Capture img="win11/w22-options" alt="Options de connexion" clic={[58.1, 55.9]} />
+
+10. Cliquez sur **Joindre le domaine à la place**. Cela crée un compte local ; le domaine se rejoint plus tard.
+
+    <Capture img="win11/w23-domaine" alt="Joindre le domaine à la place" clic={[63.4, 60.6]} />
+
+11. Donnez un nom au compte. Ce sera l'administrateur du PC.
+
+    <Capture img="win11/w24-compte" alt="Nom du compte" clic={[82.2, 83.4]} />
+
+12. Choisissez un mot de passe, puis confirmez-le.
+
+    <Capture img="win11/w25-mdp" alt="Mot de passe" clic={[82.2, 83.4]} />
+
+13. Répondez aux trois questions de sécurité. Mettez des réponses que personne ne peut deviner.
+
+    <Capture img="win11/w26-questions" alt="Questions de sécurité" clic={[82.2, 83.4]} />
+
+14. Emplacement : **Non**.
+
+    <Capture img="win11/w27-position" alt="Refuser l'emplacement" clic={[68.8, 68.8]} />
+
+15. Localiser mon appareil : **Non**.
+
+    <Capture img="win11/w28-localiser" alt="Refuser la localisation" clic={[68.8, 65.0]} />
+
+16. Diagnostic : **descendez dans la page** pour trouver **Obligatoire uniquement**.
+
+    <Capture img="win11/w29-diagnostic" alt="Diagnostic obligatoire uniquement" clic={[68.8, 63.1]} />
+
+17. Écriture et saisie : **Non**.
+
+    <Capture img="win11/w30-saisie" alt="Refuser l'envoi de la saisie" clic={[68.8, 68.1]} />
+
+18. Offres personnalisées : **Non**.
+
+    <Capture img="win11/w31-offres" alt="Refuser les offres" clic={[68.8, 71.3]} />
+
+19. Windows installe ses mises à jour. Comptez une bonne vingtaine de minutes, avec des redémarrages.
+
+    <Capture img="win11/w32-maj" alt="Mises à jour du premier démarrage" />
+
+20. Connectez-vous : le bureau est prêt.
+
+    <Capture img="win11/w33-bureau" alt="Bureau de Windows 11" />
+</Etapes>
+
+Sur Proxmox, lancez ensuite `virtio-win-guest-tools` depuis le CD VirtIO, puis **Oui**. Si la demande n'apparaît pas, cliquez sur le bouclier dans la barre des tâches.
+
+<Capture img="win11/w34-autoriser" alt="Autoriser les outils VirtIO" clic={[42.0, 70.2]} />
+
+## 3. Mettre à jour et équiper
+
+Ouvrez **Paramètres → Windows Update** et cliquez sur **Tout télécharger et installer**. Recommencez jusqu'à ce qu'il ne reste rien.
+
+<Capture img="win11/w35-update" alt="Windows Update" clic={[45.6, 32.2]} />
 
 `winget` installe et met à jour les logiciels depuis leurs sources officielles.
 
 ```powershell
-winget install --id Mozilla.Firefox -e
-winget install --id 7zip.7zip -e
-winget install --id Microsoft.PowerShell -e
+winget install --id Mozilla.Firefox -e --source winget
+winget install --id 7zip.7zip -e --source winget
+winget install --id Microsoft.PowerShell -e --source winget
 winget upgrade --all
 ```
+
+Lancez-le dans votre session, pas avec le compte système : il y est introuvable. Windows demande une autorisation à chaque installation.
+
+<Capture img="win11/w36-winget" alt="Installation de 7-Zip avec winget" />
 
 Pour rejouer la même liste sur un autre PC :
 
 ```powershell
-winget export -o C:\Temp\logiciels.json
-winget import -i C:\Temp\logiciels.json --accept-package-agreements --accept-source-agreements
+New-Item -ItemType Directory C:\Temp -Force
+winget export -o C:\Temp\logiciels.json --source winget
+winget import -i C:\Temp\logiciels.json --no-upgrade --accept-package-agreements --accept-source-agreements
 ```
 
-## 3. Joindre le domaine
+## 4. Joindre le domaine
+
+Le PC doit d'abord utiliser le contrôleur de domaine comme DNS. Vérifiez avec `Resolve-DnsName ad.exemple.fr`.
+
+<Etapes>
+1. Faites **Windows + R**, tapez `sysdm.cpl`, puis cliquez sur **Modifier**.
+
+   <Capture img="win11/w44-systeme" alt="Propriétés système" clic={[30.4, 45.6]} />
+
+2. Choisissez **Domaine**, saisissez `ad.exemple.fr`, puis **OK**. Entrez un compte autorisé et redémarrez.
+
+   <Capture img="win11/w45-rejoindre" alt="Nom du domaine" clic={[20.3, 56.4]} />
+</Etapes>
+
+La même chose en PowerShell :
 
 ```powershell
-Rename-Computer -NewName 'pc-alice' -Restart
-```
-
-Après le redémarrage :
-
-```powershell
-Resolve-DnsName ad.exemple.fr
 Add-Computer -DomainName 'ad.exemple.fr' -Credential 'EXEMPLE\adminlab' -Restart
 ```
 
-## 4. Chiffrer le disque
+## 5. Activer BitLocker
 
-Un disque non chiffré se lit simplement en le branchant sur un autre PC.
+Un disque non chiffré se lit simplement en le branchant sur un autre PC. Avec un TPM, Windows 11 chiffre déjà le disque tout seul, mais avec un compte local **la protection reste désactivée** : il faut l'activer.
+
+<Aside type="caution" title="Retirez d'abord la clé USB ou le CD d'installation">Sinon BitLocker refuse de démarrer. Retirez-le, puis redémarrez.</Aside>
+
+<Etapes>
+1. **Windows + R**, puis `control /name Microsoft.BitLockerDriveEncryption`. Cliquez sur **Activer BitLocker**.
+
+   <Capture img="win11/w37-bitlocker" alt="BitLocker en attente d'activation" clic={[62.4, 44.3]} />
+
+2. Cliquez sur **Enregistrer dans un fichier**.
+
+   <Capture img="win11/w39-cle" alt="Sauvegarde de la clé de récupération" clic={[38.4, 52.8]} />
+
+3. Choisissez une clé USB ou un partage réseau. Un disque chiffré est refusé.
+
+   <Capture img="win11/w40-fichier" alt="Emplacement de la clé" clic={[62.3, 76.8]} />
+
+4. *Votre clé de récupération a été enregistrée* : **Suivant**.
+
+   <Capture img="win11/w41-sauvee" alt="Clé enregistrée" clic={[63.6, 75.6]} />
+
+5. **Activer BitLocker**.
+
+   <Capture img="win11/w42-activer" alt="Activation" clic={[61.3, 75.6]} />
+
+6. Le disque affiche **BitLocker activé**.
+
+   <Capture img="win11/w43-actif" alt="BitLocker activé" />
+</Etapes>
+
+Sans cette clé de récupération, un PC bloqué est perdu avec ses données. Gardez-la ailleurs que sur le PC.
+
+En PowerShell administrateur, sur un disque déjà chiffré par Windows :
 
 ```powershell
+Get-BitLockerVolume C: | Format-List VolumeStatus, ProtectionStatus
 Add-BitLockerKeyProtector -MountPoint 'C:' -RecoveryPasswordProtector
-Enable-BitLocker -MountPoint 'C:' -EncryptionMethod XtsAes256 -UsedSpaceOnly -TpmProtector
-$cle = (Get-BitLockerVolume C:).KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword'
-Backup-BitLockerKeyProtector -MountPoint 'C:' -KeyProtectorId $cle.KeyProtectorId
+Resume-BitLocker -MountPoint 'C:'
 ```
 
-La dernière ligne range la clé de récupération dans Active Directory. Vérifiez qu'elle y est avant de redémarrer.
+Sur un PC du domaine, rangez aussi la clé dans Active Directory, puis vérifiez qu'elle y est :
 
-## 5. Réparer un Windows abîmé
+```powershell
+$cles = (Get-BitLockerVolume C:).KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword'
+$cles | ForEach-Object { Backup-BitLockerKeyProtector -MountPoint 'C:' -KeyProtectorId $_.KeyProtectorId }
+```
+
+## 6. Réparer un Windows abîmé
 
 ```powershell
 DISM /Online /Cleanup-Image /RestoreHealth
@@ -75,3 +266,5 @@ Dans cet ordre : `DISM` répare la source que `sfc` utilise ensuite.
 - **« Ce PC ne peut pas exécuter Windows 11 ».** Activez le TPM (*fTPM* ou *PTT*) et le Secure Boot dans le BIOS. Sur Proxmox, ajoutez un TPM v2.0 à la VM.
 - **Pas de réseau pendant l'installation.** Chargez le pilote de la carte depuis une clé USB.
 - **Le domaine est introuvable.** Le PC doit utiliser `10.10.10.10` comme DNS.
+- **BitLocker « a détecté un média de démarrage amovible ».** Retirez le CD ou la clé d'installation, puis redémarrez.
+- **Écran d'erreur pendant l'installation.** Redémarrez et recommencez une fois. Si l'erreur revient, testez la mémoire et recréez la clé.
