@@ -2,7 +2,7 @@
 title: Pelican Panel
 description: Installer le panneau de gestion de serveurs de jeu, avec Docker ou directement sur Debian.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="panel01" ip="10.10.10.40" version="Pelican Panel 1.x" niveau={2} vm="2 cœurs, 2 Go, 24 Go"
   prerequis={[['Debian 13 à jour','/linux/premiers-reglages/']]}
@@ -59,7 +59,7 @@ Passez ensuite à [l'assistant web](#lassistant-web).
 Debian 13 fournit PHP 8.4, que Pelican accepte.
 
 ```bash
-sudo apt install -y nginx curl tar unzip certbot python3-certbot-nginx \
+sudo apt install -y nginx curl tar unzip rsync certbot python3-certbot-nginx \
   php8.4-{cli,fpm,gd,mysql,mbstring,bcmath,xml,curl,zip,intl,sqlite3}
 php -v
 ```
@@ -83,8 +83,6 @@ sudo nano /etc/nginx/sites-available/pelican.conf
 ```
 
 ```nginx title="/etc/nginx/sites-available/pelican.conf"
-server_tokens off;
-
 server {
     listen 80;
     server_name panel.exemple.fr;
@@ -143,7 +141,7 @@ sudo nginx -t && sudo systemctl restart nginx
 
 ```bash
 cd /var/www/pelican
-sudo php artisan p:environment:setup
+sudo php artisan p:environment:setup --url=https://panel.exemple.fr
 sudo chmod -R 755 storage/* bootstrap/cache/
 sudo chown -R www-data:www-data /var/www/pelican
 sudo grep APP_KEY .env          # à copier dans votre gestionnaire de mots de passe
@@ -161,11 +159,59 @@ systemctl status pelican-queue --no-pager
 
 ## L'assistant web
 
-Ouvrez `https://panel.exemple.fr/installer`.
+Ouvrez `https://panel.exemple.fr/installer`. Restez en **anglais** jusqu'à la fin : changer la langue ici vide les étapes. Le panneau passera en français juste après.
 
-<Ecran genre="web" url="https://panel.exemple.fr/installer" titre="Pelican Installer" champs={[['Base de données','SQLite, ou MariaDB si déjà prête'],['Cache','Filesystem'],['File d’attente','Database'],['Session','Filesystem'],['Compte administrateur','votre e-mail et un mot de passe unique']]} boutons={['*Finish']} legende="Ces choix suffisent jusqu'à quelques dizaines d'utilisateurs." />
+<Etapes>
+1. Tout doit être coché en vert. **Next**, en bas de la page.
 
-Activez tout de suite la **double authentification** dans votre profil : ce compte peut lancer du code sur vos machines de jeu.
+   <Capture img="services/pp01-verif" alt="Vérification du serveur" />
+
+2. Votre adresse e-mail, un nom et un mot de passe unique pour le compte administrateur.
+
+   <Capture img="services/pp02-compte" alt="Compte administrateur" clic={[92.2, 70.8]} />
+
+3. **SQLite** suffit jusqu'à quelques dizaines d'utilisateurs. Prenez MariaDB si vous en avez déjà une.
+
+   <Capture img="services/pp03-base" alt="Choix de la base de données" clic={[92.2, 64.8]} />
+
+4. Cochez vos jeux. Un *egg* est la recette d'un jeu ; ici **Minecraft → Paper**. Vous pourrez en ajouter plus tard.
+
+   <Capture img="services/pp04-eggs" alt="Choix des eggs" clic={[60.8, 46]} />
+
+5. Cache : **Filesystem**.
+
+   <Capture img="services/pp05-cache" alt="Choix du cache" clic={[92.2, 64.8]} />
+
+6. File d'attente : **Database**. Avec la méthode 2, les deux commandes sont celles de l'étape 5 : activez **I have done both steps below**.
+
+   <Capture img="services/pp06-file" alt="File d'attente" clic={[92.2, 70.8]} />
+
+7. Session : **Filesystem**, puis **Finish**.
+
+   <Capture img="services/pp07-session" alt="Fin de l'assistant" clic={[92, 64.8]} />
+
+8. Le panneau s'ouvre.
+
+   <Capture img="services/pp08-accueil" alt="Accueil de l'administration" clic={[86.5, 39.4]} />
+</Etapes>
+
+### Français et double authentification
+
+Ce compte peut lancer du code sur vos machines de jeu : protégez-le tout de suite.
+
+<Etapes>
+1. Ouvrez `https://panel.exemple.fr/profile`. **Language → Français**, puis la disquette en haut à droite.
+
+   <Capture img="services/pp09-langue" alt="Langue du compte" clic={[96.7, 15.3]} />
+
+2. Onglet **2FA**, puis **Configurer** sous *Application d'authentification*.
+
+   <Capture img="services/pp10-2fa" alt="Onglet 2FA" clic={[8.5, 50.4]} />
+
+3. Scannez le code, tapez les 6 chiffres et votre mot de passe. Gardez les codes de récupération affichés ensuite.
+
+   <Capture img="services/pp11-totp" alt="Code à scanner" clic={[65.2, 89.7]} />
+</Etapes>
 
 ## Mettre à jour
 
@@ -188,6 +234,8 @@ Mettez Wings à jour en même temps : un Panel 1.x attend un Wings 1.x.
 ## Si ça ne marche pas
 
 - **Pas de certificat avec Docker.** `docker service logs pelican_traefik 2>&1 | grep -i acme`. Le domaine ne pointe pas ici, ou le port 80 n'arrive pas.
+- **La page s'affiche sans couleurs ni boutons.** `APP_URL` est faux dans `.env`. Relancez `p:environment:setup` avec `--url`.
+- **La mise à jour réclame `rsync`.** `sudo apt install -y rsync`
 - **Erreur 500.** Droits sur `storage`, ou `.env` absent. Lisez `/var/www/pelican/storage/logs/`.
 - **502 Bad Gateway.** Le socket PHP n'existe pas : `ls /run/php/`.
 - **Un service Docker reste à 0/1.** `docker service ps pelican_panel --no-trunc` donne la raison.
