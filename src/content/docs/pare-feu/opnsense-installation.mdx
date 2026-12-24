@@ -28,7 +28,7 @@ qm create 101 --name fw01 --ostype other --machine q35 --bios ovmf \
   --cpu host --cores 2 --memory 4096 \
   --scsihw virtio-scsi-single --scsi0 local-lvm:32,discard=on,iothread=1,ssd=1 \
   --net0 virtio,bridge=vmbr0,link_down=1 --net1 virtio,bridge=vmbr1 \
-  --cdrom local:iso/OPNsense-26.7-dvd-amd64.iso --boot 'order=scsi0;ide2' --onboot 1
+  --cdrom local:iso/OPNsense-26.7-dvd-amd64.iso --boot 'order=scsi0;ide2' --onboot 1 && \
 qm start 101
 ```
 

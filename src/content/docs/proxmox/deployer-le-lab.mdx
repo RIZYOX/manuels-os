@@ -18,6 +18,8 @@ Le script crée le modèle Debian, clone les machines Linux déjà configurées 
 | 140 | panel01 | Debian, prêt | 2 | 2 Go | 24 Go |
 | 141 | node01 | Debian, prêt | 4 | 8 Go | 80 Go |
 
+Un numéro déjà pris chez vous ? Le script le signale et saute cette machine, sans toucher à la vôtre. Changez alors le numéro à la fin du script.
+
 ## Lancer le script
 
 Tout se passe dans **pve01 → Shell**.
@@ -87,7 +89,7 @@ Tout se passe dans **pve01 → Shell**.
 3. Démarrez les Debian avec **Start**, ou toutes d'un coup dans le Shell :
 
    ```bash
-   for id in 120 130 140 141; do qm start "$id"; done
+   for id in $(qm list | awk '$2 ~ /^(dhcp01|docker01|panel01|node01)$/ {print $1}'); do qm start "$id"; done
    ```
 
    <Capture img="proxmox/k08-demarree" alt="dhcp01 démarrée" />

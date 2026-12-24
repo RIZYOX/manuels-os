@@ -95,7 +95,7 @@ qm create 120 --name dhcp01 --ostype l26 --machine q35 --bios ovmf \
   --cpu host --cores 2 --memory 2048 \
   --scsihw virtio-scsi-single --scsi0 local-lvm:32,discard=on,iothread=1,ssd=1 \
   --net0 virtio,bridge=vmbr1 --agent enabled=1 \
-  --cdrom local:iso/debian-13.8.0-amd64-netinst.iso --boot 'order=scsi0;ide2'
+  --cdrom local:iso/debian-13.8.0-amd64-netinst.iso --boot 'order=scsi0;ide2' && \
 qm start 120
 ```
 Adaptez le nom de l'ISO à celui affiché dans **ISO Images**. Le [générateur de VM](/outils/proxmox/) écrit cette commande pour vous.
@@ -201,8 +201,8 @@ pveam download local "$modele"
 pct create 121 "local:vztmpl/$modele" --hostname dns01 --unprivileged 1 \
   --cores 1 --memory 512 --swap 512 --rootfs local-lvm:8 \
   --net0 name=eth0,bridge=vmbr1,ip=10.10.10.21/24,gw=10.10.10.1 \
-  --features nesting=1 --onboot 1 --password
-pct start 121
+  --features nesting=1 --onboot 1 --password && \
+pct start 121 && \
 pct enter 121
 ```
 </TabItem>
@@ -252,10 +252,10 @@ Puis, pour chaque machine :
 </TabItem>
 <TabItem label="Ligne de commande">
 ```bash
-qm clone 9000 130 --name docker01 --full
-qm resize 130 scsi0 40G
+qm clone 9000 130 --name docker01 --full && \
+qm resize 130 scsi0 40G && \
 qm set 130 --memory 4096 --ciuser adminlab --sshkeys ~/.ssh/authorized_keys \
-  --ipconfig0 ip=10.10.10.30/24,gw=10.10.10.1 --nameserver 10.10.10.1
+  --ipconfig0 ip=10.10.10.30/24,gw=10.10.10.1 --nameserver 10.10.10.1 && \
 qm start 130
 ```
 </TabItem>
@@ -291,13 +291,13 @@ qm start 130
 
 ## Commandes utiles
 
-`120` est un exemple. Vérifiez le numéro avec `qm list` avant de lancer une commande : elle agit tout de suite, sans demander.
+Remplacez `ID` par le numéro de votre VM, affiché par `qm list`. Relisez-le bien : la commande agit tout de suite, sans demander.
 
 | Commande | Effet |
 |---|---|
 | `qm list` / `pct list` | Lister les VM / les conteneurs |
-| `qm shutdown 120` | Arrêter proprement |
-| `qm stop 120` | Couper le courant |
-| `qm unlock 120` | Débloquer une VM verrouillée par une tâche interrompue |
-| `qm config 120` | Voir tous les réglages |
-| `qm disk resize 120 scsi0 +20G` | Agrandir un disque |
+| `qm shutdown ID` | Arrêter proprement |
+| `qm stop ID` | Couper le courant |
+| `qm unlock ID` | Débloquer une VM verrouillée par une tâche interrompue |
+| `qm config ID` | Voir tous les réglages |
+| `qm disk resize ID scsi0 +20G` | Agrandir un disque |
