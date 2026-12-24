@@ -114,7 +114,9 @@ Tapez seulement le nom court, puis redémarrez :
 <TabItem label="Proxmox">
 L'installateur demande directement le nom complet, par exemple `pve01.exemple.fr`. Choisissez-le bien : c'est le plus simple.
 
-Pour le changer après, il faut modifier `/etc/hostname` et `/etc/hosts`, puis redémarrer.
+<Capture img="proxmox/i07-reseau" alt="Nom complet pve.exemple.fr dans l'installateur" />
+
+Pour le changer après, suivez [Changer le nom d'un serveur vide](/proxmox/installation/#changer-le-nom-dun-serveur-vide).
 
 <Aside type="danger" title="Seulement sur un Proxmox vide">Proxmox range la configuration des VM dans un dossier au nom du serveur. Si vous le renommez alors qu'il contient des VM ou des conteneurs, ils disparaissent de l'interface. Lisez d'abord la [procédure officielle](https://pve.proxmox.com/wiki/Renaming_a_PVE_node). Dans un cluster, ne le faites pas.</Aside>
 </TabItem>
