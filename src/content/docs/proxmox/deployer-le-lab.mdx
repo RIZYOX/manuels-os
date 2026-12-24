@@ -2,7 +2,7 @@
 title: Déployer tout le lab par script
 description: Un script qui crée en une fois les VM Debian et les coquilles Windows et OPNsense.
 ---
-import { Fiche, Etapes, Aside, Schema } from '@c';
+import { Fiche, Capture, Etapes, Aside, Schema } from '@c';
 
 <Fiche hote="pve01" ip="10.10.10.2" version="Proxmox VE 9.3" niveau={2} vm="32 Go de mémoire conseillés pour tout démarrer"
   prerequis={[['Proxmox installé','/proxmox/installation/'],['Pont vmbr1 créé','/proxmox/installation/#5-comprendre-et-préparer-le-réseau']]} />
@@ -20,29 +20,49 @@ Le script crée le modèle Debian, clone les machines Linux déjà configurées 
 
 ## Lancer le script
 
-<Etapes>
-1. Placez votre clé publique SSH sur Proxmox, dans `/root/lab.pub`. [Créer une clé](/linux/premiers-reglages/#2-se-connecter-avec-une-clé-ssh).
+Tout se passe dans **pve01 → Shell**.
 
-2. Envoyez [creer-lab.sh](/scripts/creer-lab.sh) sur Proxmox, puis lisez-le : c'est une bonne habitude pour tout script lancé en `root`.
+<Etapes>
+1. Collez votre clé publique SSH dans le fichier `/root/lab.pub` avec `nano lab.pub`, puis vérifiez avec `cat lab.pub`. [Créer une clé](/linux/premiers-reglages/#2-se-connecter-avec-une-clé-ssh).
+
+   <Capture img="proxmox/k01-cle" alt="Clé publique dans lab.pub" />
+
+2. Téléchargez [creer-lab.sh](/scripts/creer-lab.sh).
+
+   ```bash
+   wget https://rizyox.github.io/manuels-os/scripts/creer-lab.sh
+   ```
+
+   <Capture img="proxmox/k02-script" alt="Script téléchargé" />
+
+3. Lisez-le : c'est une bonne habitude pour tout script lancé en `root`. Touche `q` pour quitter.
 
    ```bash
    less creer-lab.sh
    ```
 
-3. Faites un essai à blanc. Rien n'est créé, les commandes s'affichent.
+   <Capture img="proxmox/k03-lire" alt="Lecture du script" />
+
+4. Faites un essai à blanc. Rien n'est créé, les commandes s'affichent.
 
    ```bash
    RESEAU=10.10.10 UTILISATEUR=adminlab bash creer-lab.sh --essai
    ```
 
-4. Lancez-le pour de vrai.
+   <Capture img="proxmox/k04-essai" alt="Essai à blanc" />
+
+5. Lancez-le pour de vrai. Les machines apparaissent à gauche. L'avertissement sur la taille des volumes est normal : la place n'est prise qu'au fil de l'eau.
 
    ```bash
    RESEAU=10.10.10 UTILISATEUR=adminlab bash creer-lab.sh
    ```
+
+   <Capture img="proxmox/k05-lance" alt="Machines du lab créées" />
 </Etapes>
 
-<Aside title="Sans risque pour l'existant">Le script saute toute VM dont l'identifiant est déjà pris. Il ne supprime et n'écrase rien, et vous pouvez le relancer après un échec.</Aside>
+<Aside title="Sans risque pour l'existant">Le script saute toute VM dont l'identifiant est déjà pris. Il ne supprime et n'écrase rien, et vous pouvez le relancer. Si un échec laisse une VM incomplète, supprimez-la avant de relancer.</Aside>
+
+<Capture img="proxmox/k06-relance" alt="Script relancé, machines existantes ignorées" />
 
 ## Réglages
 
@@ -57,6 +77,22 @@ Le script crée le modèle Debian, clone les machines Linux déjà configurées 
 
 ## Et après
 
-1. [Installez OPNsense](/pare-feu/opnsense-installation/) sur `fw01` en premier : les autres machines en ont besoin pour accéder à Internet.
-2. Démarrez les Debian avec `for id in 120 130 140 141; do qm start "$id"; done`.
-3. Connectez-vous avec `ssh adminlab@10.10.10.30`.
+<Etapes>
+1. Ajoutez l'ISO d'OPNsense à `fw01` : **Hardware → Add → CD/DVD Drive**. Faites pareil pour `dc01` avec celle de Windows, plus un second lecteur pour les [pilotes VirtIO](/proxmox/vm-et-conteneurs/#4-créer-une-vm-windows).
+
+   <Capture img="proxmox/k07-cd" alt="Menu Add, CD/DVD Drive" clic={[40.8, 20.9]} />
+
+2. [Installez OPNsense](/pare-feu/opnsense-installation/) sur `fw01` en premier : les autres machines en ont besoin pour accéder à Internet.
+
+3. Démarrez les Debian avec **Start**, ou toutes d'un coup dans le Shell :
+
+   ```bash
+   for id in 120 130 140 141; do qm start "$id"; done
+   ```
+
+   <Capture img="proxmox/k08-demarree" alt="dhcp01 démarrée" />
+
+4. Connectez-vous avec `ssh adminlab@10.10.10.30`. Le compte n'a pas de mot de passe : seule votre clé SSH ouvre la session.
+
+5. Installez l'agent dans chaque Debian, il n'est pas dans l'image : `sudo apt install -y qemu-guest-agent`, puis `sudo systemctl start qemu-guest-agent`.
+</Etapes>
