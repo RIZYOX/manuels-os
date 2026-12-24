@@ -59,6 +59,7 @@ export const menu = [
     ['Cloud privé (Nextcloud)', 'services/nextcloud'],
     ['Mots de passe (Vaultwarden)', 'services/vaultwarden'],
     ['Supervision', 'services/supervision'],
+    ['Supervision d\'un parc (Zabbix)', 'services/zabbix'],
     ['Parc et tickets (GLPI)', 'services/glpi'],
     ['NAS avec TrueNAS', 'services/truenas'],
   ]),

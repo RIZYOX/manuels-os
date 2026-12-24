@@ -33,7 +33,7 @@ export const outils = [
   ['Ansible', 'Conteneurs', 'Applique la même configuration à plusieurs serveurs.', 'Dès que vous répétez les mêmes commandes sur trois machines.', 'Linux', 'https://docs.ansible.com/'],
   ['Uptime Kuma', 'Surveiller', 'Vérifie que vos services répondent et vous prévient.', 'En premier : c’est prêt en quelques clics.', 'Docker', 'https://github.com/louislam/uptime-kuma', '/services/supervision/'],
   ['Grafana', 'Surveiller', 'Courbes et tableaux de bord.', 'Pour comprendre une lenteur ou prévoir un disque plein.', 'Docker', 'https://grafana.com/', '/services/supervision/'],
-  ['Zabbix', 'Surveiller', 'Supervision complète avec inventaire et alertes.', 'Pour un parc d’entreprise.', 'Linux', 'https://www.zabbix.com/', '/services/supervision/'],
+  ['Zabbix', 'Surveiller', 'Supervision complète avec inventaire et alertes.', 'Pour un parc d’entreprise.', 'Linux', 'https://www.zabbix.com/', '/services/zabbix/'],
   ['htop', 'Surveiller', 'Processus, mémoire et charge en direct.', 'Quand un serveur Linux rame.', 'Linux', 'https://htop.dev/', '/memo/linux/'],
   ['smartmontools', 'Surveiller', 'Lit l’état de santé des disques.', 'Sur toute machine physique, avec une alerte par e-mail.', 'Partout', 'https://www.smartmontools.org/', '/services/truenas/'],
   ['Proxmox Backup Server', 'Sauvegarder', 'Sauvegarde des VM sans copier deux fois les mêmes blocs.', 'Dès que votre Proxmox contient des données utiles.', 'Machine dédiée', 'https://www.proxmox.com/en/products/proxmox-backup-server/overview', '/proxmox/sauvegardes/'],

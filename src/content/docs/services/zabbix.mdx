@@ -1,0 +1,259 @@
+---
+title: Supervision d'un parc (Zabbix)
+description: Surveiller des dizaines de machines, garder les courbes et recevoir une alerte par e-mail.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Zabbix 8.0, PostgreSQL 17" niveau={2} vm="2 cœurs, 2 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Manuel Zabbix 8.0','https://www.zabbix.com/documentation/8.0/en/manual'],['Images Docker','https://www.zabbix.com/documentation/8.0/en/manual/installation/containers']]} />
+
+Zabbix surveille tout un parc avec des **modèles** prêts à l'emploi : on choisit « Linux » ou « Windows », et des dizaines de mesures et d'alertes arrivent d'un coup. Pour quelques sites web seulement, [Uptime Kuma](/services/supervision/) suffit.
+
+<Schema titre="Le serveur interroge les agents" noeuds={[
+  {id:'a',c:0,l:0,t:'Agent Zabbix',s:'port 10050',k:'service'},
+  {id:'s',c:1,l:0,t:'Serveur Zabbix',s:'mesures et alertes'},
+  {id:'w',c:2,l:0,t:'Page web',s:'port 8081'},
+  {id:'d',c:1,l:1,t:'PostgreSQL',s:'historique',k:'stock'},
+]} liens={[['s','a','interroge'],['w','s'],['s','d'],['w','d']]} />
+
+## 1. Installer le serveur
+
+```bash
+sudo mkdir -p /opt/zabbix && cd /opt/zabbix
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/zabbix/compose.yaml"
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_MDP}
+    volumes:
+      - db:/var/lib/postgresql/data
+
+  serveur:
+    image: zabbix/zabbix-server-pgsql:alpine-8.0.1
+    restart: unless-stopped
+    ports:
+      - "10051:10051"
+    environment:
+      TZ: Europe/Paris
+      DB_SERVER_HOST: db
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_MDP}
+    depends_on: [db]
+
+  web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-8.0.1
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      ZBX_SERVER_HOST: serveur
+      ZBX_SERVER_NAME: Lab
+      DB_SERVER_HOST: db
+      POSTGRES_DB: zabbix
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${ZABBIX_MDP}
+      PHP_TZ: Europe/Paris
+    depends_on: [serveur]
+
+volumes:
+  db:
+```
+
+```bash
+echo "ZABBIX_MDP=$(openssl rand -hex 24)" | sudo tee .env > /dev/null
+sudo chmod 600 .env
+sudo docker compose up -d
+```
+
+<Capture img="services2/za01" alt="Conteneurs Zabbix démarrés" />
+
+La version 8.0 est une LTS : cinq ans de mises à jour.
+
+## 2. Première connexion
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:8081`. Identifiant `Admin`, avec une majuscule, mot de passe `zabbix`.
+
+   <Capture img="services2/za03" alt="Connexion à Zabbix" clic={[50, 48.1]} />
+
+2. **User settings → Profile** : dans **Language**, choisissez **French (fr_FR)**, puis **Update**.
+
+   <Capture img="services2/za04" alt="Choix du français" clic={[35.9, 44.2]} />
+
+3. Revenez dans **Paramètres utilisateur → Profil**, cliquez sur **Changer le mot de passe**, remplissez les trois champs, puis **Actualiser**. Zabbix vous déconnecte : reconnectez-vous.
+
+   <Capture img="services2/za05" alt="Changement du mot de passe" clic={[36.6, 69.9]} />
+</Etapes>
+
+## 3. Installer un agent
+
+Sur chaque machine Debian ou Ubuntu à surveiller :
+
+```bash
+sudo apt install -y zabbix-agent2
+```
+
+<Capture img="services2/za02" alt="Installation de l'agent" />
+
+Indiquez qui a le droit de l'interroger, et le nom de la machine :
+
+```bash
+sudo tee /etc/zabbix/zabbix_agent2.d/lab.conf > /dev/null <<'EOF'
+Server=10.10.10.30,172.16.0.0/12
+Hostname=docker01
+EOF
+sudo systemctl restart zabbix-agent2
+systemctl is-active zabbix-agent2
+```
+
+<Capture img="services2/za02b" alt="Agent configuré et actif" />
+
+`172.16.0.0/12` est la plage de Docker. Elle ne sert que sur `docker01` : le serveur, dans son conteneur, s'y présente avec une adresse de cette plage. Sur les autres machines, écrivez seulement `Server=10.10.10.30`, et ouvrez le port :
+
+```bash
+sudo ufw allow from 10.10.10.30 to any port 10050 proto tcp
+```
+
+L'agent de Debian est en version 7.0. Un serveur plus récent l'accepte.
+
+Sous Windows, téléchargez l'installeur MSI sur [la page officielle](https://www.zabbix.com/download_agents) et donnez `10.10.10.30` comme serveur.
+
+## 4. Ajouter la machine
+
+<Etapes>
+1. **Collecte de données → Hôtes**, puis **Créer un hôte**.
+
+   <Capture img="services2/za06" alt="Liste des hôtes" clic={[88.8, 2.8]} />
+
+2. Nom `docker01`, modèle **Linux by Zabbix agent**, groupe **Linux servers**. Sous **Interfaces**, cliquez sur **Ajouter**, puis **Agent**.
+
+   <Capture img="services2/za07" alt="Modèle, groupe et interface" clic={[23, 49.7]} />
+
+3. Remplacez `127.0.0.1` par l'adresse de la machine, puis **Ajouter**.
+
+   <Capture img="services2/za08" alt="Adresse de l'agent" clic={[81.4, 80.3]} />
+
+4. L'hôte **Zabbix server**, créé d'office, cherche un agent dans le conteneur : il n'y en a pas. Cochez-le, puis **Désactiver**.
+
+   <Capture img="services2/za09" alt="Hôte par défaut à désactiver" clic={[27.4, 64.3]} />
+
+5. **Surveillance → Hôtes** : après une minute, le cadre **ZBX** passe au vert.
+
+   <Capture img="services2/za11" alt="Agent joignable" />
+
+6. Le lien **Tableaux de bord** de la ligne montre processeur, mémoire et disques.
+
+   <Capture img="services2/za18" alt="Tableau de bord de docker01" />
+</Etapes>
+
+## 5. Recevoir les alertes
+
+Trois réglages sont nécessaires. S'il en manque un, rien ne part.
+
+<Etapes>
+1. **Alertes → Types de média → Email** : donnez votre serveur d'envoi et cochez **Activé**. Chez un fournisseur, c'est en général le port `587`, **STARTTLS**, avec identifiant et mot de passe.
+
+   <Capture img="services2/za12" alt="Serveur d'envoi des e-mails" clic={[55.6, 84.7]} />
+
+2. Au bout de la ligne *Email*, cliquez sur **Test** et envoyez-vous un message.
+
+   <Capture img="services2/za15" alt="Envoi d'un message de test" clic={[67.4, 44.2]} />
+
+3. Le bandeau vert confirme l'envoi.
+
+   <Capture img="services2/za16" alt="Test réussi" />
+
+4. **Utilisateurs → Utilisateurs → Admin**, onglet **Média**, puis **Ajouter** : votre adresse et les niveaux de gravité à recevoir.
+
+   <Capture img="services2/za13" alt="Adresse du destinataire" clic={[66.8, 53.5]} />
+
+5. Cliquez aussi sur **Actualiser**, sinon l'adresse est oubliée.
+
+   <Capture img="services2/za14" alt="Enregistrement du média" clic={[36.6, 24.5]} />
+
+6. **Alertes → Actions → Actions de déclencheur** : cochez **Report problems to Zabbix administrators**, puis **Activer**.
+
+   <Capture img="services2/za17" alt="Activation de l'action" clic={[27.6, 37.1]} />
+</Etapes>
+
+### Vérifier avec une vraie panne
+
+```bash
+sudo systemctl stop zabbix-agent2
+```
+
+<Etapes>
+1. Trois minutes plus tard, **Surveillance → Problèmes** affiche la panne.
+
+   <Capture img="services2/za21" alt="Problème détecté" />
+
+2. L'e-mail arrive. Ici, une boîte de test locale le reçoit.
+
+   <Capture img="services2/za23" alt="Alerte reçue par e-mail" />
+</Etapes>
+
+Relancez l'agent avec `sudo systemctl start zabbix-agent2` : le problème se ferme tout seul.
+
+## 6. Votre propre nom (FQDN)
+
+But : ouvrir `https://zabbix.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Reliez la page web au réseau du [reverse proxy](/services/reverse-proxy/), puis relancez avec `sudo docker compose up -d` :
+
+```yaml title="/opt/zabbix/compose.yaml"
+services:
+  web:
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+<Etapes>
+1. Dans Nginx Proxy Manager, ajoutez `zabbix.exemple.fr` vers `http`, `zabbix-web-1`, port `8080`. Dans l'onglet **SSL**, choisissez le certificat et **Forcer SSL**.
+
+   <Capture img="services2/za-npm" alt="Hôte proxy pour Zabbix" clic={[52.2, 14.2]} />
+
+2. Dans Zabbix, **Administration → Général → Autres** : mettez `https://zabbix.exemple.fr` dans **URL du serveur**, puis **Actualiser**. Les liens des alertes utilisent cette adresse.
+
+   <Capture img="services2/za-url" alt="URL du serveur Zabbix" clic={[36.6, 73.3]} />
+
+3. Ouvrez `https://zabbix.exemple.fr`.
+
+   <Capture img="services2/za20" alt="Zabbix ouvert par son nom" />
+</Etapes>
+
+Retirez ensuite les `ports:` du service `web`. Gardez `10051`, que les agents utilisent. Le reverse proxy ne sert qu'à la page web : les agents continuent avec l'adresse IP.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici.</Aside>
+
+## 7. Sauvegarder
+
+```bash
+sudo install -d -m 700 /var/backups/zabbix
+cd /opt/zabbix
+sudo docker compose exec -T db pg_dump -U zabbix -Fc zabbix | sudo tee /var/backups/zabbix/base-$(date +%F).dump > /dev/null
+sudo ls -lh /var/backups/zabbix
+```
+
+<Capture img="services2/za22" alt="Base sauvegardée" />
+
+Tout est dans la base : machines, modèles, comptes et courbes.
+
+## Si ça ne marche pas
+
+- **ZBX reste rouge.** Testez depuis le serveur : `sudo docker compose exec serveur zabbix_get -s 10.10.10.30 -k agent.version` doit donner un numéro.
+- **« Connection reset by peer » ou réponse vide.** L'adresse du serveur manque dans `Server=` sur l'agent.
+- **« Zabbix server is not running » en bas de page.** Lisez `sudo docker compose logs serveur`. Le premier démarrage crée la base et prend une à deux minutes.
+- **Aucun e-mail.** Vérifiez les trois réglages de l'étape 5, puis **Rapports → Journal des actions**.
+- **Compte bloqué.** Après cinq erreurs, attendez trente secondes.
