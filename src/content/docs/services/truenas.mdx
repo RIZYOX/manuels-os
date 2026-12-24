@@ -1,14 +1,16 @@
 ---
 title: NAS avec TrueNAS
-description: Choisir les disques, créer un pool ZFS, partager, prendre des instantanés et répliquer.
+description: Installer TrueNAS, créer un volume ZFS, partager en SMB et NFS, prendre des instantanés et donner son propre nom au NAS.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Etapes, Aside } from '@c';
 
-<Fiche hote="nas01" ip="10.10.10.50" version="TrueNAS Community Edition 25.10" niveau={2} vm="4 cœurs, 8 Go au moins, 1 SSD système + 2 disques"
+<Fiche hote="nas01" ip="10.10.10.50" version="TrueNAS Community Edition 25.10.10" niveau={2} vm="2 cœurs au moins, 8 Go au moins, 1 SSD système + 2 disques"
   prerequis={[['Clé USB','/commencer/cle-usb/']]}
   sources={[['Documentation','https://www.truenas.com/docs/'],['État des versions','https://www.truenas.com/docs/softwarereleases']]} />
 
 <Aside title="Quelle version ?">Une version 27 vient de sortir. Pour des données importantes, attendez une ou deux corrections et consultez la page *État des versions*, qui indique laquelle convient à quel usage.</Aside>
+
+<Aside type="caution" title="Et avec 4 Go de mémoire ?">**8 Go sont recommandés.** Les captures de cette page viennent d'une VM de 4 Go, pour voir : l'installation passe sans refus, et les partages, les instantanés et la copie de deux fichiers de 1,5 Go ont fonctionné sans plantage. Mais il ne restait qu'environ 600 Mo libres, sans mémoire d'échange. C'est assez pour essayer, pas pour des données auxquelles vous tenez, ni pour des applications ou des VM. Cet essai a duré moins d'une heure, avec un seul client.</Aside>
 
 ## 1. Choisir les disques
 
@@ -22,48 +24,391 @@ import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
 - Évitez les cartes RAID. ZFS doit voir les disques directement (mode HBA ou IT).
 - La mémoire **ECC** est un plus, pas une obligation.
 
-<Aside type="caution" title="TrueNAS dans Proxmox">Confiez-lui un contrôleur disque entier par *PCI Passthrough*. Lui donner des disques virtuels posés sur un autre ZFS dégrade les performances et complique toute réparation.</Aside>
+<Aside type="caution" title="TrueNAS dans Proxmox">Pour de vraies données, confiez-lui un contrôleur disque entier par *PCI Passthrough*. Des disques virtuels posés sur un autre ZFS dégradent les performances et compliquent toute réparation. Pour un simple essai, ils suffisent : donnez alors un numéro de série différent à chacun.</Aside>
 
 ## 2. Installer
 
-Démarrez sur la clé, choisissez **Install/Upgrade** et sélectionnez le petit SSD **système**, jamais un disque de données. Choisissez le mot de passe de `truenas_admin`, puis redémarrez. L'adresse web s'affiche à l'écran.
-
-## 3. Créer le pool
-
-**Storage → Create Pool**
-
-<Ecran genre="web" url="https://10.10.10.50" titre="Pool Creation Wizard" champs={[['Name','tank'],['Encryption','oui'],['Layout','Mirror'],['Disk Size','4 TB'],['Width','2'],['Number of VDEVs','1']]} boutons={['*Save And Go To Review']} legende="Avec le chiffrement, téléchargez la clé et gardez-la ailleurs que sur le NAS." />
-
-Créez ensuite un **dataset** par usage : `tank/famille`, `tank/medias`, `tank/sauvegardes`. Chacun a ses droits, ses quotas et ses instantanés.
-
-## 4. Partager
-
 <Etapes>
-1. **Credentials → Users → Add** : un compte par personne, avec *SMB Access*.
-2. **Datasets → Add Dataset**, avec le préréglage **SMB**.
-3. **Shares → Windows (SMB) Shares → Add** : choisissez le dataset et acceptez de démarrer le service.
-4. **Edit Permissions** : donnez *Modify* au groupe concerné et retirez `everyone@`.
+1. Démarrez sur la clé et choisissez **Install/Upgrade**.
+
+   <Capture img="truenas/01-menu" alt="Menu de l'installateur TrueNAS" />
+
+2. Cochez le disque **système** avec la barre d'espace. Fiez-vous à la **taille** : ici, le disque de 20 Go est `sdc`, pas `sda`.
+
+   <Capture img="truenas/02-disque" alt="Choix du disque système" />
+
+3. Relisez le nom du disque, puis **Yes**. Tout son contenu est effacé.
+
+   <Capture img="truenas/03-effacer" alt="Avertissement avant effacement" />
+
+4. Gardez **Administrative user (truenas_admin)**.
+
+   <Capture img="truenas/04-compte" alt="Choix du compte administrateur" />
+
+5. Tapez deux fois le mot de passe, avec la flèche bas pour changer de ligne. Le clavier est en **QWERTY** à ce stade.
+
+   <Capture img="truenas/05-mdp" alt="Mot de passe de truenas_admin" />
+
+6. **Allow EFI boot** : répondez **Yes**. Cette question n'apparaît que si la machine a démarré en mode BIOS.
+
+   <Capture img="truenas/06-efi" alt="Question sur le démarrage EFI" />
+
+7. Patientez pendant la copie, une à deux minutes sur un SSD.
+
+   <Capture img="truenas/07-copie" alt="Copie du système" />
+
+8. **OK**, puis retirez la clé.
+
+   <Capture img="truenas/08-fini" alt="Installation réussie" />
+
+9. Choisissez **Reboot System**.
+
+   <Capture img="truenas/09-redemarrer" alt="Redémarrage depuis le menu" />
+
+10. Au redémarrage, l'écran affiche l'adresse de l'interface web. Réservez cette adresse dans votre DHCP pour qu'elle ne change pas.
+
+    <Capture img="truenas/10-console" alt="Console TrueNAS avec l'adresse web, floutée ici" />
 </Etapes>
 
-Pour des machines Linux ou Proxmox, utilisez **NFS** et limitez-le à `10.10.10.0/24`.
+## 3. Première connexion
 
-## 5. Instantanés
+<Etapes>
+1. Ouvrez l'adresse dans un navigateur et acceptez l'alerte de certificat. Compte `truenas_admin`, mot de passe choisi à l'installation.
+
+   <Capture img="truenas/11-connexion" alt="Page de connexion" clic={[50, 72.4]} />
+
+2. Le tableau de bord s'affiche, en anglais.
+
+   <Capture img="truenas/12-tableau" alt="Tableau de bord" />
+
+3. **System → General Settings**, puis **Settings** dans le cadre *Localization*.
+
+   <Capture img="truenas/13-reglages" alt="Réglages généraux" clic={[54.8, 96.1]} />
+
+4. Langue **Français (fr)**, clavier **French (fr)**, fuseau **Europe/Paris**, puis **Save**. Le fuseau d'origine est Los Angeles : sans ce réglage, les tâches planifiées partent à la mauvaise heure.
+
+   <Capture img="truenas/14-langue" alt="Langue, clavier et fuseau horaire" clic={[68, 84.9]} />
+</Etapes>
+
+Le français est traduit par la communauté : quelques mots restent en anglais.
+
+## 4. Créer le volume
+
+TrueNAS appelle **volume** ce que ZFS appelle un *pool*.
+
+<Etapes>
+1. **Stockage → Créer un volume**. Nommez-le `tank` et cochez **Chiffrement**. Un avertissement s'ouvre : cochez **Confirmer**, puis **Je comprends**.
+
+   <Capture img="truenas/16-avertir" alt="Avertissement sur le chiffrement" clic={[71.1, 60.4]} />
+
+2. Cliquez sur **Suivant**.
+
+   <Capture img="truenas/15-nom" alt="Nom du volume et chiffrement" clic={[27.4, 56.6]} />
+
+3. Disposition **Miroir**, taille du disque, **Largeur** 2, **Nombre de VDEVs** 1. Puis **Enregistrer et passer en revue** : les étapes 3 à 7 sont facultatives.
+
+   <Capture img="truenas/17-miroir" alt="Miroir de deux disques" clic={[56.4, 53]} />
+
+4. Vérifiez le résumé, puis **Créer un volume**.
+
+   <Capture img="truenas/18-verifier" alt="Résumé du volume" clic={[54.8, 92.8]} />
+
+5. Cochez **Confirmer**, puis **Continuer**.
+
+   <Capture img="truenas/19-effacer" alt="Confirmation de l'effacement des disques" clic={[57.7, 56.6]} />
+
+6. **Télécharger la clé de chiffrement**. Gardez ce fichier ailleurs que sur le NAS.
+
+   <Capture img="truenas/20-cle" alt="Téléchargement de la clé" clic={[60.8, 60.2]} />
+
+7. Le volume est en ligne.
+
+   <Capture img="truenas/21-volume" alt="Volume tank en ligne" />
+</Etapes>
+
+<Aside title="Ce que protège ce chiffrement">Avec une clé, TrueNAS la garde sur son disque système et déverrouille le volume tout seul au démarrage. Vos données sont protégées si un **disque de données** part en réparation, pas si on vole le **NAS entier**.</Aside>
+
+## 5. Créer les comptes
+
+Créez un groupe par usage : c'est à lui que vous donnerez les droits.
+
+<Etapes>
+1. **Identifiants → Groupes → Ajouter**. Nom `famille`, cochez **Groupe SMB**, puis **Enregistrer**.
+
+   <Capture img="truenas/22-groupe" alt="Création du groupe famille" clic={[68.4, 96.2]} />
+
+2. **Identifiants → Utilisateurs → Ajouter**.
+
+   <Capture img="truenas/23-utilisateurs" alt="Liste des utilisateurs" clic={[96.2, 13.8]} />
+
+3. Un compte par personne. Laissez seulement **SMB Access** coché : ce compte n'a pas à ouvrir l'interface d'administration.
+
+   <Capture img="truenas/24-alice" alt="Création du compte alice" />
+
+4. Plus bas, cliquez sur le crayon de **Groupes** et ajoutez `famille` dans **Groupes auxiliaires**. Puis **Enregistrer**.
+
+   <Capture img="truenas/25-groupes" alt="Ajout au groupe famille" clic={[68.4, 92.8]} />
+</Etapes>
+
+## 6. Partager avec Windows (SMB)
+
+Faites un **dataset** par usage : chacun a ses droits, ses quotas et ses instantanés.
+
+<Etapes>
+1. **Datasets**, sélectionnez `tank`, puis **Ajouter un dataset**.
+
+   <Capture img="truenas/26-datasets" alt="Page des datasets" clic={[91.6, 35.5]} />
+
+2. Nom `famille`, préréglage **SMB**. La case **Créer un partage SMB** est déjà cochée : le partage est créé en même temps.
+
+   <Capture img="truenas/27-dataset-smb" alt="Dataset avec partage SMB" clic={[43.4, 89.9]} />
+
+3. Acceptez de démarrer le service, et laissez-le démarrer automatiquement.
+
+   <Capture img="truenas/28-service" alt="Démarrage du service SMB" clic={[64.2, 58.8]} />
+
+4. Sélectionnez `famille`, puis **Modifier** dans le cadre *Autorisations*.
+
+   <Capture img="truenas/29-droits" alt="Autorisations du dataset" clic={[94, 69.3]} />
+
+5. Cliquez sur **Groupe - builtin_users**. Ce groupe contient tous les comptes SMB : par défaut, tout le monde peut modifier les fichiers.
+
+   <Capture img="truenas/30-acl" alt="Liste de contrôle d'accès d'origine" clic={[31.3, 67.4]} />
+
+6. À droite, remplacez `builtin_users` par `famille`.
+
+   <Capture img="truenas/31-acl-famille" alt="Groupe remplacé par famille" />
+
+7. **Sauvegarder ACL**.
+
+   <Capture img="truenas/32-acl-enregistrer" alt="Enregistrement des droits" clic={[35.6, 97.7]} />
+</Etapes>
+
+Sous Windows, ouvrez `\\10.10.10.50\famille` dans l'Explorateur et connectez-vous avec `alice`.
+
+Vérification faite avec `smbclient` depuis le NAS : `alice` écrit et lit, `bob`, qui n'est pas dans le groupe, est refusé. Les quatre lignes d'erreur sur le *registry* sont sans conséquence.
+
+<Capture img="truenas/33-smb-test" alt="Alice accède au partage, Bob est refusé" />
+
+## 7. Partager avec Linux ou Proxmox (NFS)
+
+<Etapes>
+1. Créez un dataset `sauvegardes` avec le préréglage **Générique**.
+
+   <Capture img="truenas/40-dataset-nfs" alt="Dataset générique" clic={[43.4, 63.9]} />
+
+2. **Partages**, cadre *Partages UNIX (NFS)*, **Ajouter**.
+
+   <Capture img="truenas/41-partages" alt="Page des partages" clic={[92, 26.1]} />
+
+3. Chemin `/mnt/tank/sauvegardes`. Dans **Réseaux**, ajoutez `10.10.10.0` / `24`. Sans réseau ni hôte, tout le monde peut monter le partage.
+
+   <Capture img="truenas/42-nfs" alt="Chemin et réseau autorisé" />
+
+4. Pour Proxmox, ouvrez **Options avancées** et mettez `root` dans **Maproot User** et **Maproot Group**. Puis **Enregistrer**.
+
+   <Capture img="truenas/45-maproot" alt="Réglages Maproot" />
+
+5. Démarrez le service NFS.
+
+   <Capture img="truenas/43-service-nfs" alt="Démarrage du service NFS" />
+
+6. Les deux services sont actifs.
+
+   <Capture img="truenas/44-partages-actifs" alt="Partages SMB et NFS actifs" />
+</Etapes>
+
+Sans *Maproot*, le montage réussit mais `root` reçoit `Permission denied` à la première écriture. En contrepartie, avec ce réglage, l'administrateur de n'importe quelle machine du réseau autorisé a tous les droits sur ce partage : limitez-le à l'adresse de Proxmox si vous le pouvez, avec **Hôtes**.
+
+```bash
+sudo mount -t nfs 10.10.10.50:/mnt/tank/sauvegardes /mnt
+```
+
+## 8. Instantanés
 
 Ils ne coûtent presque rien et protègent des erreurs et des rançongiciels.
 
-<Ecran genre="web" url="https://10.10.10.50" titre="Periodic Snapshot Task" champs={[['Dataset','tank/famille'],['Recursive','oui'],['Snapshot Lifetime','4 semaines'],['Schedule','Toutes les heures']]} boutons={['*Save']} />
+### Automatiques
 
-Sous Windows, ils apparaissent dans **Versions précédentes**.
+<Etapes>
+1. **Protection des données**, cadre *Instantanés périodiques*, **Ajouter**.
 
-## 6. Envoyer une copie ailleurs
+   <Capture img="truenas/50-protection" alt="Page Protection des données" clic={[55, 51]} />
 
-**Data Protection → Replication Tasks** vers un autre TrueNAS, ou **Cloud Sync Tasks** vers un stockage S3, avec chiffrement. Un RAID protège d'une panne de disque, pas d'un vol, d'un incendie ni d'une erreur : c'est la copie distante qui le fait.
+2. Dataset `tank/famille`, durée de vie **4** semaines (`WEEK`), planification **Hourly**. Puis **Enregistrer**.
 
-## 7. Surveiller les disques
+   <Capture img="truenas/51-tache" alt="Instantané toutes les heures" clic={[43.5, 91.8]} />
 
-- **Scrub** : une relecture complète chaque mois, programmée d'office. Elle répare les erreurs silencieuses.
-- **Alert Settings** : réglez l'e-mail et envoyez un test. Un disque en panne sans alerte ne sert à rien.
+3. La tâche apparaît avec sa prochaine exécution.
+
+   <Capture img="truenas/52-tache-creee" alt="Tâche enregistrée" />
+</Etapes>
+
+### À la main, puis revenir en arrière
+
+<Etapes>
+1. Dans **Datasets**, sélectionnez `famille`, puis **Prendre un instantané**.
+
+   <Capture img="truenas/53-prendre" alt="Bouton Prendre un instantané" clic={[90.6, 69.3]} />
+
+2. Donnez-lui un nom clair, puis **Enregistrer**.
+
+   <Capture img="truenas/54-instantane" alt="Nom de l'instantané" clic={[68.4, 57.7]} />
+
+3. Pour revenir en arrière : **Afficher les instantanés**, ouvrez la ligne, puis **Retour arrière**.
+
+   <Capture img="truenas/55-instantanes" alt="Détail de l'instantané" clic={[43.5, 58.9]} />
+
+4. Cochez **Confirm**, puis **Retour arrière**. Tout ce qui a changé depuis est perdu, dans tout le dataset.
+
+   <Capture img="truenas/56-retour" alt="Confirmation du retour arrière" clic={[59.5, 80.6]} />
+</Etapes>
+
+Pour ne récupérer qu'un fichier, préférez **Cloner vers un nouveau dataset**. Sous Windows, les instantanés apparaissent aussi dans **Versions précédentes** (clic droit sur le fichier, *Propriétés*).
+
+## 9. Envoyer une copie ailleurs
+
+Un miroir protège d'une panne de disque, pas d'un vol, d'un incendie ni d'une erreur : c'est la copie distante qui le fait.
+
+<Etapes>
+1. **Protection des données**, cadre *Tâches de réplication*, **Ajouter**.
+
+   <Capture img="truenas/90-replication" alt="Ajout d'une réplication" clic={[55, 79.5]} />
+
+2. Choisissez la source et la destination. L'exemple copie dans le même NAS, pour essayer. Pour une vraie sauvegarde, choisissez **Sur un système différent** comme destination.
+
+   <Capture img="truenas/91-quoi" alt="Source et destination" clic={[46.3, 94.9]} />
+
+3. Choisissez un calendrier, ou **Exécuter une fois**, puis **Enregistrer**.
+
+   <Capture img="truenas/92-quand" alt="Moment de la réplication" clic={[52.7, 79.6]} />
+</Etapes>
+
+Vers un stockage en ligne (S3 et autres), utilisez **Tâches Sync Cloud**, avec le chiffrement.
+
+## 10. Surveiller
+
+- **Scrub** : une relecture complète qui répare les erreurs silencieuses. Il est programmé d'office : chaque dimanche à minuit, TrueNAS le lance si le dernier a plus de 35 jours. **Scrub Now** le lance tout de suite.
+
+<Capture img="truenas/85-scrub" alt="Santé du stockage et scrub" />
+
+- **E-mail** : **Système → Paramètres généraux**, cadre *E-mail*, **Paramètres**. Avec le port 587, choisissez **TLS (STARTTLS)**. Enregistrez, puis **Envoyer un e-mail de test**. Un disque en panne sans alerte ne sert à rien.
+
+<Capture img="truenas/86-email" alt="Réglage de l'envoi des e-mails" />
+
+- **Alertes** : **Système → Paramètres d'alerte**. Le service *E-Mail* y est déjà actif.
+
+<Capture img="truenas/87-alertes" alt="Services d'alerte" />
 
 ### Remplacer un disque
 
-**Storage → Manage Devices**, sélectionnez le disque en erreur, **Offline**, remplacez-le, puis **Replace**. Notez à l'avance le numéro de série de chaque disque et son emplacement : retirer le mauvais peut coûter le pool.
+<Etapes>
+1. **Stockage → Afficher les VDEVS**, dépliez **MIRROR** et sélectionnez le disque en panne. Notez son **numéro de série** : retirer le mauvais peut coûter le volume. Puis **Hors ligne**.
+
+   <Capture img="truenas/80-disque" alt="Disque sélectionné et numéro de série" clic={[92.7, 57]} />
+
+2. Cochez **Confirmer**, puis **Hors ligne**.
+
+   <Capture img="truenas/81-horsligne" alt="Mise hors ligne" clic={[57.7, 56.6]} />
+
+3. Le volume passe en **DEGRADED**. Vos données restent accessibles. Changez le disque, sélectionnez à nouveau l'ancien, puis **Remplacer**, tout en bas à droite.
+
+   <Capture img="truenas/82-degrade" alt="Volume dégradé" />
+
+4. Choisissez le nouveau disque, puis **Remplacer le disque**.
+
+   <Capture img="truenas/83-remplacer" alt="Choix du nouveau disque" clic={[55.5, 66.4]} />
+
+5. Une fois la reconstruction finie, tout repasse en **ONLINE**. Elle prend quelques secondes ici, des heures sur de gros disques pleins.
+
+   <Capture img="truenas/84-remplace" alt="Miroir réparé" />
+</Etapes>
+
+## 11. Votre propre nom (FQDN)
+
+Pour ouvrir `https://nas.exemple.fr` au lieu d'une adresse IP. Remplacez `exemple.fr` par un domaine **à vous**. Le principe et la création du nom dans votre DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+### Nommer le NAS
+
+<Etapes>
+1. **Système → Réseau**, cadre *Configuration réseau*, **Paramètres**.
+
+   <Capture img="truenas/60-reseau" alt="Réglages réseau, adresses floutées" clic={[65.4, 54.5]} />
+
+2. **Nom d'hôte** `nas`, **Domaine** `exemple.fr`, sans rien d'autre dans le premier champ. Puis **Enregistrer**, en bas.
+
+   <Capture img="truenas/61-nom" alt="Nom d'hôte et domaine" />
+
+3. Le nouveau nom apparaît dans le cadre.
+
+   <Capture img="truenas/62-nom-ok" alt="Nom enregistré" />
+
+4. Vérifiez dans **Système → Console** avec `hostname -f`.
+
+   <Capture img="truenas/69-hostname" alt="La commande hostname -f répond nas.exemple.fr" />
+</Etapes>
+
+Ce réglage donne son nom au NAS, il ne crée rien dans votre DNS : ajoutez-y `nas.exemple.fr` vers `10.10.10.50`, sinon les autres machines ne le trouveront pas.
+
+### Choisir le certificat
+
+Le certificat d'origine est au nom de `localhost` : l'alerte du navigateur reste, même avec le bon nom.
+
+<Etapes>
+1. **Identifiants → Certificats**, puis **Importer**.
+
+   <Capture img="truenas/63-certificats" alt="Page des certificats" clic={[54.6, 26.1]} />
+
+2. Donnez un nom sans espace, collez le certificat (avec sa chaîne) et sa clé privée, puis **Importer**.
+
+   <Capture img="truenas/64-importer" alt="Import du certificat, clé floutée" />
+
+3. **Système → Paramètres généraux**, cadre *IU*, **Paramètres**.
+
+   <Capture img="truenas/65-gui" alt="Réglages de l'interface web" clic={[94, 26.1]} />
+
+4. Dans **Certificat SSL GUI**, choisissez le vôtre.
+
+   <Capture img="truenas/66-choix" alt="Choix du certificat" />
+
+5. Plus bas, cochez **Interface Web HTTP -> Redirection HTTPS**, puis **Enregistrer** et **Continuer**.
+
+   <Capture img="truenas/67-redirection" alt="Redirection vers HTTPS" clic={[68.4, 92.7]} />
+
+6. Cochez **Confirmer**, puis **Continuer**. Sans ce redémarrage du service web, l'ancien certificat reste en place. Reconnectez-vous ensuite avec le nouveau nom.
+
+   <Capture img="truenas/68-relancer" alt="Redémarrage du service web" clic={[72.2, 57.9]} />
+</Etapes>
+
+<Aside title="Ce qui a été testé">Le certificat de ces captures vient d'une autorité de test, créée pour l'occasion. L'obtention d'un certificat public (Let's Encrypt) depuis TrueNAS n'a **pas** été testée : elle passe par **Authentificateurs ACME-DNS**, sur la même page, avec un accès à votre hébergeur DNS, puis par une *demande de signature de certificat*.</Aside>
+
+### Derrière un reverse proxy
+
+Le proxy porte alors le certificat, et celui de TrueNAS peut rester celui d'origine. Trois réglages comptent :
+
+- **Destination** : `https://10.10.10.50:443`, sans vérifier son certificat s'il est resté celui d'origine. En `http` avec la redirection HTTPS activée, TrueNAS renvoie vers `https` et la page tourne en boucle.
+- **WebSocket** : obligatoire. Sans lui, la page s'ouvre mais reste bloquée sur *Connexion à TrueNAS…*
+- **Délai long** : une heure par exemple, pour ne pas couper la console.
+
+<Capture img="truenas/70-bloque" alt="Page bloquée quand le proxy ne transmet pas les WebSocket" />
+
+Réglage nginx testé, à placer dans le bloc `server` de `nas.exemple.fr` :
+
+```nginx
+location / {
+    proxy_pass https://10.10.10.50:443;
+    proxy_ssl_verify off;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 1h;
+}
+```
+
+Dans [Nginx Proxy Manager](/services/reverse-proxy/), non testé ici, l'équivalent est le schéma `https`, le port `443` et **Websockets Support**.
+
+<Aside type="caution">Le proxy ne sert qu'à l'interface web. SMB et NFS n'y passent pas : pour `\\nas.exemple.fr\famille`, le nom doit mener directement au NAS. Avec un proxy, utilisez donc deux noms. Et n'ouvrez jamais l'administration du NAS sur Internet : passez par un VPN.</Aside>
