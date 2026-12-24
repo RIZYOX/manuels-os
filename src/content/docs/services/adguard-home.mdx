@@ -13,7 +13,7 @@ Quand une page demande l'adresse d'un serveur publicitaire, AdGuard répond « i
 <Schema titre="Le filtre se place entre vos appareils et le DNS" noeuds={[
   {id:'a',c:0,l:0,t:'Appareils',s:'PC, TV, téléphones',k:'externe'},
   {id:'g',c:1,l:0,t:'AdGuard Home',s:'10.10.10.21:53'},
-  {id:'u',c:2,l:0,t:'Unbound ou Quad9',s:'réponse réelle',k:'service'},
+  {id:'u',c:2,l:0,t:'Unbound ou public',s:'réponse réelle',k:'service'},
 ]} liens={[['a','g','question'],['g','u','si autorisé']]} />
 
 ## 1. Installer
@@ -109,4 +109,4 @@ Pour un vrai secours, installez un deuxième AdGuard Home.
 - **Aucune réponse, et « no addresses » dans `journalctl -u AdGuardHome`.** AdGuard ne trouve pas l'adresse de son DNS chiffré, souvent parce que le pare-feu bloque les DNS extérieurs. Dans **Serveurs DNS d'amorçage**, mettez l'adresse de votre routeur.
 - **Réponse « REFUSED ».** Le fournisseur en amont refuse vos requêtes : essayez-en un autre et cliquez sur **Tester les upstreams**.
 - **Des publicités restent sur YouTube.** Elles viennent du même serveur que les vidéos : le DNS ne peut pas les séparer. Il faut une extension de navigateur.
-- **Plus rien ne marche.** Si AdGuard s'arrête, tout le réseau perd le DNS. Mettez temporairement `9.9.9.9` dans le DHCP.
+- **Plus rien ne marche.** Si AdGuard s'arrête, tout le réseau perd le DNS. Mettez temporairement `1.1.1.1` dans le DHCP.

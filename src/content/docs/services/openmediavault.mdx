@@ -514,7 +514,7 @@ Après l'installation, `adminlab` ne peut **plus** se connecter en SSH : OMV exi
 
 ## Si ça ne marche pas
 
-- **`apt` ne trouve plus les serveurs pendant l'installation** : redémarrez `systemd-resolved`, puis redonnez le DNS avec `resolvectl dns`. Essayez un autre serveur si besoin : `9.9.9.9` a refusé toutes les demandes depuis la France.
+- **`apt` ne trouve plus les serveurs pendant l'installation** : redémarrez `systemd-resolved`, puis redonnez le DNS avec `resolvectl dns`. Essayez un autre serveur si besoin : `1.1.1.1` a marché ici. `9.9.9.9` (Quad9) refuse les demandes venant de France depuis le 24 novembre 2026.
 - **L'interface ne s'ouvre plus après l'installation** : l'adresse a sans doute changé. Lisez-la sur l'écran du NAS.
 - **Un réglage n'a aucun effet** : le bandeau jaune attend encore. Appliquez.
 - **Un disque n'est pas proposé** : il n'est pas vide. Vérifiez que c'est le bon, puis **Stockage → Disques → Effacer**.

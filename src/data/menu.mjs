@@ -68,6 +68,7 @@ export const menu = [
     ['Maison connectée (Home Assistant)', 'services/home-assistant'],
     ['Bureaux à distance (Guacamole)', 'services/guacamole'],
     ['NAS avec TrueNAS', 'services/truenas'],
+    ['NAS léger (OpenMediaVault)', 'services/openmediavault'],
   ]),
   g('Outils interactifs', [
     ['Calculateur de sous-réseau', 'outils/sous-reseau'],

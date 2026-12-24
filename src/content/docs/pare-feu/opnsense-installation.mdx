@@ -150,7 +150,7 @@ Depuis une machine du LAN, ouvrez `https://10.10.10.1`. L'avertissement de certi
 
    <Capture img="opnsense/web-assistant" alt="Accueil de l'assistant" clic={[21.9, 36.4]} />
 
-3. Nom `fw01`, domaine `ad.exemple.fr`, fuseau `Europe/Paris`, DNS `9.9.9.9`. Décochez **Override DNS**, qui préfère le DNS de la box, et cochez **Enable DNSSEC Support**.
+3. Nom `fw01`, domaine `ad.exemple.fr`, fuseau `Europe/Paris`, DNS `1.1.1.1`. L'image montre `9.9.9.9` : ne le recopiez pas, ce service (Quad9) refuse les demandes venant de France depuis le 24 novembre 2026. Décochez **Override DNS**, qui préfère le DNS de la box, et cochez **Enable DNSSEC Support**.
 
    <Capture img="opnsense/web-general" alt="Informations générales remplies" clic={[22, 81.8]} />
 
