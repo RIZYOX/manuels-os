@@ -2,7 +2,7 @@
 title: Premiers réglages et SSH
 description: Clé SSH, pare-feu, mises à jour automatiques, heure et protection contre les intrusions.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Aside, Tabs, TabItem } from '@c';
 
 <Fiche version="Debian 13, Ubuntu 26.04" niveau={1} prerequis={[['Debian installé','/linux/debian-installation/']]}
   sources={[['Sécurité Debian','https://wiki.debian.org/SecurityManagement']]} />
@@ -17,6 +17,8 @@ sudo apt install -y curl wget vim htop tree unzip rsync dnsutils net-tools bash-
 sudo timedatectl set-timezone Europe/Paris
 timedatectl
 ```
+
+<Capture img="linux/pr01-heure" alt="timedatectl affiche le fuseau Europe/Paris" legende="« synchronized: yes » : l'heure se règle toute seule." />
 
 ## 2. Se connecter avec une clé SSH
 
@@ -33,7 +35,11 @@ Sur **votre PC** :
 ssh-keygen -t ed25519
 ```
 
-Mettez une phrase secrète. Envoyez ensuite la clé publique :
+Validez l'emplacement proposé avec <kbd>Entrée</kbd>, puis choisissez une phrase secrète. Rien ne s'affiche pendant la frappe.
+
+<Capture img="linux/pr02-cle" alt="Création de la clé avec ssh-keygen" />
+
+Envoyez ensuite la clé publique. Le mot de passe du compte est demandé une dernière fois :
 
 <Tabs syncKey="poste">
 <TabItem label="Windows">
@@ -45,10 +51,14 @@ Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh adminlab@10.10.10.20 "mkd
 ```bash
 ssh-copy-id adminlab@10.10.10.20
 ```
+
+<Capture img="linux/pr03-copier" alt="ssh-copy-id a ajouté une clé" />
 </TabItem>
 </Tabs>
 
-Testez : `ssh adminlab@10.10.10.20` ne doit plus demander le mot de passe du compte.
+Testez : `ssh adminlab@10.10.10.20` demande la phrase secrète de la clé, et plus le mot de passe du compte.
+
+<Capture img="linux/pr04-connexion" alt="Connexion au serveur avec la clé" />
 
 ### Refuser les mots de passe
 
@@ -68,6 +78,14 @@ sudo sshd -t && sudo systemctl reload ssh
 
 `sshd -t` vérifie le fichier : en cas d'erreur, rien n'est rechargé.
 
+Contrôlez que le mot de passe est bien refusé :
+
+```bash
+ssh -o PubkeyAuthentication=no adminlab@10.10.10.20
+```
+
+<Capture img="linux/pr05-refus" alt="Connexion sans clé refusée" legende="« Permission denied (publickey) » : c'est le résultat voulu." />
+
 ### Un raccourci pour vos serveurs
 
 Dans `~/.ssh/config`, sur votre PC :
@@ -82,7 +100,9 @@ Host docker01
     User adminlab
 ```
 
-Il suffit alors de taper `ssh docker01`.
+Il suffit alors de taper `ssh dhcp01`.
+
+<Capture img="linux/pr06-raccourci" alt="Commande lancée sur le serveur avec le raccourci dhcp01" />
 
 ## 3. Pare-feu
 
@@ -95,13 +115,24 @@ sudo ufw enable
 sudo ufw status verbose
 ```
 
+<Capture img="linux/pr07-parefeu" alt="Pare-feu actif, seul SSH est ouvert" />
+
 Ouvrez ensuite un port seulement quand un service en a besoin, et si possible seulement pour votre réseau :
 
 ```bash
 sudo ufw allow from 10.10.10.0/24 to any port 8080 proto tcp comment 'interface admin'
 sudo ufw status numbered
-sudo ufw delete 3
 ```
+
+<Capture img="linux/pr08-regles" alt="Règles du pare-feu numérotées" />
+
+Pour retirer une règle, donnez son numéro. Ici, la 2 :
+
+```bash
+sudo ufw delete 2
+```
+
+Vérifiez le numéro avant de valider : supprimer la règle `OpenSSH` vous couperait l'accès. Les numéros changent après chaque suppression.
 
 <Aside type="caution" title="Docker contourne ufw">Un port publié par Docker est ouvert même si `ufw` l'interdit. Pour le garder privé, publiez-le sur `127.0.0.1`, comme expliqué dans [le guide Docker](/services/docker/#5-ports-et-pare-feu).</Aside>
 
@@ -110,6 +141,15 @@ sudo ufw delete 3
 ```bash
 sudo apt install -y unattended-upgrades
 sudo dpkg-reconfigure -plow unattended-upgrades
+```
+
+Choisissez **Oui** avec la flèche gauche, puis <kbd>Entrée</kbd>. **Non** est présélectionné.
+
+<Capture img="linux/pr09-auto" alt="Activation des mises à jour automatiques" />
+
+Faites un essai sans rien installer :
+
+```bash
 sudo unattended-upgrade --dry-run --debug
 ```
 
@@ -144,6 +184,8 @@ sudo systemctl restart fail2ban
 sudo fail2ban-client status sshd
 ```
 
+<Capture img="linux/pr10-fail2ban" alt="Une adresse bannie par fail2ban" legende="Après plusieurs échecs, l'adresse 10.99.0.2 est bannie pour une heure." />
+
 ## 6. Agrandir le disque plus tard
 
 Après avoir agrandi le disque dans Proxmox :
@@ -153,21 +195,38 @@ Après avoir agrandi le disque dans Proxmox :
 L'agrandissement est automatique au redémarrage.
 </TabItem>
 <TabItem label="Installation avec LVM">
+Repérez la partition qui contient les volumes `lvm` :
+
 ```bash
 lsblk
-sudo apt install -y cloud-guest-utils
-sudo growpart /dev/sda 3
-sudo pvresize /dev/sda3
-sudo lvextend -r -l +100%FREE /dev/mapper/$(hostname -s)--vg-root
 ```
-Adaptez le numéro de partition à ce qu'affiche `lsblk`.
+
+<Capture img="linux/pr11-lsblk" alt="lsblk : le disque fait 14 Go, la partition sda5 seulement 11,2 Go" legende="Le disque a grandi, mais pas encore la partition sda5." />
+
+Ici, `sda5` se trouve à l'intérieur de `sda2` (la ligne à `1K`). Agrandissez donc `sda2` d'abord :
+
+```bash
+sudo apt install -y cloud-guest-utils
+sudo growpart /dev/sda 2
+sudo growpart /dev/sda 5
+sudo pvresize /dev/sda5
+sudo lvextend -r -l +100%FREE $(findmnt -no SOURCE /)
+df -h /
+```
+
+<Capture img="linux/pr12-agrandi" alt="La partition racine est agrandie" />
+
+S'il n'y a pas de ligne à `1K`, un seul `growpart` suffit. Par exemple, si les volumes sont sur `sda3` : `sudo growpart /dev/sda 3`, puis `sudo pvresize /dev/sda3`.
 </TabItem>
 </Tabs>
 
 ## Vérifier
 
 ```bash
-sudo ss -tulpn          # ports ouverts et programmes
-systemctl --failed      # services en échec : doit être vide
-journalctl -p err -b    # erreurs depuis le démarrage
+sudo ss -tulpn               # ports ouverts et programmes
+systemctl --failed           # services en échec : doit être vide
+sudo journalctl -p err -b    # erreurs depuis le démarrage
 ```
+
+<Capture img="linux/pr13-verifier" alt="Aucun service en échec" legende="Dans une VM, les lignes « AF_VSOCK » sont sans gravité." />
+
