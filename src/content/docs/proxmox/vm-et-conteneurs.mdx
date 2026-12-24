@@ -2,14 +2,26 @@
 title: Créer VM et conteneurs
 description: Les bons réglages pour Linux, Windows et LXC, plus un modèle Debian prêt à cloner.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="pve01" ip="10.10.10.2" version="Proxmox VE 9.3" niveau={1} prerequis={[['Proxmox installé','/proxmox/installation/']]}
   sources={[['Machines virtuelles','https://pve.proxmox.com/pve-docs/chapter-qm.html'],['Conteneurs','https://pve.proxmox.com/pve-docs/chapter-pct.html'],['Cloud-Init','https://pve.proxmox.com/wiki/Cloud-Init_Support']]} />
 
 ## 1. Ajouter une ISO
 
-**local (pve01) → ISO Images → Download from URL**. Collez l'adresse, cliquez sur **Query URL** puis **Download**. Proxmox télécharge directement, sans passer par votre PC.
+<Etapes>
+1. Ouvrez **local (pve01) → ISO Images**, puis **Download from URL**.
+
+   <Capture img="proxmox/v01-iso" alt="Page ISO Images du stockage local" clic={[46.2, 11.8]} />
+
+2. Collez l'adresse de l'image, puis cliquez sur **Query URL**.
+
+   <Capture img="proxmox/v02-url" alt="Adresse de l’ISO Debian collée" clic={[69.4, 45.4]} />
+
+3. Le nom et la taille apparaissent. Cliquez sur **Download**. Proxmox télécharge directement, sans passer par votre PC.
+
+   <Capture img="proxmox/v03-telecharger" alt="Nom et taille trouvés, bouton Download" clic={[70, 59.6]} />
+</Etapes>
 
 ## 2. Les réglages qui comptent
 
@@ -30,10 +42,51 @@ import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Tabs syncKey="methode">
 <TabItem label="Interface web">
-**Create VM**, en haut à droite, puis onglet par onglet :
+<Etapes>
+1. Cliquez sur **Create VM**, en haut à droite.
 
-<Ecran titre="Create: Virtual Machine — System" champs={[['Machine','q35'],['BIOS','OVMF (UEFI)'],['EFI Storage','local-lvm'],['SCSI Controller','VirtIO SCSI single'],['Qemu Agent','oui']]} boutons={['Back','*Next']} />
-<Ecran titre="Create: Virtual Machine — Disks" champs={[['Bus/Device','SCSI 0'],['Storage','local-lvm'],['Disk size (GiB)','32'],['Discard','oui'],['IO thread','oui'],['SSD emulation','oui']]} boutons={['Back','*Next']} />
+   <Capture img="proxmox/v04-creer" alt="Bouton Create VM" clic={[79.8, 2.5]} />
+
+2. **General** : un numéro (*VM ID*) et un nom.
+
+   <Capture img="proxmox/v05-general" alt="Onglet General, VM 120 dhcp01" clic={[76.8, 83.3]} />
+
+3. **OS** : choisissez l'ISO ajoutée plus haut.
+
+   <Capture img="proxmox/v06-os" alt="Onglet OS avec l’ISO Debian" clic={[76.8, 83.3]} />
+
+4. **System** : *Machine* `q35`, *BIOS* `OVMF (UEFI)`, *EFI Storage* `local-lvm`, et cochez **Qemu Agent**.
+
+   <Capture img="proxmox/v07-system" alt="Onglet System" clic={[76.8, 83.3]} />
+
+5. **Disks** : cochez **Discard**. Cochez **Advanced**, en bas, pour voir **SSD emulation** et cochez-le aussi.
+
+   <Capture img="proxmox/v08-disques" alt="Onglet Disks, Discard, IO thread et SSD emulation cochés" clic={[76.8, 83.3]} />
+
+6. **CPU** : 2 cœurs, *Type* `host`.
+
+   <Capture img="proxmox/v09-cpu" alt="Onglet CPU" clic={[76.8, 83.3]} />
+
+7. **Memory** : 2048 Mio suffisent pour un petit serveur.
+
+   <Capture img="proxmox/v10-memoire" alt="Onglet Memory" clic={[76.8, 83.3]} />
+
+8. **Network** : le pont du lab, `vmbr1`, et le modèle `VirtIO`.
+
+   <Capture img="proxmox/v11-reseau" alt="Onglet Network" clic={[76.8, 83.3]} />
+
+9. Relisez, puis cliquez sur **Finish**.
+
+   <Capture img="proxmox/v12-confirmer" alt="Résumé de la VM" clic={[76.8, 83.3]} />
+
+10. Cliquez sur la VM, puis sur **Start**.
+
+    <Capture img="proxmox/v13-vm" alt="VM 120 créée, bouton Start" clic={[68.5, 7.1]} />
+
+11. Ouvrez **Console** : l'installateur démarre. Suite : [installer Debian](/linux/debian-installation/).
+
+    <Capture img="proxmox/v14-console" alt="Menu de l’installateur Debian dans la console" />
+</Etapes>
 </TabItem>
 <TabItem label="Ligne de commande">
 ```bash
@@ -42,7 +95,7 @@ qm create 120 --name dhcp01 --ostype l26 --machine q35 --bios ovmf \
   --cpu host --cores 2 --memory 2048 \
   --scsihw virtio-scsi-single --scsi0 local-lvm:32,discard=on,iothread=1,ssd=1 \
   --net0 virtio,bridge=vmbr1 --agent enabled=1 \
-  --cdrom local:iso/debian-13-amd64-netinst.iso --boot 'order=scsi0;ide2'
+  --cdrom local:iso/debian-13.8.0-amd64-netinst.iso --boot 'order=scsi0;ide2'
 qm start 120
 ```
 Adaptez le nom de l'ISO à celui affiché dans **ISO Images**. Le [générateur de VM](/outils/proxmox/) écrit cette commande pour vous.
@@ -62,9 +115,17 @@ Windows ne connaît pas les périphériques VirtIO : il faut lui fournir leurs p
 
 <Etapes>
 1. Téléchargez [virtio-win.iso](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso) dans **ISO Images**.
-2. Dans l'onglet **OS**, choisissez *Microsoft Windows* et la version *11/2022/2025*, puis cochez **Add additional drive for VirtIO drivers**.
-3. Dans **System**, ajoutez le TPM v2.0.
+
+2. Dans l'onglet **OS**, choisissez *Microsoft Windows*, version *11/2022/2025*, et cochez **Add additional drive for VirtIO drivers**. Choisissez l'ISO de Windows à gauche et `virtio-win.iso` à droite.
+
+   <Capture img="proxmox/q01-windows" alt="Onglet OS pour Windows, second lecteur pour VirtIO" clic={[76.8, 83.3]} />
+
+3. Dans **System**, `q35`, `OVMF` et le TPM v2.0 sont déjà choisis. Indiquez *EFI Storage* et *TPM Storage*, et cochez **Qemu Agent**, décoché par défaut.
+
+   <Capture img="proxmox/q02-tpm" alt="Onglet System avec TPM v2.0" clic={[76.8, 83.3]} />
+
 4. Pendant l'installation, la liste des disques est vide. Cliquez sur **Charger un pilote** et ouvrez `vioscsi\2k25\amd64` (ou `w11`).
+
 5. Une fois Windows démarré, ouvrez le CD VirtIO et lancez `virtio-win-guest-tools.exe` : il installe le réseau, l'affichage et l'agent.
 </Etapes>
 
@@ -72,9 +133,70 @@ Windows ne connaît pas les périphériques VirtIO : il faut lui fournir leurs p
 
 Un LXC démarre en une seconde et consomme quelques dizaines de mégaoctets. Parfait pour un DNS ou un petit service.
 
+<Tabs syncKey="methode">
+<TabItem label="Interface web">
+<Etapes>
+1. Ouvrez **local (pve01) → CT Templates**, puis **Templates**.
+
+   <Capture img="proxmox/l01-modeles" alt="Page CT Templates" clic={[55.3, 11.8]} />
+
+2. Cherchez `debian-13`, cliquez sur la ligne, puis sur **Download**.
+
+   <Capture img="proxmox/l02-debian" alt="Modèle debian-13-standard" clic={[81.7, 85.1]} />
+
+3. Cliquez sur **Create CT**, en haut à droite.
+
+   <Capture img="proxmox/l03-creer" alt="Bouton Create CT" clic={[87.3, 2.5]} />
+
+4. **General** : numéro, nom et mot de passe `root`. Laissez *Unprivileged container* et *Nesting* cochés.
+
+   <Capture img="proxmox/l04-general" alt="Onglet General, conteneur 121 dns01" clic={[76.8, 83.3]} />
+
+5. **Template** : le modèle téléchargé.
+
+   <Capture img="proxmox/l05-modele" alt="Onglet Template" clic={[76.8, 83.3]} />
+
+6. **Disks** : 8 Gio suffisent.
+
+   <Capture img="proxmox/l06-disque" alt="Onglet Disks" clic={[76.8, 83.3]} />
+
+7. **CPU** : 1 cœur.
+
+   <Capture img="proxmox/l07-cpu" alt="Onglet CPU" clic={[76.8, 83.3]} />
+
+8. **Memory** : 512 Mio.
+
+   <Capture img="proxmox/l08-memoire" alt="Onglet Memory" clic={[76.8, 83.3]} />
+
+9. **Network** : pont `vmbr1`, adresse IP fixe avec `/24`, et la passerelle.
+
+   <Capture img="proxmox/l09-reseau" alt="Onglet Network avec 10.10.10.21/24" clic={[76.8, 83.3]} />
+
+10. **DNS** : laissez vide pour reprendre les réglages de Proxmox.
+
+    <Capture img="proxmox/l10-dns" alt="Onglet DNS" clic={[76.8, 83.3]} />
+
+11. Relisez, puis cliquez sur **Finish**.
+
+    <Capture img="proxmox/l11-confirmer" alt="Résumé du conteneur" clic={[76.8, 83.3]} />
+
+12. Attendez `TASK OK`, puis fermez la fenêtre.
+
+    <Capture img="proxmox/l12-tache" alt="Création terminée" />
+
+13. Cliquez sur le conteneur, puis sur **Start**.
+
+    <Capture img="proxmox/l13-demarrer" alt="Bouton Start du conteneur" clic={[68.5, 7.1]} />
+
+14. Ouvrez **Console** et connectez-vous avec `root`.
+
+    <Capture img="proxmox/l14-console" alt="Console du conteneur dns01" />
+</Etapes>
+</TabItem>
+<TabItem label="Ligne de commande">
 ```bash
 pveam update
-modele=$(pveam available --section system | awk '/debian-13-standard/{print $2}' | tail -1)
+modele=$(pveam available --section system | awk '/debian-13-standard.*amd64/{print $2}' | tail -1)
 pveam download local "$modele"
 pct create 121 "local:vztmpl/$modele" --hostname dns01 --unprivileged 1 \
   --cores 1 --memory 512 --swap 512 --rootfs local-lvm:8 \
@@ -83,6 +205,8 @@ pct create 121 "local:vztmpl/$modele" --hostname dns01 --unprivileged 1 \
 pct start 121
 pct enter 121
 ```
+</TabItem>
+</Tabs>
 
 ## 6. Un modèle Debian à cloner
 
@@ -110,6 +234,23 @@ qm template 9000
 
 Puis, pour chaque machine :
 
+<Tabs syncKey="methode">
+<TabItem label="Interface web">
+<Etapes>
+1. Faites un clic droit sur le modèle, puis **Clone**.
+
+   <Capture img="proxmox/m02-cloner" alt="Menu du modèle 9000, Clone" clic={[16.4, 28.9]} />
+
+2. Donnez un numéro et un nom, et choisissez **Full Clone**.
+
+   <Capture img="proxmox/m03-clone" alt="Clonage complet du modèle" clic={[70, 63.3]} />
+
+3. Ouvrez la nouvelle VM, puis **Cloud-Init** : double-cliquez sur **User**, **SSH public key** et **IP Config** pour les remplir. Agrandissez aussi le disque dans **Hardware → Hard Disk → Disk Action → Resize** avant de la démarrer.
+
+   <Capture img="proxmox/m01-cloudinit" alt="Réglages Cloud-Init de docker01" />
+</Etapes>
+</TabItem>
+<TabItem label="Ligne de commande">
 ```bash
 qm clone 9000 130 --name docker01 --full
 qm resize 130 scsi0 40G
@@ -117,12 +258,34 @@ qm set 130 --memory 4096 --ciuser adminlab --sshkeys ~/.ssh/authorized_keys \
   --ipconfig0 ip=10.10.10.30/24,gw=10.10.10.1 --nameserver 10.10.10.1
 qm start 130
 ```
+</TabItem>
+</Tabs>
 
-`~/.ssh/authorized_keys` doit contenir votre clé publique. [Créer une clé SSH](/linux/premiers-reglages/#2-se-connecter-avec-une-clé-ssh).
+`~/.ssh/authorized_keys` doit contenir votre clé publique. [Créer une clé SSH](/linux/premiers-reglages/#2-se-connecter-avec-une-clé-ssh). Connectez-vous ensuite avec `ssh adminlab@10.10.10.30`.
+
+<Aside type="tip" title="L'agent n'est pas dans l'image">L'image cloud de Debian ne contient pas `qemu-guest-agent`. Installez-le dans chaque clone avec `sudo apt install -y qemu-guest-agent`, puis `sudo systemctl start qemu-guest-agent`. Sans lui, l'arrêt marche quand même, mais Proxmox attend une dizaine de secondes de plus.</Aside>
 
 ## 7. Instantanés
 
-Avant toute manipulation risquée : **VM → Snapshots → Take Snapshot**. Si ça casse, **Rollback**.
+À faire avant toute manipulation risquée.
+
+<Etapes>
+1. Cliquez sur la VM, puis **Snapshots → Take Snapshot**.
+
+   <Capture img="proxmox/s01-instantane" alt="Page Snapshots de la VM" clic={[39.3, 11.8]} />
+
+2. Donnez un nom sans espace, puis **Take Snapshot**.
+
+   <Capture img="proxmox/s02-nom" alt="Nom de l’instantané" clic={[63.2, 59.4]} />
+
+3. Si ça casse, cliquez sur l'instantané, puis sur **Rollback**.
+
+   <Capture img="proxmox/s03-retour" alt="Bouton Rollback" clic={[47, 11.8]} />
+
+4. Confirmez avec **Yes**. Tout ce qui a été fait depuis l'instantané est perdu.
+
+   <Capture img="proxmox/s04-oui" alt="Confirmation du retour en arrière" clic={[46.8, 55.4]} />
+</Etapes>
 
 <Aside type="caution" title="Un instantané n'est pas une sauvegarde">Il vit sur le même disque que la VM. Si le disque meurt, les deux disparaissent. Voir [les sauvegardes](/proxmox/sauvegardes/).</Aside>
 

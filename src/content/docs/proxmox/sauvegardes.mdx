@@ -2,7 +2,7 @@
 title: Sauvegarder avec PBS
 description: Proxmox Backup Server, sauvegardes automatiques, vérification et restauration.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="pbs01" ip="10.10.10.3" version="Proxmox Backup Server 4.2" niveau={2} vm="2 cœurs, 4 Go, un disque dédié aux sauvegardes"
   prerequis={[['Proxmox installé','/proxmox/installation/']]} sources={[['Documentation PBS','https://pbs.proxmox.com/docs/']]} />
@@ -23,7 +23,13 @@ PBS ne copie que les blocs qui ont changé et ne stocke qu'une fois les blocs id
 
 ## 1. Installer PBS
 
-L'installateur est le même que celui de Proxmox VE. Ouvrez ensuite `https://10.10.10.3:8007`, puis passez au dépôt gratuit :
+L'installateur est le même que celui de Proxmox VE. Ouvrez ensuite `https://10.10.10.3:8007` et connectez-vous avec `root`.
+
+<Capture img="proxmox/p01-connexion" alt="Page de connexion de Proxmox Backup Server" clic={[62.1, 59.9]} />
+
+<Aside title="À propos des images">Pour ces captures, PBS tourne sur la même machine de test que Proxmox VE. C'est pourquoi le serveur s'appelle `pve01`. Chez vous, ce sera `pbs01`, sur une autre machine.</Aside>
+
+Dans **Administration → Shell**, passez au dépôt gratuit :
 
 ```bash
 f=/etc/apt/sources.list.d/pbs-enterprise.sources
@@ -38,32 +44,129 @@ EOF
 apt update && apt full-upgrade -y
 ```
 
+### Son nom complet (FQDN)
+
+Il se choisit pendant l'installation, comme `pbs01.exemple.fr`. Voir [Votre propre nom de domaine](/commencer/fqdn/).
+
+<Etapes>
+1. **Configuration → Network/Time** : le domaine de recherche et le serveur DNS sont dans la partie **DNS**.
+
+   <Capture img="proxmox/g02-config" alt="Réglages DNS de PBS" />
+
+2. **Configuration → Certificates** : le certificat contient le nom complet. La partie **ACME** sert à obtenir un certificat Let's Encrypt.
+
+   <Capture img="proxmox/g01-certificats" alt="Certificat de PBS" />
+</Etapes>
+
 ## 2. Créer l'espace de stockage
 
-**Administration → Storage/Disks → ZFS → Create** (ou **Directory** pour un seul disque), en laissant *Add as Datastore* coché.
+Avec un seul disque :
 
-<Ecran titre="Create: ZFS" champs={[['Name','sauvegardes'],['RAID Level','Mirror'],['Compression','on'],['Add as Datastore','oui']]} boutons={['*Create']} />
+<Etapes>
+1. Ouvrez **Administration → Storage / Disks**. Le disque des sauvegardes doit être `unused`.
+
+   <Capture img="proxmox/p03-disques" alt="Disque /dev/sdb inutilisé" />
+
+2. Ouvrez **Directory**, puis **Create: Directory**.
+
+   <Capture img="proxmox/p04-directory" alt="Bouton Create: Directory" clic={[25.3, 16.8]} />
+
+3. Choisissez le disque et `ext4`, donnez un nom et laissez **Add as Datastore** coché. **Create** efface le disque.
+
+   <Capture img="proxmox/p05-creer" alt="Création du dossier sauvegardes" clic={[58.2, 64.4]} />
+</Etapes>
+
+Avec deux disques identiques, passez plutôt par l'onglet **ZFS → Create: ZFS**, avec *RAID Level* `Mirror`.
 
 ## 3. Donner un accès à Proxmox
 
 <Etapes>
-1. **Access Control → User Management → Add** : créez `sauvegarde@pbs`.
-2. **Access Control → API Token → Add** : créez un jeton `pve01` pour cet utilisateur et notez le secret, affiché une seule fois.
-3. **Access Control → Permissions → Add** : donnez à l'utilisateur **et** au jeton le rôle `DatastoreBackup` sur `/datastore/sauvegardes`.
-4. **Dashboard → Show Fingerprint** : copiez l'empreinte.
+1. Ouvrez **Configuration → Access Control → User Management**, puis **Add**.
+
+   <Capture img="proxmox/p06-compte" alt="Liste des comptes de PBS" clic={[16.2, 16.8]} />
+
+2. Créez `sauvegarde`, dans le domaine *Proxmox Backup authentication server*.
+
+   <Capture img="proxmox/p07-sauvegarde" alt="Création du compte sauvegarde" clic={[71.5, 66.9]} />
+
+3. Onglet **API Token → Add** : choisissez `sauvegarde@pbs` et nommez le jeton `pve01`.
+
+   <Capture img="proxmox/p08-jeton" alt="Création du jeton pve01" clic={[71.5, 59.6]} />
+
+4. Copiez le secret : il ne s'affiche qu'une fois.
+
+   <Capture img="proxmox/p09-secret" alt="Secret du jeton" />
+
+5. Onglet **Permissions → Add → User Permission**.
+
+   <Capture img="proxmox/p10-droits" alt="Menu Add, User Permission" clic={[21.2, 19.9]} />
+
+6. Chemin `/datastore/sauvegardes`, utilisateur `sauvegarde@pbs`, rôle `DatastoreBackup`.
+
+   <Capture img="proxmox/p11-droit-compte" alt="Droit du compte" clic={[64.1, 60.8]} />
+
+7. Recommencez avec **Add → API Token Permission** pour le jeton, même chemin et même rôle.
+
+   <Capture img="proxmox/p12-droit-jeton" alt="Droit du jeton" clic={[64.1, 60.8]} />
+
+8. Les deux lignes doivent apparaître.
+
+   <Capture img="proxmox/p13-droits-ok" alt="Droits du compte et du jeton" />
+
+9. **Dashboard → Show Fingerprint** : copiez l’empreinte.
+
+   <Capture img="proxmox/p14-empreinte" alt="Empreinte du certificat" />
 </Etapes>
 
-Sur Proxmox VE, **Datacenter → Storage → Add → Proxmox Backup Server** :
+Sur Proxmox VE :
 
-<Ecran titre="Add: Proxmox Backup Server" champs={[['ID','pbs'],['Server','10.10.10.3'],['Username','sauvegarde@pbs!pve01'],['Password','le secret du jeton'],['Datastore','sauvegardes'],['Fingerprint','AB:CD:EF:…']]} boutons={['*Add']} />
+<Etapes>
+1. Ouvrez **Datacenter → Storage → Add**, cliquez sur **Proxmox Backup Server**, puis **Next**.
+
+   <Capture img="proxmox/p15-ajouter" alt="Choix du type de stockage" clic={[23.6, 60.5]} />
+
+2. *Server* : l'adresse ou le nom de PBS. *Username* : `sauvegarde@pbs!pve01`. *Password* : le secret du jeton. *Datastore* : `sauvegardes`. Collez aussi l'empreinte.
+
+   <Capture img="proxmox/p16-pbs" alt="Connexion à PBS" clic={[84.6, 95.1]} />
+
+3. **Backup Retention** : laissez **Keep all backups** coché.
+
+   <Capture img="proxmox/p16b-retention" alt="Rétention laissée à PBS" clic={[84.6, 95.1]} />
+
+4. **Encryption** : à activer si PBS est chez quelqu'un d'autre. Gardez alors la clé ailleurs : sans elle, les sauvegardes sont illisibles. Cliquez sur **Add**.
+
+   <Capture img="proxmox/p16c-chiffrement" alt="Choix du chiffrement" clic={[83.9, 94.8]} />
+
+5. Le stockage `pbs` apparaît à gauche.
+
+   <Capture img="proxmox/p17-stockage" alt="Stockage pbs ajouté" />
+</Etapes>
 
 <Aside type="tip" title="Pourquoi DatastoreBackup ?">Ce rôle permet d'écrire et de relire ses sauvegardes, pas de les supprimer. Un Proxmox piraté ne peut donc pas effacer votre historique.</Aside>
 
 ## 4. Programmer
 
-**Datacenter → Backup → Add** :
+<Etapes>
+1. Ouvrez **Datacenter → Backup**, puis **Add**.
 
-<Ecran titre="Create: Backup Job" champs={[['Storage','pbs'],['Schedule','02:00'],['Selection mode','All'],['Mode','Snapshot'],['Retention','Keep all backups']]} boutons={['*Create']} legende="La rétention se règle côté PBS, puisque Proxmox n'a pas le droit de supprimer." />
+   <Capture img="proxmox/b01-taches" alt="Page Backup du centre de données" clic={[41, 11.8]} />
+
+2. *Storage* `pbs`, *Schedule* `02:00`, *Selection mode* `All`, *Mode* `Snapshot`, puis **Create**. Ne touchez pas à l'onglet *Retention* : elle se règle côté PBS, puisque Proxmox n'a pas le droit de supprimer.
+
+   <Capture img="proxmox/b02-tache" alt="Création de la tâche de sauvegarde" clic={[74.6, 84.3]} />
+
+3. Faites un premier essai : cliquez sur la tâche, puis sur **Run now**.
+
+   <Capture img="proxmox/b04-lancer" alt="Bouton Run now" clic={[62.6, 11.8]} />
+
+4. Confirmez avec **Yes**.
+
+   <Capture img="proxmox/b05-oui" alt="Confirmation" clic={[46.8, 55.4]} />
+
+5. Sur PBS, **Datastore → sauvegardes → Content** : chaque machine doit avoir une sauvegarde.
+
+   <Capture img="proxmox/d01-contenu" alt="Sauvegardes présentes sur PBS" />
+</Etapes>
 
 Sur PBS, dans **Datastore → sauvegardes** :
 
@@ -73,18 +176,67 @@ Sur PBS, dans **Datastore → sauvegardes** :
 | Garbage Collection | Chaque jour | Libérer réellement l'espace |
 | Verify | Chaque semaine | Détecter une sauvegarde abîmée |
 
+<Etapes>
+1. Onglet **Prune & GC Jobs**, partie *Garbage Collect Jobs* : **Edit**, puis une heure par jour.
+
+   <Capture img="proxmox/d03-gc" alt="Garbage Collection chaque jour à 21 h" clic={[58.2, 55.4]} />
+
+2. Partie *Prune Jobs* : **Add**, puis 7, 4 et 6.
+
+   <Capture img="proxmox/d04-prune" alt="Tâche Prune, 7 jours, 4 semaines, 6 mois" clic={[70, 66.9]} />
+
+3. Onglet **Verify Jobs → Add** : une fois par semaine.
+
+   <Capture img="proxmox/d06-verify" alt="Vérification chaque samedi" clic={[71.5, 61.4]} />
+</Etapes>
+
 ## 5. Tester la restauration
 
 Une sauvegarde jamais restaurée n'est qu'un espoir. Une fois par trimestre :
 
 <Etapes>
-1. **pbs → Backups**, choisissez une VM, puis **Restore**.
-2. Mettez un **nouvel** identifiant (par exemple 999) et cochez **Unique**.
-3. Avant de démarrer la copie, débranchez sa carte réseau (**Hardware → Network Device → Disconnect**) pour éviter un conflit d'IP.
-4. Vérifiez qu'elle démarre, puis supprimez la copie.
+1. Ouvrez **pbs → Backups**, cliquez sur une sauvegarde, puis **Restore**.
+
+   <Capture img="proxmox/e01-restaurer" alt="Sauvegardes du stockage pbs" clic={[37.8, 11.8]} />
+
+2. Mettez un **nouveau** numéro (par exemple 999) et cochez **Unique**.
+
+   <Capture img="proxmox/e02-options" alt="Restauration en VM 999" clic={[66.1, 69.8]} />
+
+3. Attendez `TASK OK`.
+
+   <Capture img="proxmox/e03-termine" alt="Restauration terminée" />
+
+4. Débranchez sa carte réseau pour éviter un conflit d'IP : **Hardware**, double-clic sur **Network Device**, cochez **Advanced**, puis **Disconnect**.
+
+   <Capture img="proxmox/e04-debrancher" alt="Carte réseau débranchée" clic={[70, 62.4]} />
+
+5. Démarrez la copie et vérifiez qu'elle fonctionne.
+
+   <Capture img="proxmox/e05-copie" alt="Copie 999 démarrée" />
+
+6. Éteignez-la, puis **More → Remove**.
+
+   <Capture img="proxmox/e08-supprimer" alt="Menu More, Remove" clic={[94, 19.3]} />
+
+7. Tapez son numéro pour confirmer. **Vérifiez que c’est bien la copie.**
+
+   <Capture img="proxmox/e09-confirmer" alt="Confirmation de la suppression de la VM 999" clic={[50, 61.8]} />
 </Etapes>
 
-Pour récupérer un seul fichier, sélectionnez la sauvegarde puis **File Restore** : pas besoin de restaurer toute la VM.
+### Récupérer un seul fichier
+
+Pas besoin de restaurer toute la machine.
+
+<Etapes>
+1. Cliquez sur la sauvegarde, puis sur **File Restore**.
+
+   <Capture img="proxmox/e06-fichiers" alt="Bouton File Restore" clic={[44.1, 11.8]} />
+
+2. Choisissez un fichier ou un dossier, puis **Download as**.
+
+   <Capture img="proxmox/e07-telecharger" alt="Dossier etc sélectionné" clic={[76.6, 85.1]} />
+</Etapes>
 
 ## Si ça ne marche pas
 

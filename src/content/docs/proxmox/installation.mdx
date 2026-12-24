@@ -2,7 +2,7 @@
 title: Installer Proxmox VE
 description: De l'ISO à un hyperviseur à jour, avec le bon stockage, le réseau et les bons dépôts.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="pve01" ip="10.10.10.2" version="Proxmox VE 9.3 (Debian 13)" niveau={1} vm="Machine physique, 16 Go de mémoire ou plus"
   prerequis={[['Clé USB','/commencer/cle-usb/']]} sources={[['Guide Proxmox VE','https://pve.proxmox.com/pve-docs/'],['Dépôts','https://pve.proxmox.com/wiki/Package_Repositories']]} />
@@ -21,11 +21,23 @@ Proxmox VE transforme un PC en hôte de machines virtuelles. Tout se pilote ensu
 
 Téléchargez l'ISO sur [proxmox.com](https://www.proxmox.com/en/downloads), démarrez sur la clé et choisissez l'installation graphique.
 
-<Ecran genre="texte" titre="Proxmox VE 9.3" choix={['*Install Proxmox VE (Graphical)','Install Proxmox VE (Terminal UI)','Advanced Options']} />
+<Etapes>
+1. Choisissez **Install Proxmox VE (Graphical)**.
+
+   <Capture img="proxmox/i01-menu" alt="Menu de démarrage de Proxmox VE 9.3" clic={[34.6, 56.6]} />
+
+2. Lisez la licence, puis cliquez sur **I agree**.
+
+   <Capture img="proxmox/i02-licence" alt="Licence de Proxmox VE" clic={[96.1, 96.5]} />
+
+3. Vérifiez le disque : **tout son contenu sera effacé**. Cliquez sur **Options** pour choisir le système de fichiers.
+
+   <Capture img="proxmox/i03-disque" alt="Choix du disque cible, bouton Options" clic={[65.9, 89.6]} />
+</Etapes>
 
 ### Le disque
 
-Cliquez sur **Options** pour choisir le système de fichiers. C'est le seul choix difficile à changer plus tard.
+Dans **Filesystem**, choisissez selon votre matériel. C'est le seul choix difficile à changer plus tard.
 
 | Votre matériel | Choix | Résultat |
 |---|---|---|
@@ -34,27 +46,100 @@ Cliquez sur **Options** pour choisir le système de fichiers. C'est le seul choi
 | Deux SSD identiques | `zfs (RAID1)` | Un disque peut mourir sans rien perdre |
 | Carte RAID matérielle | `ext4` | ZFS a besoin d'un accès direct aux disques |
 
-<Ecran titre="Harddisk options" champs={[['Filesystem','zfs (RAID1)'],['Harddisk 0','/dev/nvme0n1'],['Harddisk 1','/dev/nvme1n1'],['compress','on']]} boutons={['Cancel','*OK']} />
+<Capture img="proxmox/i04-systeme" alt="Liste des systèmes de fichiers dans Harddisk options" />
 
 ### Pays, mot de passe et réseau
 
-<Ecran titre="Location and Time Zone selection" champs={[['Country','France'],['Time zone','Europe/Paris'],['Keyboard Layout','French']]} boutons={['Previous','*Next']} />
+<Etapes>
+1. Vérifiez le pays, le fuseau horaire et le clavier, puis **Next**.
 
-Le mot de passe choisi est celui de `root`. Testez les caractères spéciaux : une disposition de clavier mal réglée ici vous enfermera dehors.
+   <Capture img="proxmox/i05-pays" alt="Pays France, fuseau Europe/Paris, clavier French" clic={[96.6, 96.5]} />
 
-<Ecran titre="Management Network Configuration" champs={[['Management Interface','enp3s0'],['Hostname (FQDN)','pve01.exemple.fr'],['IP Address (CIDR)','10.10.10.2 / 24'],['Gateway','10.10.10.1'],['DNS Server','10.10.10.1']]} boutons={['Previous','*Next']} legende="Si OPNsense n'existe pas encore, mettez l'adresse de votre box en passerelle et en DNS, et une IP libre de son réseau." />
+2. Choisissez le mot de passe de `root` et une adresse e-mail pour les alertes. Le clavier choisi juste avant est déjà actif : une mauvaise disposition vous enfermerait dehors.
 
-Validez avec **Install**. Au redémarrage, retirez la clé.
+   <Capture img="proxmox/i06-motdepasse" alt="Mot de passe root et adresse e-mail" clic={[96.6, 96.5]} />
+
+3. Donnez le nom complet (*Hostname*) et une adresse IP fixe et libre. Si OPNsense n'existe pas encore, mettez l'adresse de votre box en passerelle et en DNS.
+
+   <Capture img="proxmox/i07-reseau" alt="Nom pve.exemple.fr, adresse, passerelle et DNS" clic={[96.6, 96.5]} />
+
+4. Relisez le résumé, puis cliquez sur **Install**.
+
+   <Capture img="proxmox/i08-resume" alt="Résumé de l'installation" clic={[96.2, 96.5]} />
+
+5. Attendez quelques minutes. La machine redémarre seule : retirez la clé à ce moment-là.
+
+   <Capture img="proxmox/i09-copie" alt="Copie des fichiers en cours" />
+</Etapes>
 
 ## 3. Première connexion
 
-Depuis un autre PC, ouvrez `https://10.10.10.2:8006`. L'avertissement de certificat est normal : il est auto-signé.
+Depuis un autre PC, ouvrez `https://` suivi de l'adresse IP choisie et de `:8006`, par exemple `https://10.10.10.2:8006`. L'avertissement de certificat est normal : il est auto-signé.
 
-<Ecran genre="web" url="https://10.10.10.2:8006" titre="Proxmox VE Login" champs={[['User name','root'],['Password','••••••••••••'],['Realm','Linux PAM standard authentication']]} boutons={['*Login']} />
+<Etapes>
+1. Connectez-vous avec `root`, votre mot de passe et **Linux PAM standard authentication**.
+
+   <Capture img="proxmox/w01-connexion" alt="Page de connexion de Proxmox VE" clic={[62.1, 59.9]} />
+
+2. Le message « No valid subscription » est normal sans abonnement. Cliquez sur **OK**.
+
+   <Capture img="proxmox/w02-abonnement" alt="Message No valid subscription" clic={[50, 55.5]} />
+</Etapes>
 
 ## 4. Régler les dépôts
 
-Sans abonnement, les dépôts payants renvoient une erreur `401`. Remplacez-les par le dépôt gratuit. Dans **pve01 → Shell** :
+Sans abonnement, les dépôts payants renvoient une erreur `401`. Remplacez-les par le dépôt gratuit.
+
+<Tabs syncKey="methode">
+<TabItem label="Interface web">
+<Etapes>
+1. Cliquez sur votre serveur, puis **Updates → Repositories**.
+
+   <Capture img="proxmox/r01-depots" alt="Page Repositories du serveur" clic={[30.7, 64.6]} />
+
+2. Cliquez sur la ligne `pve-enterprise`, puis **Disable**.
+
+   <Capture img="proxmox/r02-desactiver" alt="Dépôt pve-enterprise sélectionné" clic={[50, 41.4]} />
+
+3. Faites de même avec la ligne `ceph`.
+
+   <Capture img="proxmox/r03-ceph" alt="Dépôt ceph sélectionné" clic={[50, 41.4]} />
+
+4. Cliquez sur **Add**.
+
+   <Capture img="proxmox/r04-ajouter" alt="Bouton Add des dépôts" clic={[44.7, 41.4]} />
+
+5. Choisissez **No-Subscription**, puis **Add**.
+
+   <Capture img="proxmox/r05-sans-abonnement" alt="Dépôt No-Subscription choisi" clic={[70, 62]} />
+
+6. L'avertissement jaune reste affiché : c'est normal avec ce dépôt. « You get updates for Proxmox VE » doit apparaître.
+
+   <Capture img="proxmox/r06-resultat" alt="Dépôts corrigés" />
+
+7. Ouvrez **Updates**, cliquez sur **Refresh** et attendez `TASK OK`.
+
+   <Capture img="proxmox/r07-actualiser" alt="Bouton Refresh de la page Updates" clic={[39.2, 11.8]} />
+
+8. Cliquez sur **Upgrade**.
+
+   <Capture img="proxmox/r09-mettre-a-niveau" alt="Bouton Upgrade" clic={[46.2, 11.8]} />
+
+9. Une console s'ouvre. Tapez `y`, puis Entrée.
+
+   <Capture img="proxmox/r10-console" alt="Console de mise à niveau, question Y/n" />
+
+10. Attendez « Your System is up-to-date ».
+
+    <Capture img="proxmox/r11-maj" alt="Mise à niveau terminée" />
+
+11. Si un nouveau noyau a été installé, cliquez sur **Reboot**, puis **Yes**.
+
+    <Capture img="proxmox/r12-redemarrer" alt="Bouton Reboot du serveur" clic={[66.7, 7.1]} />
+</Etapes>
+</TabItem>
+<TabItem label="Ligne de commande">
+Dans **pve01 → Shell** :
 
 ```bash
 # Désactiver les dépôts réservés aux abonnés
@@ -75,6 +160,8 @@ EOF
 apt update && apt full-upgrade -y
 reboot
 ```
+</TabItem>
+</Tabs>
 
 <Aside title="Le message « No valid subscription »">Il s'affiche à la connexion et n'empêche rien. L'abonnement finance le projet et donne accès au dépôt le plus testé, conseillé en entreprise.</Aside>
 
@@ -92,22 +179,134 @@ reboot
   {id:'vm',c:2,l:2,t:'VM du lab',s:'10.10.10.0/24'},
 ]} liens={[['box','v0'],['v0','fw','WAN'],['fw','v1','LAN'],['v1','vm']]} />
 
-Dans **pve01 → System → Network → Create → Linux Bridge** :
+<Etapes>
+1. Cliquez sur votre serveur, puis **System → Network → Create**.
 
-<Ecran titre="Create: Linux Bridge" champs={[['Name','vmbr1'],['IPv4/CIDR','(vide)'],['Bridge ports','(vide)'],['VLAN aware','oui'],['Comment','LAN du lab']]} boutons={['*Create']} legende="Cliquez ensuite sur « Apply Configuration »." />
+   <Capture img="proxmox/n01-reseau" alt="Page Network du serveur" clic={[39.6, 11.8]} />
+
+2. Choisissez **Linux Bridge**.
+
+   <Capture img="proxmox/n02-pont" alt="Menu Create, Linux Bridge" clic={[41.6, 14.9]} />
+
+3. Laissez **IPv4/CIDR** et **Bridge ports** vides, cochez **VLAN aware**, puis cliquez sur **Create**.
+
+   <Capture img="proxmox/n03-vmbr1" alt="Création du pont vmbr1" clic={[70, 65]} />
+
+4. Cliquez sur **Apply Configuration**.
+
+   <Capture img="proxmox/n04-appliquer" alt="Changement en attente et bouton Apply Configuration" clic={[63.3, 11.8]} />
+
+5. Confirmez avec **Yes**.
+
+   <Capture img="proxmox/n05-oui" alt="Confirmation" clic={[46.8, 55.4]} />
+
+6. `vmbr1` est actif (*Active* : Yes).
+
+   <Capture img="proxmox/n06-actif" alt="Pont vmbr1 actif" />
+</Etapes>
 
 <Aside type="tip" title="Rejoindre l'interface depuis le lab">Si Proxmox garde une adresse du réseau de la box, vous l'administrez depuis ce réseau. Pour l'atteindre aussi depuis le lab, donnez une adresse à `vmbr1`, par exemple `10.10.10.2/24`, sans passerelle.</Aside>
 
 ## 6. Sécuriser l'accès
 
 <Etapes>
-1. Créez un compte à votre nom : **Datacenter → Permissions → Users → Add**, domaine *Proxmox VE authentication server*.
-2. Donnez-lui les droits : **Permissions → Add → User Permission**, chemin `/`, rôle `Administrator`.
-3. Activez la double authentification : **Permissions → Two Factor → Add → TOTP**, et gardez aussi des clés de secours (*Recovery Keys*).
-4. N'exposez jamais le port 8006 sur Internet. Pour un accès distant, passez par un [VPN WireGuard](/pare-feu/wireguard/).
+1. Ouvrez **Datacenter → Permissions → Users**, puis **Add**.
+
+   <Capture img="proxmox/u01-comptes" alt="Liste des utilisateurs" clic={[41, 11.8]} />
+
+2. Donnez un nom, choisissez **Proxmox VE authentication server** dans *Realm*, puis un mot de passe.
+
+   <Capture img="proxmox/u02-lea" alt="Création du compte lea" clic={[70.7, 72.3]} />
+
+3. Ouvrez **Permissions**, puis **Add → User Permission**.
+
+   <Capture img="proxmox/u03-droits" alt="Menu Add, User Permission" clic={[45.9, 17.9]} />
+
+4. Chemin `/`, votre utilisateur, rôle **Administrator**.
+
+   <Capture img="proxmox/u04-admin" alt="Rôle Administrator sur le chemin /" clic={[62.1, 60.8]} />
+
+5. Ouvrez **Two Factor**, puis **Add → TOTP**.
+
+   <Capture img="proxmox/u06-totp" alt="Menu Add, TOTP" clic={[44.4, 14.9]} />
+
+6. Choisissez votre utilisateur, scannez le QR code avec votre application, tapez le code à 6 chiffres, puis **Add**.
+
+   <Capture img="proxmox/u07-qr" alt="QR code TOTP et code de vérification" clic={[66.5, 82.3]} />
+
+7. Ajoutez aussi des clés de secours : **Add → Recovery Keys**.
+
+   <Capture img="proxmox/u09-secours" alt="Ajout de clés de secours" clic={[66.5, 55.4]} />
+
+8. Copiez-les en lieu sûr : elles ne s'affichent qu'une fois.
+
+   <Capture img="proxmox/u10-cles" alt="Clés de secours" />
+
+9. N'exposez jamais le port 8006 sur Internet. Pour un accès distant, passez par un [VPN WireGuard](/pare-feu/wireguard/).
 </Etapes>
 
-## 7. Vérifier
+## 7. Votre propre nom (FQDN)
+
+Le nom complet, comme `pve01.exemple.fr`, se choisit pendant l'installation. Le début (`pve01`) devient le nom du serveur dans Proxmox. Pour choisir un domaine et le relier à votre DNS, voir [Votre propre nom de domaine](/commencer/fqdn/).
+
+### Régler le DNS
+
+<Etapes>
+1. Ouvrez **System → DNS**, puis **Edit**.
+
+   <Capture img="proxmox/f04-dns" alt="Page DNS du serveur" clic={[38.4, 11.8]} />
+
+2. **Search domain** : votre domaine. **DNS server 1** : le serveur qui connaît vos noms, souvent votre pare-feu.
+
+   <Capture img="proxmox/f05-dns-edit" alt="Domaine de recherche et serveur DNS" clic={[59, 60.8]} />
+</Etapes>
+
+Ce réglage ne crée pas le nom. Ajoutez aussi, dans votre serveur DNS, un enregistrement `pve01.exemple.fr` vers l'adresse IP de Proxmox.
+
+### Changer le nom d'un serveur vide
+
+<Aside type="danger" title="Avant de créer la première VM">Proxmox range la configuration des VM dans un dossier au nom du serveur. Si vous le renommez avec des VM dessus, elles disparaissent de l'interface. Ne renommez jamais non plus un serveur membre d'un cluster.</Aside>
+
+Exemple : `pve.exemple.fr` devient `pve01.exemple.fr`.
+
+<Etapes>
+1. Ouvrez **System → Hosts**. Sur la ligne de l'adresse IP, écrivez le nouveau nom complet puis le nom court, et cliquez sur **Save**.
+
+   <Capture img="proxmox/f01-hosts" alt="Fichier hosts avec pve01.exemple.fr" clic={[38.6, 11.8]} />
+
+2. Ouvrez **Shell** et lancez :
+
+   ```bash
+   hostnamectl set-hostname pve01
+   sed -i 's/^myhostname=.*/myhostname=pve01.exemple.fr/' /etc/postfix/main.cf
+   hostname -f
+   hostname --ip-address
+   ```
+
+   Le nouveau nom et la bonne adresse IP doivent s'afficher.
+
+   <Capture img="proxmox/f02-shell" alt="Changement de nom dans le Shell" />
+
+3. Redémarrez avec **Reboot**. Le serveur revient sous son nouveau nom.
+
+   <Capture img="proxmox/f03-deux-noeuds" alt="Le serveur apparaît sous le nom pve01" />
+</Etapes>
+
+### Le certificat
+
+<Etapes>
+1. Ouvrez **System → Certificates**. Proxmox a refait son certificat avec le nouveau nom. Il reste auto-signé, donc le navigateur affiche encore un avertissement.
+
+   <Capture img="proxmox/f06-certificats" alt="Certificat pve-ssl.pem avec pve01.exemple.fr" clic={[43, 11.8]} />
+
+2. Pour supprimer l'avertissement avec Let's Encrypt, il faut un vrai domaine. Le compte se crée dans **Datacenter → ACME**, partie **Accounts**. Si Proxmox n'est pas joignable depuis Internet, ajoutez votre fournisseur DNS dans **Challenge Plugins**.
+
+   <Capture img="proxmox/f07-acme" alt="Page ACME du centre de données" />
+
+3. Revenez ensuite dans **System → Certificates**, partie **ACME** : **Add** pour ajouter le nom, puis **Order Certificates Now**.
+</Etapes>
+
+## 8. Vérifier
 
 ```bash
 pveversion
@@ -115,7 +314,9 @@ pvesm status
 ip -br address
 ```
 
-`pveversion` affiche 9.x, chaque stockage est `active` et `vmbr0` est `UP`.
+<Capture img="proxmox/i10-verifier" alt="Version, stockages et adresses du serveur" />
+
+`pveversion` affiche 9.x, chaque stockage est `active` et `vmbr0` est `UP`. `vmbr1` peut rester `DOWN` tant qu'aucune VM allumée n'y est branchée. Le stockage `pbs` de l'image vient de [la fiche Sauvegardes](/proxmox/sauvegardes/).
 
 ## Si ça ne marche pas
 
