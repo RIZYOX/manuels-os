@@ -2,7 +2,7 @@
 title: Cloud privé (Nextcloud)
 description: Fichiers, agenda, contacts et bureautique chez vous, avec l'image officielle tout-en-un.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="cloud01" ip="10.10.10.31" version="Nextcloud 35, All-in-One" niveau={2} vm="4 cœurs, 8 Go, disque selon vos fichiers"
   prerequis={[['Docker installé','/services/docker/'],['Un nom de domaine','/services/reverse-proxy/']]}
@@ -61,17 +61,58 @@ Avec Caddy, `reverse_proxy 10.10.10.31:11000` suffit.
 ## 3. L'assistant
 
 <Etapes>
-1. Ouvrez `https://10.10.10.31:8080` et notez la phrase secrète affichée : elle protège l'administration d'AIO.
-2. Entrez `cloud.exemple.fr`. AIO vérifie que le domaine arrive jusqu'à lui.
-3. Choisissez les modules. Pour commencer : **Nextcloud Office** et **Imaginary**. ClamAV et Fulltextsearch demandent plus de mémoire.
-4. Cliquez sur **Download and start containers**, puis notez le mot de passe du compte `admin`.
+1. Ouvrez `https://10.10.10.31:8080` et acceptez l'alerte du navigateur : ce certificat est interne. Notez la phrase affichée, elle protège l'administration d'AIO. Puis **Open Nextcloud AIO login**.
+
+   <Capture img="services/nc01-phrase" alt="Phrase secrète d'AIO" clic={[50, 74.1]} />
+
+2. Saisissez cette phrase, puis **Log in**.
+
+   <Capture img="services/nc02-connexion" alt="Connexion à AIO" clic={[50, 67]} />
+
+3. Tapez `cloud.exemple.fr`, puis **Submit domain**. AIO vérifie que le nom arrive jusqu'à lui. Ce nom ne se change plus ensuite.
+
+   <Capture img="services/nc03-domaine" alt="Saisie du domaine" clic={[47.2, 69.1]} />
+
+4. Plus bas, choisissez les modules. **Nextcloud Office** et **Imaginary** suffisent pour commencer. ClamAV et Fulltextsearch demandent 1 Go de plus chacun. Validez avec **Save changes**, sinon rien n'est enregistré.
+
+   <Capture img="services/nc05-modules" alt="Liste des modules" />
+
+5. Fuseau horaire : `Europe/Paris`, puis **Submit timezone**.
+
+   <Capture img="services/nc06-fuseau" alt="Réglage du fuseau horaire" clic={[47.6, 69.9]} />
+
+6. En haut de la page, **Download and start containers**. Comptez quelques minutes.
+
+   <Capture img="services/nc07-demarrer" alt="Démarrage des conteneurs" clic={[36, 30.5]} />
+
+7. Quand les voyants sont verts, notez le mot de passe du compte `admin`, puis **Open your Nextcloud**.
+
+   <Capture img="services/nc08-pret" alt="Conteneurs démarrés et mot de passe initial" clic={[34.6, 31.4]} />
+
+8. Connectez-vous avec `admin`.
+
+   <Capture img="services/nc09-connexion" alt="Connexion à Nextcloud" clic={[50, 54.8]} />
 </Etapes>
+
+<Aside title="Le labo des captures">Il n'a pas de domaine public : la vérification du domaine y est désactivée, et il tourne sans module pour tenir dans 2 Go. Gardez la vérification chez vous.</Aside>
 
 ## 4. Premiers réglages
 
-- Créez un compte personnel et gardez `admin` pour l'administration.
-- Activez **Two-Factor TOTP** dans les applications.
-- **Paramètres d'administration → Vue d'ensemble** : corrigez les avertissements. Pour le numéro de téléphone :
+<Etapes>
+1. Menu du compte, **Comptes → Nouveau compte** : créez votre compte personnel et gardez `admin` pour l'administration.
+
+   <Capture img="services/nc11-comptes" alt="Page des comptes" clic={[12.3, 8.6]} />
+
+2. Nom du compte, nom d'affichage et mot de passe, puis **Ajouter un nouveau compte**.
+
+   <Capture img="services/nc13-compte" alt="Création d'un compte" clic={[56.7, 87.6]} />
+
+3. **Paramètres → Sécurité** : cochez **Activer les mots de passe à usage unique (TOTP)** et scannez le code. L'application est déjà installée. Générez aussi les codes de récupération.
+
+   <Capture img="services/nc14-totp" alt="Double authentification" clic={[41.5, 65.8]} />
+</Etapes>
+
+Dans **Paramètres d'administration → Vue d'ensemble**, corrigez les avertissements. Pour le numéro de téléphone :
 
 ```bash
 sudo docker exec --user www-data nextcloud-aio-nextcloud php occ config:system:set default_phone_region --value=FR
@@ -79,13 +120,41 @@ sudo docker exec --user www-data nextcloud-aio-nextcloud php occ config:system:s
 
 ## 5. Sauvegarder
 
-L'interface d'AIO sauvegarde avec **BorgBackup** : donnez un dossier d'un **autre** disque ou d'un partage monté, notez le mot de passe de chiffrement, puis programmez une heure. Le bouton *Check backup integrity* contrôle le résultat.
+L'interface d'AIO sauvegarde avec **BorgBackup**, de façon chiffrée.
+
+<Etapes>
+1. Dans *Backup and restore*, donnez un dossier d'un **autre** disque ou d'un partage monté, puis **Submit backup location**.
+
+   <Capture img="services/nc16-sauvegarde" alt="Emplacement des sauvegardes" clic={[34.3, 44.7]} />
+
+2. Notez le mot de passe de chiffrement **ailleurs que sur ce serveur**. Sans lui, la sauvegarde est illisible.
+
+   <Capture img="services/nc17-creer" alt="Mot de passe de chiffrement" />
+
+3. Cliquez sur **Create backup**. Nextcloud est coupé pendant la copie.
+
+   <Capture img="services/nc18-lancer" alt="Lancer la sauvegarde" clic={[32.1, 50]} />
+
+4. *Last backup successful* s'affiche, mais tout est resté **arrêté** : cliquez sur **Start containers**.
+
+   <Capture img="services/nc19" alt="Sauvegarde réussie, conteneurs arrêtés" clic={[32.5, 54]} />
+</Etapes>
+
+Dépliez ensuite *Click here to reveal all backup options* pour programmer une sauvegarde chaque jour. **Check backup integrity** contrôle le résultat.
 
 ## 6. Relier aux comptes Active Directory
 
-Activez l'application **LDAP user and group backend** :
+Activez l'application :
 
-<Ecran genre="web" url="https://cloud.exemple.fr/settings/admin/ldap" titre="Intégration LDAP/AD" champs={[['Hôte','ldaps://dc01.ad.exemple.fr'],['Port','636'],['DN utilisateur','CN=svc-nextcloud,OU=Administration,OU=Societe,DC=ad,DC=exemple,DC=fr'],['DN de base','OU=Societe,DC=ad,DC=exemple,DC=fr']]} boutons={['*Tester la configuration']} legende="Le compte svc-nextcloud est un simple utilisateur, sans droit d'administration." />
+```bash
+sudo docker exec --user www-data nextcloud-aio-nextcloud php occ app:enable user_ldap
+```
+
+Dans **Paramètres d'administration → Intégration LDAP/AD**, remplissez l'hôte `ldaps://dc01.ad.exemple.fr`, le port `636`, le compte de liaison et le DN de base. **Tester la configuration**, puis activez-la.
+
+<Capture img="services/nc15-ldap" alt="Réglages LDAP vers Active Directory" clic={[33.9, 96.4]} />
+
+Le compte `svc-nextcloud` est un simple utilisateur, sans droit d'administration.
 
 `ldaps` exige un certificat sur le contrôleur : voir [l'autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne).
 
