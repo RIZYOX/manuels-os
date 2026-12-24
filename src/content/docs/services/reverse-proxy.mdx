@@ -2,7 +2,7 @@
 title: Reverse proxy et HTTPS
 description: Plusieurs sites derrière une seule adresse IP, avec certificats automatiques.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="docker01" ip="10.10.10.30" version="Nginx Proxy Manager 2, Caddy 2" niveau={2}
   prerequis={[['Docker installé','/services/docker/']]}
@@ -56,11 +56,33 @@ networks:
     external: true
 ```
 
-Lancez `sudo docker compose up -d`, puis ouvrez `http://10.10.10.30:81` et créez le compte administrateur sans attendre. Le port 81 ne doit **pas** être redirigé depuis Internet.
+Lancez `sudo docker compose up -d`. Le port 81 ne doit **pas** être redirigé depuis Internet.
 
-**Hosts → Proxy Hosts → Add** :
+<Etapes>
+1. Ouvrez tout de suite `http://10.10.10.30:81`. Choisissez le français en haut à droite, puis créez le compte administrateur.
 
-<Ecran genre="web" url="http://10.10.10.30:81" titre="New Proxy Host" champs={[['Domain Names','etat.exemple.fr'],['Scheme','http'],['Forward Hostname / IP','uptime-kuma'],['Forward Port','3001'],['Block Common Exploits','oui'],['Websockets Support','oui'],['SSL Certificate','Request a new certificate'],['Force SSL','oui']]} boutons={['*Save']} />
+   <Capture img="services/np01-compte" alt="Création du compte administrateur" clic={[49.4, 79.6]} />
+
+2. **Hôtes → Hôtes proxy**, puis **Ajouter Hôte proxy**.
+
+   <Capture img="services/np02-ajouter" alt="Liste des hôtes proxy" clic={[49.4, 46.7]} />
+
+3. Le nom public, puis l'application : `http`, le **nom du conteneur** et son port interne. Activez **Bloquer les exploits** et **WebSockets**. Passez à l'onglet **SSL**.
+
+   <Capture img="services/np03-details" alt="Détails de l'hôte proxy" clic={[52.2, 14.2]} />
+
+4. Dans la liste, choisissez **Demander un nouveau certificat**.
+
+   <Capture img="services/np05-certificat" alt="Demander un certificat Let's Encrypt" clic={[40.3, 38.6]} />
+
+5. Activez **Forcer SSL**, puis **Enregistrer**. La demande prend quelques secondes.
+
+   <Capture img="services/np06-ssl" alt="HTTPS forcé" clic={[64.5, 53.2]} />
+
+6. L'hôte apparaît **En ligne**. Ici, la colonne SSL indique *HTTP uniquement* : le labo n'a pas de domaine public. Chez vous, elle affiche le certificat.
+
+   <Capture img="services/np08-liste" alt="Hôte proxy en ligne" />
+</Etapes>
 </TabItem>
 <TabItem label="Caddy">
 ```yaml title="/opt/caddy/compose.yaml"
@@ -125,7 +147,7 @@ networks:
 
 ## HTTPS sans rien ouvrir
 
-Pour un service purement interne, demandez un certificat par **validation DNS** : Let's Encrypt vérifie un enregistrement dans votre domaine et n'a pas besoin de joindre votre serveur. Dans Nginx Proxy Manager, cochez *Use a DNS Challenge* et donnez un jeton d'API limité à cette zone. Votre [DNS local](/linux/dns-unbound/) fait pointer le nom vers `10.10.10.30`.
+Pour un service purement interne, demandez un certificat par **validation DNS** : Let's Encrypt vérifie un enregistrement dans votre domaine et n'a pas besoin de joindre votre serveur. Dans Nginx Proxy Manager, activez *Utiliser le challenge DNS* dans l'onglet SSL et donnez un jeton d'API limité à cette zone. Votre [DNS local](/linux/dns-unbound/) fait pointer le nom vers `10.10.10.30`.
 
 <Aside type="tip" title="Tout n'a pas à être public">N'exposez que ce que d'autres utilisent. Pour vos propres interfaces d'administration, le [VPN](/pare-feu/wireguard/) est plus sûr et plus simple.</Aside>
 
