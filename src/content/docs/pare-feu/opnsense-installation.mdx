@@ -2,9 +2,9 @@
 title: Installer OPNsense
 description: Du téléchargement à la première connexion, sur Proxmox ou sur un boîtier dédié.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
-<Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7" niveau={2} vm="2 cœurs, 4 Go, 32 Go, 2 cartes réseau"
+<Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7.11" niveau={2} vm="2 cœurs, 4 Go, 32 Go, 2 cartes réseau"
   prerequis={[['Pont vmbr1 créé','/proxmox/installation/#5-comprendre-et-préparer-le-réseau']]}
   sources={[["Guide d'installation",'https://docs.opnsense.org/manual/install.html'],['Télécharger','https://opnsense.org/download/']]} />
 
@@ -27,34 +27,76 @@ qm create 101 --name fw01 --ostype other --machine q35 --bios ovmf \
   --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=0 \
   --cpu host --cores 2 --memory 4096 \
   --scsihw virtio-scsi-single --scsi0 local-lvm:32,discard=on,iothread=1,ssd=1 \
-  --net0 virtio,bridge=vmbr0 --net1 virtio,bridge=vmbr1 \
+  --net0 virtio,bridge=vmbr0,link_down=1 --net1 virtio,bridge=vmbr1 \
   --cdrom local:iso/OPNsense-26.7-dvd-amd64.iso --boot 'order=scsi0;ide2' --onboot 1
 qm start 101
 ```
 
-`pre-enrolled-keys=0` désactive le Secure Boot, qu'OPNsense ne prend pas en charge.
+`pre-enrolled-keys=0` désactive le Secure Boot, qu'OPNsense ne prend pas en charge. `link_down=1` débranche la première carte pendant l'installation : la raison est juste en dessous. Gardez au moins 3 Go de mémoire, sinon l'installateur affiche un avertissement.
 </TabItem>
 <TabItem label="Boîtier dédié">
 Téléchargez l'image **vga**, décompressez-la et écrivez-la sur une clé avec Rufus ou `dd`. Prenez une machine avec deux ports réseau, de préférence **Intel**, les mieux gérés par FreeBSD.
 </TabItem>
 </Tabs>
 
+<Aside type="danger" title="Ne branchez pas encore le côté box">Au premier démarrage, OPNsense prend la **première** carte pour le LAN, avec l'adresse `192.168.1.1` et un serveur DHCP actif. Reliée à votre réseau, elle peut distribuer de mauvaises adresses à toute la maison. Laissez-la débranchée jusqu'à la fin de l'étape 3.</Aside>
+
 ## 2. Installer sur le disque
 
 Le système démarre d'abord en mode *live*, sans rien écrire.
 
 <Etapes>
-1. Attendez l'invite `login:`, puis connectez-vous avec l'utilisateur `installer` et le mot de passe `opnsense`.
+1. Attendez l'invite `login:`. Ici, on voit le LAN placé d'office sur `vtnet0`.
 
-2. Clavier : **French**.
+   <Capture img="opnsense/inst-live" alt="Console du système live avec LAN sur vtnet0 en 192.168.1.1" />
 
-3. Système de fichiers : **Install (ZFS)**, puis `stripe` pour un seul disque.
+2. Connectez-vous avec l'utilisateur `installer` et le mot de passe `opnsense`. Le clavier est encore en QWERTY : sur un clavier français, le « a » d'`installer` se tape avec la touche <kbd>Q</kbd>.
 
-   <Ecran genre="texte" titre="OPNsense Installer" choix={['*Install (ZFS)','Install (UFS)','Other Modes','Import Config','Force Reboot']} boutons={['*OK','Cancel']} />
+   <Capture img="opnsense/inst-login" alt="Connexion avec le compte installer" />
 
-4. Cochez le disque avec <kbd>Espace</kbd>, validez et confirmez l'effacement.
+3. Descendez jusqu'à **French** avec <kbd>Page suivante</kbd>, puis <kbd>Entrée</kbd>.
 
-5. Choisissez le mot de passe de `root`, puis **Complete Install**. Retirez l'ISO au redémarrage.
+   <Capture img="opnsense/inst-clavier" alt="Choix du clavier French" />
+
+4. Remontez sur **Continue with fr.kbd keymap**, puis <kbd>Entrée</kbd>.
+
+   <Capture img="opnsense/inst-clavier-ok" alt="Continuer avec le clavier français" />
+
+5. Choisissez **Install (ZFS)**.
+
+   <Capture img="opnsense/inst-zfs" alt="Menu de l'installateur OPNsense 26.7" />
+
+6. Avec un seul disque, gardez **stripe**.
+
+   <Capture img="opnsense/inst-stripe" alt="Choix de stripe" />
+
+7. Cochez le disque avec <kbd>Espace</kbd>, puis **OK**.
+
+   <Capture img="opnsense/inst-disque" alt="Disque da0 coché" />
+
+8. Passez sur **YES** avec la flèche gauche. Tout le disque est effacé.
+
+   <Capture img="opnsense/inst-effacer" alt="Confirmation de l'effacement du disque" />
+
+9. Attendez la fin de la copie, quelques minutes. La barre reste un moment à 90 %, c'est normal.
+
+   <Capture img="opnsense/inst-copie" alt="Progression de la copie à 90 %" />
+
+10. Donnez un mot de passe à `root`, puis confirmez-le.
+
+    <Capture img="opnsense/inst-mdp" alt="Saisie du mot de passe root" />
+
+11. Choisissez **Complete Install**.
+
+    <Capture img="opnsense/inst-fin" alt="Menu final avec Complete Install" />
+
+12. Retirez l'ISO, puis **Reboot now**.
+
+    <Capture img="opnsense/inst-reboot" alt="Redémarrage après installation" />
+
+    ```bash
+    qm set 101 --ide2 none,media=cdrom
+    ```
 </Etapes>
 
 ## 3. Attribuer les cartes et l'adresse
@@ -62,37 +104,167 @@ Le système démarre d'abord en mode *live*, sans rien écrire.
 Sur la console, connectez-vous en `root`. Le menu s'affiche.
 
 <Etapes>
-1. Choix **1) Assign interfaces**. Refusez LAGG et VLAN. WAN = `vtnet0`, LAN = `vtnet1`.
+1. Tapez `1` pour **Assign interfaces**.
 
-2. Choix **2) Set interface IP address**, puis LAN.
+   <Capture img="opnsense/cons-menu" alt="Menu de la console d'OPNsense" />
 
-   <Ecran genre="texte" titre="Set interface IP address — LAN" champs={[['Configure IPv4 via DHCP?','n'],['IPv4 address','10.10.10.1'],['Subnet bit count','24'],['Upstream gateway','(vide)'],['Enable DHCP server on LAN?','y'],['Start / end address','10.10.10.100 / 10.10.10.199'],['Change web GUI to HTTP?','n']]} legende="Répondez « n » au DHCP si Windows ou Kea s'en charge." />
+2. Répondez `n` pour LAGG et VLAN. Puis WAN = `vtnet0`, LAN = `vtnet1`, et <kbd>Entrée</kbd> pour l'interface optionnelle.
+
+   <Capture img="opnsense/cons-cartes" alt="Attribution de vtnet0 au WAN et vtnet1 au LAN" />
+
+3. Vérifiez le résumé, puis `y`.
+
+   <Capture img="opnsense/cons-valider" alt="Résumé WAN vtnet0 et LAN vtnet1" />
+
+4. Tapez `2` pour **Set interface IP address**, puis `1` pour le LAN.
+
+   <Capture img="opnsense/cons-ip" alt="Choix de l'interface LAN" />
+
+5. DHCP : `n`. Adresse : `10.10.10.1`. Masque : `24`. Passerelle : rien, <kbd>Entrée</kbd>.
+
+   <Capture img="opnsense/cons-adresse" alt="Adresse 10.10.10.1 et masque 24" />
+
+6. IPv6 : `n`, `n`, puis <kbd>Entrée</kbd>. Serveur DHCP : `y`, de `10.10.10.100` à `10.10.10.199`. Répondez `n` si Windows ou Kea s'en charge.
+
+   <Capture img="opnsense/cons-dhcp" alt="Plage DHCP de 100 à 199" />
+
+7. Gardez HTTPS : `n` aux dernières questions. L'adresse de l'interface web s'affiche.
+
+   <Capture img="opnsense/cons-pret" alt="Console indiquant https://10.10.10.1" />
+
+8. Le LAN est au bon endroit : rebranchez maintenant la carte WAN. Dans Proxmox, **Hardware → Network Device (net0)**, décochez **Disconnect**.
 </Etapes>
 
 <Aside title="Quelle carte est laquelle ?">Dans Proxmox, comparez l'adresse MAC affichée par OPNsense avec celle de **Hardware → Network Device**. Sur un boîtier, débranchez un câble et regardez lequel passe à *down*.</Aside>
 
 ## 4. Se connecter à l'interface web
 
-Depuis une machine du LAN, ouvrez `https://10.10.10.1`, avec `root` et votre mot de passe. L'assistant démarre.
+Depuis une machine du LAN, ouvrez `https://10.10.10.1`. L'avertissement de certificat est normal : il est signé par OPNsense lui-même.
 
-<Ecran genre="web" url="https://10.10.10.1" titre="System: Wizard" champs={[['Hostname','fw01'],['Domain','ad.exemple.fr'],['Timezone','Europe/Paris'],['Primary DNS Server','9.9.9.9'],['Block private networks (WAN)','non'],['Block bogon networks (WAN)','oui']]} boutons={['*Next']} />
+<Etapes>
+1. Connectez-vous avec `root` et votre mot de passe.
 
-<Aside type="caution" title="Derrière une box, décochez « Block private networks »">Votre WAN a alors une adresse privée, comme `192.168.1.x`. Laissez l'option cochée seulement si OPNsense reçoit directement l'adresse publique.</Aside>
+   <Capture img="opnsense/web-login" alt="Page de connexion OPNsense" clic={[60.9, 46]} />
+
+2. L'assistant s'ouvre tout seul : **Next**. Sinon, il est dans **System → Configuration → Wizard**.
+
+   <Capture img="opnsense/web-assistant" alt="Accueil de l'assistant" clic={[21.9, 36.4]} />
+
+3. Nom `fw01`, domaine `ad.exemple.fr`, fuseau `Europe/Paris`, DNS `9.9.9.9`. Décochez **Override DNS**, qui préfère le DNS de la box, et cochez **Enable DNSSEC Support**.
+
+   <Capture img="opnsense/web-general" alt="Informations générales remplies" clic={[22, 81.8]} />
+
+4. WAN en **DHCP**. Derrière une box, décochez **Block RFC1918 Private Networks**.
+
+   <Capture img="opnsense/web-wan" alt="Réglages du WAN" clic={[40, 64.9]} />
+
+5. LAN : l'adresse est déjà bonne.
+
+   <Capture img="opnsense/web-lan" alt="Réglages du LAN en 10.10.10.1/24" clic={[22, 44.8]} />
+
+6. Gardez **Automatic DHCP/DNS registration** : les noms de vos machines seront connus du DNS.
+
+   <Capture img="opnsense/web-deploiement" alt="Type de déploiement" clic={[22, 43.4]} />
+
+7. Laissez le mot de passe vide pour garder le vôtre, puis **Next**.
+
+   <Capture img="opnsense/web-mdp" alt="Mot de passe initial laissé vide" clic={[22, 42.1]} />
+
+8. Cliquez sur **Apply** et patientez une demi-minute.
+
+   <Capture img="opnsense/web-appliquer" alt="Dernière étape de l'assistant" clic={[22.3, 35.3]} />
+
+9. Le tableau de bord confirme que le WAN a reçu une adresse.
+
+   <Capture img="opnsense/web-tableau" alt="Tableau de bord d'OPNsense" />
+
+10. L'assistant a remplacé votre plage DHCP par `.41` à `.245`. Remettez la vôtre dans **Services → Dnsmasq DNS & DHCP → DHCP ranges** : crayon sur la ligne LAN.
+
+    <Capture img="opnsense/dhcp-plage" alt="Plage DHCP modifiée par l’assistant" clic={[91.7, 40.4]} />
+
+11. `10.10.10.100` à `10.10.10.199`, **Save**, puis **Apply**. Les adresses fixes du lab restent ainsi libres.
+
+    <Capture img="opnsense/dhcp-plage-edit" alt="Plage de 100 à 199" clic={[81.7, 77]} />
+</Etapes>
+
+<Aside type="caution" title="Derrière une box, décochez « Block RFC1918 Private Networks »">Votre WAN a alors une adresse privée, comme `192.168.1.x`. Laissez l'option cochée seulement si OPNsense reçoit directement l'adresse publique.</Aside>
 
 ## 5. Mettre à jour
 
-**System → Firmware → Status → Check for updates**. Recommencez après le redémarrage jusqu'à ce que tout soit à jour.
+<Etapes>
+1. **System → Firmware → Status**, puis **Check for updates**.
+
+   <Capture img="opnsense/maj-chercher" alt="Recherche de mises à jour" clic={[38.1, 54]} />
+
+2. Lisez les nouveautés, puis **Close**.
+
+   <Capture img="opnsense/maj-notes" alt="Notes de version 26.7.11" clic={[69.8, 87.4]} />
+
+3. En bas de la liste, **Update**.
+
+   <Capture img="opnsense/maj-installer" alt="Bouton Update sous la liste des paquets" clic={[39.1, 85.6]} />
+
+4. Le pare-feu redémarre à la fin : prévenez la maison, puis **OK**.
+
+   <Capture img="opnsense/maj-reboot" alt="Avertissement de redémarrage" clic={[64.7, 26.5]} />
+
+5. Reconnectez-vous et recommencez jusqu'à ce message.
+
+   <Capture img="opnsense/maj-finie" alt="Aucune mise à jour disponible" />
+</Etapes>
 
 ## 6. Avant d'aller plus loin
 
-- **Sauvegardez la configuration** : *System → Configuration → Backups → Download*. Un seul fichier suffit à tout reconstruire.
-- **Dans Proxmox**, coupez l'accélération matérielle côté OPNsense : *Interfaces → Settings*, cochez les trois cases *Disable hardware…*. Elle provoque des lenteurs avec VirtIO.
-- **Créez un compte à votre nom** avec double authentification dans *System → Access*, et n'utilisez plus `root`.
+### Sauvegarder la configuration
+
+**System → Configuration → Backups → Download configuration**. Un seul fichier suffit à tout reconstruire. Il contient des secrets : cochez **Encrypt this configuration file** s'il quitte votre machine.
+
+<Capture img="opnsense/sauvegarde" alt="Téléchargement de la configuration" clic={[26, 56.1]} />
+
+### Vérifier l'accélération matérielle
+
+Dans **Interfaces → Settings**, les trois cases *Disable hardware…* doivent être cochées. C'est le réglage d'origine de la version 26.7. Laissez-les ainsi avec les cartes VirtIO.
+
+<Capture img="opnsense/offload" alt="Accélération matérielle désactivée" />
+
+### Créer un compte à votre nom, avec un code
+
+<Etapes>
+1. **System → Access → Users → +** : un nom et un mot de passe.
+
+   <Capture img="opnsense/compte" alt="Création du compte adminlab" />
+
+2. Plus bas, groupe **admins**, puis **Save**.
+
+   <Capture img="opnsense/compte-groupe" alt="Groupe admins choisi" clic={[81.7, 88]} />
+
+3. Rouvrez le compte avec le crayon. À **OTP seed**, cliquez sur **show**, puis sur l'engrenage.
+
+   <Capture img="opnsense/otp-creer" alt="Bouton de création du code secret" clic={[34.6, 67]} />
+
+4. Scannez le QR code avec une application comme Aegis ou FreeOTP, puis **Save**. Gardez ce code secret pour vous.
+
+   <Capture img="opnsense/otp-qr" alt="QR code du code à usage unique" clic={[81.7, 88]} />
+
+5. **System → Access → Servers → +** : type **Local + Timebased One Time Password**.
+
+   <Capture img="opnsense/otp-serveur" alt="Serveur d’authentification avec code" clic={[39.7, 63.8]} />
+
+6. Essayez dans **System → Access → Tester**. Le mot de passe se tape avec le code **devant**, sans espace : `123456MotDePasse`.
+
+   <Capture img="opnsense/otp-test" alt="Connexion réussie dans le testeur" />
+
+7. Seulement si le test réussit : **System → Settings → Administration**, section **Authentication**, choisissez ce serveur, puis **Save**. `root` ne peut plus entrer sans code dans l'interface web.
+
+   <Capture img="opnsense/otp-activer" alt="Serveur d'authentification choisi" clic={[34.8, 49.8]} />
+</Etapes>
 
 ## Si ça ne marche pas
 
 - **La VM redémarre en boucle ou affiche « Access Denied ».** Le Secure Boot est actif. Recréez le disque EFI avec `pre-enrolled-keys=0`.
-- **Pas d'Internet depuis le LAN.** Testez dans l'ordre depuis *Interfaces → Diagnostics → Ping* : la box, puis `1.1.1.1`, puis un nom.
+- **Pas d'Internet depuis le LAN.** Testez dans l'ordre depuis **Interfaces → Diagnostics → Ping** : la box, puis `1.1.1.1`, puis un nom.
+- **Les machines de la maison perdent Internet pendant l'installation.** Le DHCP d'OPNsense tourne du mauvais côté. Débranchez sa première carte, puis redémarrez les machines touchées.
+- **Le code est refusé.** Il change toutes les 30 secondes : vérifiez l'heure du pare-feu et du téléphone, puis attendez le code suivant.
 - **Enfermé dehors après une règle.** Dans la console, choix 8, puis `pfctl -d` coupe le filtrage. Corrigez la règle, puis `pfctl -e`.
 
 **Ensuite :** [VLAN, règles, DHCP et DNS](/pare-feu/opnsense-configuration/).

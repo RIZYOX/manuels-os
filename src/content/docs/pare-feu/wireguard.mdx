@@ -2,7 +2,7 @@
 title: VPN WireGuard
 description: Accéder au lab depuis un téléphone ou un portable, sur OPNsense ou sur Debian.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
 
 <Fiche hote="fw01" ip="10.10.10.1" version="WireGuard, OPNsense 26.7" niveau={2}
   prerequis={[['OPNsense configuré','/pare-feu/opnsense-configuration/']]}
@@ -22,39 +22,103 @@ Le tunnel a son propre réseau, `10.20.30.0/24`, qui ne doit exister nulle part 
 
 ### 1. Créer l'instance
 
-**VPN → WireGuard → Instances → +**. L'engrenage à côté de *Public key* crée les clés.
+<Etapes>
+1. **VPN → WireGuard → Instances**, puis **+**.
 
-<Ecran genre="web" url="https://10.10.10.1" titre="Edit instance" champs={[['Enabled','oui'],['Name','VPNLab'],['Public key','(générée)'],['Listen port','51820'],['Tunnel address','10.20.30.1/24']]} boutons={['Cancel','*Save']} />
+   <Capture img="opnsense/wg-instances" alt="Page des instances WireGuard" clic={[89.8, 44.4]} />
+
+2. Nom `VPNLab`. L'engrenage à côté de **Public key** crée les clés. **Listen port** `51820`, **Tunnel address** `10.20.30.1/24`. Puis **Save**.
+
+   <Capture img="opnsense/wg-instance" alt="Instance remplie" clic={[81.7, 88]} />
+
+3. Cochez **Enable WireGuard**, puis **Apply**.
+
+   <Capture img="opnsense/wg-activer" alt="WireGuard activé" clic={[22, 61]} />
+</Etapes>
 
 ### 2. Ajouter un appareil
 
-**VPN → WireGuard → Peer generator** prépare la configuration et un QR code.
+<Etapes>
+1. **VPN → WireGuard → Peer generator** : **Endpoint** `vpn.exemple.fr:51820`, un nom, et `10.10.10.1` en **DNS Servers**. L'adresse `10.20.30.2/32` est proposée toute seule.
 
-<Ecran genre="web" url="https://10.10.10.1" titre="Peer generator" champs={[['Instance','VPNLab'],['Endpoint','vpn.exemple.fr:51820'],['Name','telephone'],['Address','10.20.30.2/32'],['Allowed IPs','10.10.10.0/24, 10.20.30.0/24'],['DNS Servers','10.10.10.1']]} boutons={['*Store and generate next']} legende="Scannez le QR code avant de cliquer : la clé privée n'est pas conservée." />
+   <Capture img="opnsense/wg-appareil" alt="Configuration du téléphone" />
+
+2. Scannez le QR code avec l'application WireGuard **avant** de cliquer sur **Save** : la clé privée n'est pas conservée.
+
+   <Capture img="opnsense/wg-qr" alt="QR code à scanner" clic={[40.9, 78.3]} />
+
+3. Après **Save**, un nouveau QR code apparaît. Il est pour l'appareil **suivant** : ne le scannez pas. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/wg-appareil-appliquer" alt="Appareil enregistré, à appliquer" clic={[22, 86.9]} />
+
+4. L'appareil est dans l'onglet **Peers**.
+
+   <Capture img="opnsense/wg-appareils" alt="Téléphone dans la liste" />
+</Etapes>
+
+Le nom `vpn.exemple.fr` doit pointer vers votre adresse Internet. Si elle change, voyez [le DNS dynamique](/pare-feu/opnsense-configuration/#quand-votre-adresse-internet-change).
 
 | Allowed IPs | Effet |
 |---|---|
 | `10.10.10.0/24, 10.20.30.0/24` | Seul le trafic du lab passe par le VPN |
 | `0.0.0.0/0, ::/0` | Tout passe par chez vous, utile sur un Wi-Fi public |
 
-Cochez enfin **Enable WireGuard**, puis **Apply**.
-
 ### 3. Assigner l'interface
 
-**Interfaces → Assignments → +** : périphérique `wg0`, description `VPNLab`, *Enable* coché. Ne donnez pas d'adresse. Cette étape simplifie les règles et crée la traduction d'adresses vers Internet.
+Cette étape simplifie les règles et crée la traduction d'adresses vers Internet.
+
+<Etapes>
+1. **Interfaces → Assignments → +** : périphérique `wg0`, description `VPNLab`, **Enabled** coché. Ne donnez pas d'adresse.
+
+   <Capture img="opnsense/wg-interface" alt="Interface VPNLab sur wg0" clic={[81.7, 88]} />
+
+2. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/wg-interface-appliquer" alt="Interface ajoutée, à appliquer" clic={[22, 58.8]} />
+</Etapes>
 
 ### 4. Ouvrir les règles
 
 | Interface | Action | Protocole | Source | Destination | Port |
 |---|---|---|---|---|---|
 | WAN | Pass | UDP | any | WAN address | 51820 |
-| VPNLab | Pass | any | VPNLab net | any | any |
+| VPNLab | Pass | any | VPNLab network | any | any |
+
+<Etapes>
+1. **Firewall → Rules → +** : interface **WAN**, protocole **UDP**, destination **WAN address**, port `51820`.
+
+   <Capture img="opnsense/wg-regle-wan" alt="Règle du WAN pour UDP 51820" clic={[81.7, 88]} />
+
+2. Seconde règle : interface **VPNLab**, source **VPNLab network**, tout le reste sur **any**.
+
+   <Capture img="opnsense/wg-regle-vpn" alt="Règle des appareils du VPN" clic={[81.7, 88]} />
+
+3. Cliquez sur **Apply**.
+</Etapes>
 
 Si OPNsense est derrière une box, redirigez aussi le port **UDP 51820** vers son adresse WAN.
 
 ### 5. Limiter la taille des segments
 
-**Firewall → Settings → Normalization → +** : interface *WireGuard (Group)*, *Max mss* `1380`. Sans cela, certains sites chargent à moitié.
+Sans ce réglage, certains sites chargent à moitié.
+
+<Etapes>
+1. **Firewall → Settings → Normalization**, puis **+**.
+
+   <Capture img="opnsense/wg-mss-liste" alt="Page Normalization" clic={[81.6, 54.8]} />
+
+2. Interface **WireGuard (Group)**, direction **Any**.
+
+   <Capture img="opnsense/wg-mss-interface" alt="Groupe WireGuard choisi" />
+
+3. Plus bas, **Max mss** `1380`, puis **Save**.
+
+   <Capture img="opnsense/wg-mss" alt="Max mss réglé sur 1380" />
+
+4. Cliquez sur **Apply changes**.
+
+   <Capture img="opnsense/wg-mss-appliquer" alt="Réglage à appliquer" clic={[92.6, 22.4]} />
+</Etapes>
 
 ## Sans OPNsense : sur Debian
 
@@ -103,7 +167,9 @@ Pour un téléphone : `qrencode -t ansiutf8 < client.conf`.
 
 ## Vérifier
 
-Coupez le Wi-Fi du téléphone, activez le tunnel, puis ouvrez `https://10.10.10.1`. Sur OPNsense, **VPN → WireGuard → Status** doit montrer un *handshake* récent.
+Coupez le Wi-Fi du téléphone, activez le tunnel, puis ouvrez `https://10.10.10.1`. Sur OPNsense, **VPN → WireGuard → Status** doit montrer une date récente dans **Handshake Age**.
+
+<Capture img="opnsense/wg-etat" alt="Tunnel actif, avec les données échangées" />
 
 ## Si ça ne marche pas
 

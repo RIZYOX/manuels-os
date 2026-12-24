@@ -1,12 +1,12 @@
 ---
 title: VLAN, règles, DHCP et DNS
-description: Découper le réseau, écrire de bonnes règles, distribuer les adresses et publier un service.
+description: Découper le réseau, écrire de bonnes règles, distribuer les adresses, donner des noms et publier un service.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="fw01" ip="10.10.10.1" version="OPNsense 26.7" niveau={2}
   prerequis={[['OPNsense installé','/pare-feu/opnsense-installation/']]}
-  sources={[['Pare-feu','https://docs.opnsense.org/manual/firewall.html'],['Dnsmasq','https://docs.opnsense.org/manual/dnsmasq.html']]} />
+  sources={[['Pare-feu','https://docs.opnsense.org/manual/firewall.html'],['Dnsmasq','https://docs.opnsense.org/manual/dnsmasq.html'],['Unbound','https://docs.opnsense.org/manual/unbound.html'],['DNS dynamique','https://docs.opnsense.org/manual/dynamic_dns.html']]} />
 
 <Aside title="Les tutoriels d'avant 2026 ne correspondent plus">Les règles sont dans **Firewall → Rules** avec une nouvelle page, *Port Forward* s'appelle **Destination NAT**, et l'ancien DHCP d'ISC est devenu un module en option. Ce guide suit les nouveaux menus.</Aside>
 
@@ -22,15 +22,31 @@ Un VLAN sépare des réseaux sur le même câble. Une caméra piratée ne voit a
 ]} liens={[['f','a','tout'],['f','b','Internet'],['f','c','rien']]} legende="Ce que chaque réseau a le droit de joindre." />
 
 <Etapes>
-1. **Interfaces → Devices → VLAN → +**
+1. **Interfaces → Devices → VLAN**, puis **+**.
 
-   <Ecran genre="web" url="https://10.10.10.1" titre="Edit VLAN" champs={[['Parent','vtnet1 (LAN)'],['VLAN tag','20'],['Description','Invites']]} boutons={['Cancel','*Save']} />
+   <Capture img="opnsense/vlan-liste" alt="Liste des VLAN, encore vide" clic={[93.6, 39.3]} />
 
-2. **Interfaces → Assignments** : ajoutez le nouveau périphérique et nommez-le `INVITES`.
+2. Parent : la carte du LAN (`vtnet1`). VLAN tag : `20`. Description : `Invites`. Puis **Save**.
 
-3. Ouvrez l'interface créée : cochez **Enable**, IPv4 *Static*, adresse `10.10.20.1/24`.
+   <Capture img="opnsense/vlan-creer" alt="Création du VLAN 20" clic={[81.7, 51.5]} />
 
-4. Sur votre switch ou votre borne Wi-Fi, déclarez le VLAN 20. Dans Proxmox, mettez **VLAN Tag** 20 sur la carte de la VM : le pont doit être *VLAN aware*.
+3. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/vlan-appliquer" alt="VLAN 20 créé, à appliquer" clic={[22, 46.4]} />
+
+4. **Interfaces → Assignments → +** : choisissez le VLAN et la description `INVITES`. Cochez **Enable**.
+
+   <Capture img="opnsense/interface-creer" alt="Le VLAN devient l’interface INVITES" />
+
+5. Plus bas, IPv4 en **Static**, adresse `10.10.20.1/24`, puis **Save**.
+
+   <Capture img="opnsense/interface-ip" alt="Adresse fixe de l’interface INVITES" clic={[81.7, 88]} />
+
+6. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/interface-appliquer" alt="Interface INVITES ajoutée" clic={[22, 54.6]} />
+
+7. Sur votre switch ou votre borne Wi-Fi, déclarez le VLAN 20. Dans Proxmox, mettez **VLAN Tag** 20 sur la carte de la VM : le pont doit être *VLAN aware*, et la carte LAN d'OPNsense ne doit pas avoir de tag.
 </Etapes>
 
 ## 2. Écrire des règles
@@ -41,63 +57,221 @@ Trois principes suffisent :
 - La première règle qui correspond gagne. Ce qui n'est pas autorisé est bloqué.
 - Les réponses passent toutes seules : inutile d'écrire la règle du retour.
 
-Créez d'abord un alias, plus lisible que des adresses répétées. **Firewall → Aliases → +** :
+Créez d'abord un alias, plus lisible que des adresses répétées.
 
-<Ecran genre="web" url="https://10.10.10.1" titre="Edit Alias" champs={[['Name','reseaux_prives'],['Type','Network(s)'],['Content','10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16']]} boutons={['Cancel','*Save']} />
+<Etapes>
+1. **Firewall → Aliases**, puis **+**.
+
+   <Capture img="opnsense/alias-liste" alt="Liste des alias" clic={[85.9, 73.8]} />
+
+2. Nom `reseaux_prives`, type **Network(s)**, contenu : `10.0.0.0/8`, `172.16.0.0/12` et `192.168.0.0/16`. Puis **Save**.
+
+   <Capture img="opnsense/alias-creer" alt="Alias des réseaux privés" clic={[91.6, 65.5]} />
+
+3. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/alias-appliquer" alt="Alias à appliquer" clic={[22, 86.6]} />
+</Etapes>
 
 Puis, dans **Firewall → Rules**, sur l'interface `INVITES`, dans cet ordre :
 
 | Ordre | Action | Protocole | Source | Destination | Port | But |
 |---|---|---|---|---|---|---|
-| 1 | Pass | TCP/UDP | INVITES net | INVITES address | 53 | Résoudre les noms |
-| 2 | Block | any | INVITES net | `reseaux_prives` | any | Rien vers les réseaux internes |
-| 3 | Pass | any | INVITES net | any | any | Tout Internet |
+| 1 | Pass | TCP/UDP | INVITES network | INVITES address | 53 | Résoudre les noms |
+| 2 | Block | any | INVITES network | `reseaux_prives` | any | Rien vers les réseaux internes |
+| 3 | Pass | any | INVITES network | any | any | Tout Internet |
 
-Cliquez sur **Apply** : une règle enregistrée mais non appliquée ne fait rien.
+<Etapes>
+1. **+**, puis la règle 1 : interface `INVITES`, action **Pass**.
+
+   <Capture img="opnsense/regle-dns" alt="Règle DNS, première moitié" />
+
+2. Plus bas, la source, la destination et le port **DNS**. Puis **Save**.
+
+   <Capture img="opnsense/regle-dns-suite" alt="Règle DNS, source et destination" clic={[81.7, 88]} />
+
+3. Règle 2 : action **Block**, destination `reseaux_prives`. Cochez **Log** pour voir les refus.
+
+   <Capture img="opnsense/regle-bloquer" alt="Règle qui bloque les réseaux privés" clic={[81.7, 88]} />
+
+4. Règle 3 : tout le reste est autorisé.
+
+   <Capture img="opnsense/regle-internet" alt="Règle vers Internet" clic={[81.7, 88]} />
+
+5. Vérifiez l'ordre, puis cliquez sur **Apply** : une règle enregistrée mais non appliquée ne fait rien.
+
+   <Capture img="opnsense/regles" alt="Les trois règles dans le bon ordre" clic={[22, 88.4]} />
+</Etapes>
+
+La règle 2 bloque aussi l'interface d'administration du pare-feu depuis le réseau Invités.
 
 <Aside type="tip" title="Voir ce qui est bloqué">**Firewall → Log Files → Live View**, filtré sur l'adresse du client. C'est le premier endroit où regarder quand « ça ne passe pas ».</Aside>
+
+<Capture img="opnsense/journal" alt="Accès au LAN refusés en rouge, avec le nom de la règle" />
 
 ## 3. DHCP
 
 Le serveur par défaut est **Dnsmasq**, adapté à un petit réseau. **Kea** est aussi proposé : il gère mieux les grands réseaux et la haute disponibilité. N'en activez qu'un par interface.
 
 <Etapes>
-1. **Services → Dnsmasq DNS & DHCP → General**
+1. **Services → Dnsmasq DNS & DHCP → General** : ajoutez `INVITES` aux interfaces. Le port `53053` laisse le port 53 à Unbound, le DNS des clients.
 
-   <Ecran genre="web" url="https://10.10.10.1" titre="Dnsmasq: General" champs={[['Enable','oui'],['Interface','LAN, INVITES'],['Listen Port','53053'],['Do not forward to system defined DNS servers','oui'],['DHCP fqdn','oui'],['DHCP register firewall rules','oui']]} boutons={['*Apply']} legende="Le port 53053 laisse le port 53 à Unbound, qui reste le DNS des clients." />
+   <Capture img="opnsense/dhcp-general" alt="Réglages généraux de Dnsmasq" />
 
-2. Onglet **DHCP ranges → +**, une plage par interface : `10.10.20.100` à `10.10.20.199`, domaine `invites.internal`.
+2. Plus bas, gardez **DHCP fqdn** et **DHCP register firewall rules** cochés, puis **Apply**.
 
-3. Pour une adresse fixe, onglet **Hosts → +** : nom, adresse IP et adresse MAC.
+   <Capture img="opnsense/dhcp-general-suite" alt="Options DHCP de Dnsmasq" clic={[22, 88.2]} />
+
+3. Onglet **DHCP ranges**, puis **+**.
+
+   <Capture img="opnsense/dhcp-plages" alt="Plage du LAN déjà présente" clic={[93.6, 47.2]} />
+
+4. Interface `INVITES`, de `10.10.20.100` à `10.10.20.199`, domaine `invites.internal`. Puis **Save**.
+
+   <Capture img="opnsense/dhcp-plage-invites" alt="Plage du réseau Invités" clic={[81.7, 77]} />
+
+5. Pour une adresse fixe, onglet **Hosts → +** : nom, adresse IP et adresse MAC (*Hardware address*).
+
+   <Capture img="opnsense/dhcp-reservation" alt="Adresse réservée à une imprimante" clic={[81.7, 88]} />
+
+6. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/dhcp-appliquer" alt="Réservation à appliquer" clic={[22, 52.2]} />
+
+7. Branchez un appareil, puis ouvrez **Leases** : il apparaît avec son adresse.
+
+   <Capture img="opnsense/dhcp-baux" alt="Adresses distribuées, dont celle réservée" />
 </Etapes>
 
-Si Windows ou Kea sur Debian distribue les adresses, laissez Dnsmasq coupé et configurez un **relais DHCP** dans *Services → DHCRelay* vers `10.10.10.10` ou `10.10.10.20`.
+### Le DHCP est sur un autre serveur
+
+Si Windows ou Kea sur Debian distribue les adresses, retirez l'interface de Dnsmasq et créez un relais.
+
+<Etapes>
+1. **Services → DHCRelay → Configuration**, cadre **Destinations → +** : le serveur, `10.10.10.10` ou `10.10.10.20`.
+
+   <Capture img="opnsense/relais" alt="Serveur DHCP visé par le relais" clic={[81.7, 38.1]} />
+
+2. Cadre **Relays → +** : l'interface des clients et cette destination. Puis **Apply**.
+</Etapes>
 
 ## 4. DNS
 
 Unbound répond aux clients et transmet à Dnsmasq les noms appris par le DHCP.
 
 <Etapes>
-1. **Services → Unbound DNS → General** : *Enable*, port 53. Cochez **DNSSEC**.
+1. **Services → Unbound DNS → General** : **Enable Unbound**, port 53, **Enable DNSSEC Support**. Puis **Apply**.
+
+   <Capture img="opnsense/dns-general" alt="Unbound activé avec DNSSEC" />
 
 2. **Query Forwarding → +** : domaine `invites.internal`, serveur `127.0.0.1`, port `53053`.
 
-3. Avec Active Directory, ajoutez une ligne : domaine `ad.exemple.fr`, serveur `10.10.10.10`, port `53`.
+   <Capture img="opnsense/dns-transfert" alt="Transfert du domaine des invités vers Dnsmasq" clic={[81.7, 54.2]} />
 
-4. **Overrides → +** pour un nom à vous : `nas.exemple.fr` vers `10.10.10.50`.
+3. Cliquez sur **Apply**. L'assistant avait déjà créé la ligne `ad.exemple.fr`.
+
+   <Capture img="opnsense/dns-transfert-liste" alt="Les deux domaines transmis à Dnsmasq" clic={[22, 73.9]} />
+
+4. Avec Active Directory, modifiez la ligne `ad.exemple.fr` avec le crayon : serveur `10.10.10.10`, port `53`. N'en ajoutez pas une seconde.
 </Etapes>
 
-## 5. Rendre un service visible depuis Internet
+## 5. Votre propre nom (FQDN)
+
+Un FQDN est un nom complet, comme `nas.exemple.fr`. Remplacez `exemple.fr` par votre domaine. Pour choisir ce domaine, lisez [Avoir son propre nom](/commencer/fqdn/).
+
+### Le nom du pare-feu
+
+**System → Settings → General** : **Hostname** `fw01`, **Domain** `ad.exemple.fr`. Le nom complet est donc `fw01.ad.exemple.fr`. Enregistrez avec **Save**, en bas de page.
+
+<Capture img="opnsense/fqdn-nom" alt="Champs Hostname et Domain" />
+
+### Un nom pour chaque service
+
+Ces noms marchent chez vous, sans rien ouvrir sur Internet.
+
+<Etapes>
+1. **Services → Unbound DNS → Overrides → +** : **Host** `nas`, **Domain** `exemple.fr`, **IP address** `10.10.10.50`.
+
+   <Capture img="opnsense/fqdn-nas" alt="Le nom nas.exemple.fr vers 10.10.10.50" clic={[81.7, 72.9]} />
+
+2. Recommencez pour chaque service : TrueNAS, Jellyfin, Proxmox. Puis **Apply**.
+
+   <Capture img="opnsense/fqdn-liste" alt="Un nom par service" clic={[22, 67.6]} />
+
+3. Essayez depuis un PC. La réponse doit être `10.10.10.50`.
+
+```powershell
+Resolve-DnsName nas.exemple.fr -Server 10.10.10.1
+```
+</Etapes>
+
+<Aside title="Le nom ne contient pas le port">`jellyfin.exemple.fr` donne seulement une adresse. Il faut encore taper `:8096`, sauf avec un [reverse proxy](/services/reverse-proxy/) : dans ce cas, chaque nom pointe vers lui.</Aside>
+
+### Ouvrir OPNsense avec un autre nom
+
+Avec un nom qu'il ne connaît pas, OPNsense refuse la page.
+
+<Capture img="opnsense/fqdn-refus" alt="Message DNS Rebind attack avec un nom inconnu" />
+
+Ouvrez-le par son adresse, puis **System → Settings → Administration → Alternate Hostnames**. Tapez le nom et cliquez sur **Save**.
+
+<Capture img="opnsense/fqdn-autoriser" alt="Nom ajouté dans Alternate Hostnames" clic={[51.1, 50]} />
+
+La page de connexion s'affiche alors avec ce nom. L'alerte de certificat reste normale.
+
+### Quand votre adresse Internet change
+
+Pour un nom visible depuis Internet, le module `os-ddclient` met à jour votre domaine à chaque changement d'adresse.
+
+<Etapes>
+1. **System → Firmware → Plugins** : cliquez sur **Click to view the community plugins**.
+
+   <Capture img="opnsense/plugins" alt="Lien qui affiche les modules de la communauté" clic={[29.6, 82]} />
+
+2. Cherchez `ddclient`, puis cliquez sur **+**.
+
+   <Capture img="opnsense/ddclient" alt="Module os-ddclient trouvé" clic={[92.4, 29.7]} />
+
+3. Rechargez la page. **Services → Dynamic DNS → Settings**, onglet **Accounts → +**.
+
+   <Capture img="opnsense/ddns" alt="Page Dynamic DNS, sans compte" />
+
+4. Choisissez votre fournisseur, vos identifiants, le nom à mettre à jour et l'interface **WAN**.
+
+   <Capture img="opnsense/ddns-compte" alt="Formulaire du compte, vide" />
+</Etapes>
+
+Un nom public ne suffit pas : il faut aussi ouvrir le port, comme ci-dessous.
+
+## 6. Rendre un service visible depuis Internet
 
 Exemple : le port 443 vers votre [reverse proxy](/services/reverse-proxy/).
 
-**Firewall → NAT → Destination NAT → +**
+<Etapes>
+1. **Firewall → NAT → Destination NAT**, puis **+**.
 
-<Ecran genre="web" url="https://10.10.10.1" titre="Edit Destination NAT rule" champs={[['Interface','WAN'],['Protocol','TCP'],['Destination','WAN address'],['Destination port','443'],['Redirect target IP','10.10.10.30'],['Redirect target port','443'],['Description','HTTPS vers proxy']]} boutons={['Cancel','*Save']} />
+   <Capture img="opnsense/nat-liste" alt="Page Destination NAT" clic={[82.2, 41.3]} />
 
-Ajoutez ensuite la règle **Firewall → Rules → WAN** qui l'autorise : *Pass*, TCP, destination `10.10.10.30`, port `443`. Si OPNsense est derrière une box, ouvrez aussi le port sur la box, vers l'adresse WAN d'OPNsense.
+2. Interface **WAN**, version **IPv4**, protocole **TCP**.
+
+   <Capture img="opnsense/nat-interface" alt="Arrivée par le WAN en TCP" />
+
+3. Destination **WAN address**, port **HTTPS**. Redirigez vers `10.10.10.30`, port `443`. À **Firewall rule**, choisissez **Register rule** : l'autorisation est créée avec la redirection. Puis **Save**.
+
+   <Capture img="opnsense/nat-cible" alt="Redirection vers le reverse proxy" clic={[81.7, 88]} />
+
+4. Cliquez sur **Apply**.
+
+   <Capture img="opnsense/nat-appliquer" alt="Redirection à appliquer" clic={[22, 59.3]} />
+</Etapes>
+
+Avec **Manual**, vous devez écrire vous-même la règle du WAN : *Pass*, TCP, destination `10.10.10.30`, port `443`.
+
+Si OPNsense est derrière une box, ouvrez aussi le port sur la box, vers l'adresse WAN d'OPNsense.
 
 <Aside type="danger" title="Ne publiez jamais">L'interface d'OPNsense, celle de Proxmox (8006), le bureau à distance (3389) ni les partages (445). Utilisez [WireGuard](/pare-feu/wireguard/).</Aside>
+
+<Aside title="Testez depuis l'extérieur">Utilisez un téléphone en 4G. Depuis un PC branché sur la box, donc du côté WAN, l'essai échoue même si tout est juste : OPNsense envoie sa réponse à la box (*reply-to*).</Aside>
 
 ## Vérifier
 
@@ -107,3 +281,9 @@ Depuis un PC du réseau Invités :
 Test-NetConnection 1.1.1.1 -Port 443        # doit réussir
 Test-NetConnection 10.10.10.10 -Port 445    # doit échouer
 ```
+
+## Si ça bloque
+
+- **Pas d'adresse sur le VLAN.** Le tag manque sur le switch ou dans Proxmox, ou l'interface n'est pas cochée dans Dnsmasq.
+- **Une adresse, mais pas d'Internet.** Vérifiez l'ordre des règles, puis **Apply**.
+- **Un nom ne répond pas.** Le PC utilise un autre DNS que `10.10.10.1`. Le navigateur peut aussi avoir son propre DNS sécurisé : coupez-le.
