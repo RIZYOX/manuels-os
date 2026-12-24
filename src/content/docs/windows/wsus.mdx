@@ -2,7 +2,7 @@
 title: Mises à jour (WSUS)
 description: Télécharger les mises à jour une seule fois et choisir quand les postes les installent.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="fs01" ip="10.10.10.12" version="Windows Server 2025, WSUS" niveau={2} vm="4 cœurs, 8 Go, 200 Go pour les mises à jour"
   prerequis={[['Serveur joint au domaine','/windows/active-directory/']]}
@@ -20,16 +20,71 @@ import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
 ## 1. Installer
 
 ```powershell
-Install-WindowsFeature UpdateServices -IncludeManagementTools
+Install-WindowsFeature UpdateServices -IncludeManagementTools -Restart
+```
+
+Après le redémarrage :
+
+```powershell
 New-Item 'D:\WSUS' -ItemType Directory -Force
 & 'C:\Program Files\Update Services\Tools\WsusUtil.exe' postinstall CONTENT_DIR=D:\WSUS
 ```
 
 ## 2. Régler le strict nécessaire
 
-Ouvrez la console WSUS. Dans l'assistant :
+<Etapes>
+1. Ouvrez **Outils → Services WSUS**. L'assistant démarre : **Suivant**.
 
-<Ecran titre="Assistant de configuration WSUS" champs={[['Source','Microsoft Update'],['Langues','Français, Anglais'],['Produits','Windows 11, Windows Server 2025'],['Classifications','Critiques, Sécurité, Définitions'],['Synchronisation','Automatique, 03:00']]} boutons={['Précédent','*Terminer']} legende="Chaque produit ajouté prend des dizaines de Go. Ne cochez pas « Pilotes »." />
+   <Capture img="winsrv/ws01-debut" alt="Assistant de configuration WSUS" clic={[55.5, 81.0]} />
+
+2. Décochez la participation au programme d'amélioration si vous ne voulez rien envoyer à Microsoft.
+
+   <Capture img="winsrv/ws02-amelioration" alt="Programme d'amélioration" clic={[40.4, 70.6]} />
+
+3. Gardez **Synchroniser à partir de Microsoft Update**.
+
+   <Capture img="winsrv/ws03-amont" alt="Serveur en amont" clic={[55.5, 81.0]} />
+
+4. Pas de proxy, sauf si votre réseau en impose un.
+
+   <Capture img="winsrv/ws04-proxy" alt="Serveur proxy" clic={[55.5, 81.0]} />
+
+5. Cliquez sur **Démarrer la connexion**. WSUS télécharge la liste de tous les produits Microsoft. **C'est long** : de quelques minutes à plus d'une heure si le serveur manque de mémoire. La barre tourne en boucle, ce n'est pas un plantage.
+
+   <Capture img="winsrv/ws05-connexion" alt="Démarrer la connexion" clic={[46.3, 57.5]} />
+
+6. Par défaut, WSUS télécharge **toutes** les langues. Choisissez la seconde option, validez l'avertissement, puis cochez **Français** et **Anglais**.
+
+   <Capture img="winsrv/ws06-langues" alt="Choix des langues" clic={[40.3, 41.9]} />
+
+7. Produits : tout Windows est coché d'origine, jusqu'à XP. Cliquez deux fois sur **Tous les produits** pour tout décocher.
+
+   <Capture img="winsrv/ws07-decocher" alt="Tout décocher" clic={[40.6, 34.9]} />
+
+8. Cochez ce que vous avez vraiment. Dans la famille **Windows**, « Windows 11 » se trouve après ses variantes *Client* et *Dynamic Update*.
+
+   <Capture img="winsrv/ws07-produits" alt="Windows 11 dans la liste des produits" clic={[44.8, 57.5]} />
+
+9. Pour Windows Server 2025, cochez **Microsoft Server Operating System-24H2** : c'est son nom dans WSUS.
+
+   <Capture img="winsrv/ws07-serveur" alt="Windows Server 2025 dans la liste" clic={[44.8, 46.3]} />
+
+10. Classifications : gardez les trois cases cochées d'origine (critiques, sécurité, définitions). Laissez les pilotes décochés.
+
+    <Capture img="winsrv/ws08-classifications" alt="Choix des classifications" clic={[55.5, 77.9]} />
+
+11. Choisissez **Synchroniser automatiquement** et une heure de nuit.
+
+    <Capture img="winsrv/ws09-planification" alt="Planification" clic={[40.3, 38.9]} />
+
+12. Cochez **Commencer la synchronisation initiale** si le disque est prêt, puis **Terminer**.
+
+    <Capture img="winsrv/ws10-termine" alt="Fin de l'assistant" clic={[64.8, 77.9]} />
+
+13. La console s'ouvre sur l'état du serveur.
+
+    <Capture img="winsrv/ws11-console" alt="Console WSUS" />
+</Etapes>
 
 Augmentez aussi la mémoire du pool IIS, trop faible par défaut :
 
@@ -50,16 +105,41 @@ Dans une GPO liée à l'OU **Postes** : *Configuration ordinateur → Modèles d
 | Configuration du service Mises à jour automatiques | 4 : télécharger et planifier l'installation |
 | Autoriser le ciblage côté client | `Pilote` ou `Production` |
 
-Créez les groupes `Pilote` et `Production` dans la console, et choisissez **Utiliser les paramètres de stratégie de groupe** dans *Options → Ordinateurs*.
+Créez ensuite les deux groupes dans la console :
+
+<Etapes>
+1. Dépliez **Ordinateurs**, clic droit sur **Tous les ordinateurs → Ajouter un groupe d'ordinateurs**.
+
+   <Capture img="winsrv/ws12-menu" alt="Ajouter un groupe" clic={[20.9, 24.1]} />
+
+2. Tapez `Pilote`, puis **Ajouter**. Recommencez avec `Production`.
+
+   <Capture img="winsrv/ws13-groupe" alt="Nom du groupe" clic={[58.0, 55.5]} />
+
+3. Les deux groupes apparaissent.
+
+   <Capture img="winsrv/ws13-liste" alt="Groupes Pilote et Production" />
+
+4. Dans **Options → Ordinateurs**, choisissez **Utiliser les paramètres de stratégie de groupe ou de Registre**.
+
+   <Capture img="winsrv/ws14-options" alt="Affectation par stratégie de groupe" clic={[34.0, 41.5]} />
+</Etapes>
 
 <Aside type="tip">Passez WSUS en HTTPS (port 8531) dès que vous avez [une autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne) : en HTTP, un attaquant sur le réseau peut injecter une fausse mise à jour.</Aside>
 
 ## 4. Approuver
 
 <Etapes>
-1. **Options → Approbations automatiques** : approuvez les mises à jour de sécurité pour `Pilote`.
-2. Une semaine plus tard, si rien n'a cassé, approuvez-les pour `Production`.
+1. **Options → Approbations automatiques** : cochez la règle par défaut, puis cliquez sur **tous les ordinateurs**. Ne laissez que `Pilote`.
+
+   <Capture img="winsrv/ws15-pilote" alt="Limiter la règle au groupe Pilote" clic={[37.7, 37.8]} />
+
+2. La règle approuve maintenant les mises à jour critiques et de sécurité pour `Pilote` seulement. **OK**.
+
+   <Capture img="winsrv/ws16-regle" alt="Règle limitée à Pilote" clic={[48.0, 76.3]} />
 </Etapes>
+
+Une semaine plus tard, si rien n'a cassé, approuvez les mêmes mises à jour pour `Production` dans **Mises à jour → Toutes les mises à jour**.
 
 ## 5. Nettoyer chaque mois
 
@@ -70,6 +150,7 @@ Invoke-WsusServerCleanup -DeclineSupersededUpdates -DeclineExpiredUpdates `
 
 ## Si ça ne marche pas
 
+- **La connexion à Microsoft semble bloquée.** Le journal `C:\Program Files\Update Services\LogFiles\SoftwareDistribution.log` montre si les lots avancent (`updates to go`). Avec 3 Go de mémoire, comptez plus d'une heure ; prenez 8 Go.
 - **Un PC n'apparaît pas.** Sur ce PC : `gpupdate /force`, puis `usoclient StartScan`. Comptez jusqu'à 24 heures pour le premier rapport.
 - **Tous les clones partagent une ligne.** Ils ont le même identifiant. Sur chaque clone : arrêtez `wuauserv`, supprimez la valeur `SusClientId` dans `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate`, puis redémarrez le service.
 - **La console plante (« Réinitialiser le nœud serveur »).** Le pool IIS manque de mémoire : voir l'étape 2.
