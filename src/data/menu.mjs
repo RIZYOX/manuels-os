@@ -70,6 +70,9 @@ export const menu = [
     ['NAS avec TrueNAS', 'services/truenas'],
     ['NAS léger (OpenMediaVault)', 'services/openmediavault'],
   ]),
+  g('Sécurité', [
+    ['Labo isolé pour s\'entraîner', 'securite/labo-isole'],
+  ]),
   g('Outils interactifs', [
     ['Calculateur de sous-réseau', 'outils/sous-reseau'],
     ['Générateur DHCP Kea', 'outils/dhcp-kea'],

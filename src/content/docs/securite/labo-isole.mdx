@@ -420,12 +420,12 @@ Constat, correction, preuve : gardez ce tableau, c'est la base d'un vrai rapport
 
 ## 9. Remettre à zéro
 
-Pour recommencer, revenez à l'instantané : la VM → **Snapshots** → `avant-exercices` → **Rollback**. En ligne de commande, sur l'hôte Proxmox (remplacez `121` par le numéro de votre cible) :
+Pour recommencer, revenez à l'instantané : la VM → **Snapshots** → `avant-exercices` → **Rollback**. En ligne de commande, sur l'hôte Proxmox (remplacez `ID` par le numéro de votre cible, affiché par `qm list`) :
 
 ```bash
-qm stop 121
-qm rollback 121 avant-exercices
-qm start 121
+qm stop ID
+qm rollback ID avant-exercices
+qm start ID
 ```
 
 Puis, sur la cible :
