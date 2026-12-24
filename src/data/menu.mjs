@@ -9,6 +9,7 @@ export const menu = [
   g('Commencer ici', [
     ['Quel système pour quoi ?', 'commencer/choisir'],
     ['Plan du lab et adresses IP', 'commencer/plan-du-lab'],
+    ['Mettre votre nom de domaine (FQDN)', 'commencer/fqdn'],
     ['Boîte à outils expliquée', 'commencer/boite-a-outils'],
     ['Préparer une clé USB', 'commencer/cle-usb'],
   ], false),

@@ -1,0 +1,206 @@
+---
+title: Mettre votre propre nom de domaine (FQDN)
+description: Remplacer exemple.fr par votre domaine dans les guides, sur les machines, dans le DNS et en HTTPS.
+---
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche version="Tous les systèmes du site" niveau={1}
+  sources={[['hostname (Debian)','https://manpages.debian.org/testing/hostname/hostname.1.en.html'],['Noms Active Directory','https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/naming-conventions-for-computer-domain-site-ou'],["Validation Let's Encrypt",'https://letsencrypt.org/docs/challenge-types/']]} />
+
+Un **FQDN** est le nom complet d'une machine : son nom, suivi du domaine. Dans `web01.exemple.fr`, la machine est `web01` et le domaine `exemple.fr`.
+
+Écrire ce nom sur la machine ne suffit pas. Il faut aussi que le **DNS** sache vers quelle adresse il mène.
+
+<Schema titre="Le même nom, deux réponses" noeuds={[
+  {id:'d',c:0,l:0,t:'Vous, chez vous',k:'externe'},
+  {id:'i',c:1,l:0,t:'DNS local',s:'répond 10.10.10.30',k:'service'},
+  {id:'e',c:0,l:1,t:'Vous, dehors',k:'externe'},
+  {id:'p',c:1,l:1,t:'DNS public',s:'répond votre IP publique',k:'service'},
+  {id:'r',c:2,l:0,t:'Reverse proxy',s:'cloud.exemple.fr'},
+]} liens={[['d','i'],['i','r'],['e','p'],['p','r','ports 80 et 443']]} />
+
+## 1. Choisir le domaine
+
+| Votre cas | Domaine à utiliser |
+|---|---|
+| Vous avez acheté un domaine | Le vôtre, comme `exemple.fr` |
+| Active Directory | Un sous-domaine du vôtre, comme `ad.exemple.fr` |
+| Vous n'en avez pas, usage privé seulement | `home.arpa` ou un nom en `.internal` |
+
+Sans domaine acheté, tout marche chez vous, mais vous n'aurez pas de certificat public Let's Encrypt.
+
+<Aside type="caution" title="À éviter">`.local` sert déjà à un autre protocole (mDNS). N'inventez pas non plus un `.fr` ou un `.com` que vous ne possédez pas : quelqu'un d'autre peut l'avoir ou l'acheter.</Aside>
+
+## 2. Mettre votre domaine dans tous les guides
+
+<Etapes>
+1. Cliquez sur **Mon lab**, en haut de n'importe quelle page.
+
+   <Capture img="fqdn/ml01-bouton" alt="Bouton Mon lab en haut du site" clic={[83.1, 3.9]} />
+
+2. Remplacez <span data-fixe>`exemple.fr`</span> par votre domaine, changez aussi le domaine Active Directory et le nom NetBIOS, puis **Appliquer aux guides**.
+
+   <Capture img="fqdn/ml02-valeurs" alt="Fenêtre Mon lab avec votre-domaine.fr" clic={[32.4, 75.8]} />
+
+3. Les textes et les commandes affichent maintenant votre domaine. Le bouton **Copier** aussi.
+
+   <Capture img="fqdn/ml03-resultat" alt="Fichier Compose avec coffre.votre-domaine.fr" />
+</Etapes>
+
+Vos valeurs restent dans votre navigateur. Seules les images gardent <span data-fixe>`exemple.fr`</span>.
+
+## 3. Donner le nom à la machine
+
+<Tabs syncKey="systeme">
+<TabItem label="Linux">
+Pendant l'installation de Debian, le nom court et le domaine sont demandés sur deux écrans :
+
+<Capture img="debian/05-nom" alt="Nom de machine, sans le domaine" clic={[95.2, 96.8]} />
+
+<Capture img="debian/06-domaine" alt="Domaine, sans le nom de machine" clic={[95.2, 96.8]} />
+
+Sur une machine déjà installée, changez le nom court :
+
+```bash
+sudo hostnamectl set-hostname web01
+sudo nano /etc/hosts
+```
+
+Dans `/etc/hosts`, mettez l'adresse fixe de la machine, le nom **complet**, puis le nom court. Remplacez la ligne `127.0.1.1` si elle existe :
+
+```text title="/etc/hosts"
+127.0.0.1    localhost
+10.10.10.25  web01.exemple.fr web01
+```
+
+Si la machine reçoit son adresse par DHCP, gardez `127.0.1.1` à la place de `10.10.10.25`.
+
+```bash
+hostname       # web01
+hostname -f    # web01.exemple.fr
+```
+</TabItem>
+<TabItem label="Windows">
+Dans **Gestionnaire de serveur → Serveur local**, cliquez sur le nom de l'ordinateur, puis sur **Modifier** :
+
+<Capture img="winsrv/29-nom" alt="Propriétés système, bouton Modifier" clic={[31.3, 39.3]} />
+
+Tapez seulement le nom court, puis redémarrez :
+
+<Capture img="winsrv/30-dc01" alt="Nom de l'ordinateur dc01" clic={[20.3, 56.3]} />
+
+- **Machine dans un domaine :** ne faites rien de plus. Windows ajoute `ad.exemple.fr` quand elle [rejoint le domaine](/windows/active-directory/#6-joindre-un-pc-au-domaine).
+- **Machine seule :** dans cette même fenêtre, **Autres…** permet de saisir le suffixe DNS `exemple.fr`.
+
+```powershell
+[Net.Dns]::GetHostEntry('').HostName
+```
+</TabItem>
+<TabItem label="Proxmox">
+L'installateur demande directement le nom complet, par exemple `pve01.exemple.fr`. Choisissez-le bien : c'est le plus simple.
+
+Pour le changer après, il faut modifier `/etc/hostname` et `/etc/hosts`, puis redémarrer.
+
+<Aside type="danger" title="Seulement sur un Proxmox vide">Proxmox range la configuration des VM dans un dossier au nom du serveur. Si vous le renommez alors qu'il contient des VM ou des conteneurs, ils disparaissent de l'interface. Lisez d'abord la [procédure officielle](https://pve.proxmox.com/wiki/Renaming_a_PVE_node). Dans un cluster, ne le faites pas.</Aside>
+</TabItem>
+<TabItem label="OPNsense">
+**System → Settings → General** : `fw01` dans *Hostname*, `exemple.fr` dans *Domain*, puis **Save**.
+</TabItem>
+</Tabs>
+
+<Aside type="danger" title="Active Directory : décidez avant">Le nom du domaine se choisit à la [création du domaine](/windows/active-directory/#1-créer-le-domaine). Le changer après est une opération lourde, que certains logiciels comme Exchange ne supportent pas. Il vaut mieux refaire un lab que renommer.</Aside>
+
+## 4. Le faire connaître chez vous
+
+Ajoutez le nom dans **un seul** DNS, celui que vos PC utilisent.
+
+<Tabs syncKey="dns">
+<TabItem label="Windows Server">
+Dans le Gestionnaire DNS, clic droit sur votre zone, puis **Nouvel hôte (A ou AAAA)** :
+
+<Capture img="winsrv/dn12-menu" alt="Menu Nouvel hôte" clic={[21.9, 33.6]} />
+
+Le nom court, l'adresse, puis **Ajouter un hôte**. La fenêtre affiche elle-même le FQDN :
+
+<Capture img="winsrv/dn13-hote" alt="Nouvel hôte avec son nom de domaine complet" clic={[33.2, 58.1]} />
+</TabItem>
+<TabItem label="AdGuard Home">
+**Filtres → Réécritures DNS → Ajouter une réécriture DNS** :
+
+<Capture img="services/ag10-reecriture" alt="Page des réécritures DNS" clic={[31, 24]} />
+
+Le nom, puis l'adresse. Une étoile couvre tous les noms d'un coup :
+
+<Capture img="services/ag11-ajouter" alt="Ajout d'une réécriture" clic={[32.2, 65.3]} />
+</TabItem>
+<TabItem label="Unbound (Debian)">
+Ajoutez une ligne par machine dans la section `server:`, puis redémarrez Unbound. Le reste est dans [le guide Unbound](/linux/dns-unbound/).
+
+```yaml title="/etc/unbound/unbound.conf.d/lab.conf"
+    local-data: "web01.exemple.fr. IN A 10.10.10.25"
+```
+</TabItem>
+<TabItem label="OPNsense">
+**Services → Unbound DNS → Overrides → +** : le nom court dans *Host*, `exemple.fr` dans *Domain*, puis l'adresse. Voir [DNS dans OPNsense](/pare-feu/opnsense-configuration/#4-dns).
+</TabItem>
+</Tabs>
+
+## 5. Le rendre visible depuis Internet
+
+Seulement pour les services que d'autres doivent ouvrir. Il faut un domaine acheté.
+
+<Etapes>
+1. Trouvez votre adresse publique :
+
+   ```bash
+   curl -4 https://ifconfig.me
+   ```
+
+   Comparez-la à l'adresse WAN affichée par votre box. Si elles sont différentes, votre fournisseur partage une adresse entre plusieurs clients (CGNAT) : ouvrir un port ne marchera pas. Demandez-lui une adresse à vous.
+
+2. Chez le vendeur de votre domaine, ouvrez la **zone DNS** et ajoutez :
+
+   | Type | Nom | Valeur | Donne |
+   |---|---|---|---|
+   | `A` | `cloud` | Votre adresse IPv4 publique | `cloud.exemple.fr` |
+   | `AAAA` | `cloud` | L'adresse IPv6 du serveur, si vous en avez une | `cloud.exemple.fr` |
+   | `CNAME` | `etat` | `cloud.exemple.fr.` | `etat.exemple.fr` |
+
+3. Redirigez les ports TCP 80 et 443 vers votre [reverse proxy](/services/reverse-proxy/).
+
+4. Dans le proxy, mettez le nom complet dans **Noms de domaine**, puis demandez le certificat.
+
+   <Capture img="services/np03-details" alt="Le nom complet dans l'hôte proxy" clic={[52.2, 14.2]} />
+</Etapes>
+
+<Aside type="tip" title="Votre adresse publique change ?">Il faut un DNS dynamique (DDNS), qui corrige l'enregistrement tout seul. Beaucoup de box le proposent, et OPNsense aussi avec le module `os-ddclient`.</Aside>
+
+<Aside type="note" title="HTTPS sans ouvrir de port">Avec la **validation DNS**, Let's Encrypt vérifie votre domaine sans joindre votre serveur. C'est idéal pour un service interne : voir [HTTPS sans rien ouvrir](/services/reverse-proxy/#https-sans-rien-ouvrir).</Aside>
+
+## 6. Vérifier
+
+<Tabs syncKey="poste">
+<TabItem label="Windows">
+```powershell
+Resolve-DnsName cloud.exemple.fr                     # la réponse chez vous
+Resolve-DnsName cloud.exemple.fr -Server 1.1.1.1     # la réponse vue d'Internet
+```
+</TabItem>
+<TabItem label="Linux">
+```bash
+dig +short cloud.exemple.fr             # la réponse chez vous
+dig +short @1.1.1.1 cloud.exemple.fr    # la réponse vue d'Internet
+```
+</TabItem>
+</Tabs>
+
+La première commande donne l'adresse locale, la seconde votre adresse publique. Pour un nom purement interne, la seconde ne doit rien renvoyer.
+
+## Si ça ne marche pas
+
+- **`hostname -f` ne donne que le nom court.** Dans `/etc/hosts`, le nom complet doit venir **avant** le nom court.
+- **Le nom marche dehors mais pas chez vous.** Ajoutez-le dans votre DNS local, avec l'adresse locale (étape 4).
+- **Ça marche sur un PC, pas sur l'autre.** Le second utilise un autre DNS. Vérifiez avec `ipconfig /all`, et cherchez aussi un « DNS sécurisé » activé dans son navigateur.
+- **L'ancienne adresse revient.** Elle est encore en mémoire : `ipconfig /flushdns` sous Windows. Côté Internet, attendez la durée indiquée dans la colonne TTL.
+- **Alerte de certificat.** Le certificat ne contient pas ce nom exact. Demandez-en un nouveau pour le nouveau nom.
+- **Le nom marche, l'adresse IP non.** C'est normal derrière un reverse proxy : il choisit le site d'après le nom.
