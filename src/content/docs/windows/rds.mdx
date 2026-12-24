@@ -56,6 +56,66 @@ Le groupe de pare-feu est désigné par son identifiant interne, valable dans to
 
 Pour une petite équipe, une seule machine peut tenir tous les rôles.
 
+<Aside type="caution" title="Pas sur un contrôleur de domaine">Les captures viennent d'un labo à un seul serveur (`dc01`). Chez vous, prenez un serveur à part : un contrôleur de domaine refuse l'ouverture de session aux simples utilisateurs.</Aside>
+
+<Etapes>
+1. Dans le Gestionnaire de serveur, cliquez sur **Ajouter des rôles et des fonctionnalités**, puis **Suivant**.
+
+   <Capture img="winsrv/rs01-assistant" alt="Assistant Ajout de rôles" clic={[54.7, 86.9]} />
+
+2. Choisissez **Installation des services Bureau à distance**.
+
+   <Capture img="winsrv/rs02-type" alt="Type d'installation" clic={[30.0, 45.9]} />
+
+3. **Démarrage rapide** met tout sur un seul serveur. **Déploiement standard** sert à répartir les rôles.
+
+   <Capture img="winsrv/rs03-rapide" alt="Démarrage rapide" clic={[30.0, 47.9]} />
+
+4. Choisissez **Déploiement de bureaux basés sur une session**.
+
+   <Capture img="winsrv/rs04-session" alt="Bureaux basés sur une session" clic={[30.0, 50.9]} />
+
+5. Vérifiez que votre serveur est dans la colonne de droite. **Suivant**.
+
+   <Capture img="winsrv/rs05-serveur" alt="Choix du serveur" clic={[54.7, 86.9]} />
+
+6. Cochez **Redémarrer automatiquement**, puis **Déployer**.
+
+   <Capture img="winsrv/rs06-confirmer" alt="Confirmation" clic={[59.0, 80.4]} />
+
+7. L'installation démarre, puis le serveur redémarre.
+
+   <Capture img="winsrv/rs07-progres" alt="Installation en cours" />
+
+8. Reconnectez-vous avec le même compte : l'assistant reprend seul. Les trois lignes doivent afficher **Réussi**.
+
+   <Capture img="winsrv/rs07-reussi" alt="Déploiement réussi" clic={[59.0, 80.4]} />
+
+9. **Services Bureau à distance**, dans le menu de gauche, montre les rôles en place.
+
+   <Capture img="winsrv/rs08-vue" alt="Vue d'ensemble du déploiement" />
+</Etapes>
+
+### Choisir qui a le droit de se connecter
+
+Le démarrage rapide ouvre l'accès à **tous les utilisateurs du domaine**. Réduisez-le tout de suite.
+
+<Etapes>
+1. Ouvrez la collection **QuickSessionCollection**. Dans *Propriétés*, cliquez sur **Tâches → Modifier les propriétés**.
+
+   <Capture img="winsrv/rs09-taches" alt="Modifier les propriétés" clic={[55.6, 17.9]} />
+
+2. **Groupes d'utilisateurs → Ajouter** : saisissez votre groupe, ici `GG_Comptabilite`. **OK**.
+
+   <Capture img="winsrv/rs10-ajouter" alt="Ajouter un groupe" clic={[36.4, 39.3]} />
+
+3. Sélectionnez **Utilisateurs du domaine**, puis **Supprimer**. Il ne reste que votre groupe : **OK**.
+
+   <Capture img="winsrv/rs11-limite" alt="Accès limité à un groupe" clic={[44.5, 77.8]} />
+</Etapes>
+
+### La même chose en PowerShell
+
 ```powershell
 Install-WindowsFeature RDS-Connection-Broker, RDS-Web-Access, RDS-RD-Server -IncludeManagementTools -Restart
 ```
@@ -90,9 +150,32 @@ New-RDRemoteApp -CollectionName 'Bureaux' -DisplayName 'Bloc-notes' `
   -FilePath 'C:\Windows\System32\notepad.exe' -ConnectionBroker $s
 ```
 
-Portail web : `https://rds01.ad.exemple.fr/RDWeb`.
+Lancez ces commandes avec un compte **administrateur du domaine**. Avec le démarrage rapide, la collection s'appelle `QuickSessionCollection`.
 
-## 5. Garder un serveur fluide
+## 5. Le portail web
+
+Son certificat d'origine est refusé par Edge et Chrome (`ERR_SSL_KEY_USAGE_INCOMPATIBLE`). Remplacez-le par un certificat de [votre autorité interne](/windows/iis-certificats/#4-monter-une-autorité-interne) :
+
+```powershell
+Import-Module WebAdministration
+$nom = 'rds01.ad.exemple.fr'
+$c = Get-Certificate -Template 'ServeurWebInterne' -SubjectName "CN=$nom" -DnsName $nom `
+  -CertStoreLocation Cert:\LocalMachine\My
+(Get-WebBinding -Name 'Default Web Site' -Protocol https).RemoveSslCertificate()
+(Get-WebBinding -Name 'Default Web Site' -Protocol https).AddSslCertificate($c.Certificate.Thumbprint, 'My')
+```
+
+<Etapes>
+1. Ouvrez `https://rds01.ad.exemple.fr/RDWeb` et connectez-vous avec `EXEMPLE\identifiant`.
+
+   <Capture img="winsrv/rs13-portail" alt="Connexion au portail RDWeb" clic={[57.1, 66.1]} />
+
+2. Seules les applications autorisées apparaissent. Un clic télécharge un fichier `.rdp` qui ouvre l'application.
+
+   <Capture img="winsrv/rs14-applications" alt="Applications publiées" />
+</Etapes>
+
+## 6. Garder un serveur fluide
 
 - Installez les logiciels en mode adapté : `change user /install` avant, `change user /execute` après.
 - Stockez les profils à part avec [FSLogix](https://learn.microsoft.com/fslogix/overview-what-is-fslogix) plutôt qu'avec les profils itinérants.
