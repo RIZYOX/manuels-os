@@ -30,7 +30,7 @@ export const outils = [
   ['Dockge', 'Conteneurs', 'Édite et lance des fichiers Compose dans le navigateur.', 'Pour garder de vrais fichiers, avec une interface légère.', 'Docker', 'https://github.com/louislam/dockge'],
   ['Pelican', 'Conteneurs', 'Panneau de gestion de serveurs de jeu.', 'Pour héberger Minecraft et d’autres jeux entre amis.', 'Linux', 'https://pelican.dev/', '/services/pelican-panel/'],
   ['Nginx Proxy Manager', 'Conteneurs', 'Distribue plusieurs sites et gère leurs certificats.', 'Dès le deuxième service web.', 'Docker', 'https://nginxproxymanager.com/', '/services/reverse-proxy/'],
-  ['Ansible', 'Conteneurs', 'Applique la même configuration à plusieurs serveurs.', 'Dès que vous répétez les mêmes commandes sur trois machines.', 'Linux', 'https://docs.ansible.com/'],
+  ['Ansible', 'Conteneurs', 'Applique la même configuration à plusieurs serveurs.', 'Dès que vous répétez les mêmes commandes sur trois machines.', 'Linux', 'https://docs.ansible.com/', '/linux/ansible/'],
   ['Uptime Kuma', 'Surveiller', 'Vérifie que vos services répondent et vous prévient.', 'En premier : c’est prêt en quelques clics.', 'Docker', 'https://github.com/louislam/uptime-kuma', '/services/supervision/'],
   ['Grafana', 'Surveiller', 'Courbes et tableaux de bord.', 'Pour comprendre une lenteur ou prévoir un disque plein.', 'Docker', 'https://grafana.com/', '/services/supervision/'],
   ['Zabbix', 'Surveiller', 'Supervision complète avec inventaire et alertes.', 'Pour un parc d’entreprise.', 'Linux', 'https://www.zabbix.com/', '/services/zabbix/'],
