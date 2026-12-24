@@ -2,7 +2,7 @@
 title: Docker et Compose
 description: Installer Docker proprement, écrire un fichier Compose, mettre à jour, sauvegarder, dépanner.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+import { Fiche, Capture, Schema, Aside } from '@c';
 
 <Fiche hote="docker01" ip="10.10.10.30" version="Docker Engine 29" niveau={1} vm="4 cœurs, 8 Go, 60 Go"
   prerequis={[['Premiers réglages Linux','/linux/premiers-reglages/']]}
@@ -26,7 +26,13 @@ sudo apt install -y ca-certificates curl
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
+```
 
+<Capture img="services2/dk01" alt="Clé du dépôt Docker téléchargée" />
+
+Puis déclarez le dépôt :
+
+```bash
 sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null <<EOF
 Types: deb
 URIs: https://download.docker.com/linux/debian
@@ -35,11 +41,26 @@ Components: stable
 Architectures: $(dpkg --print-architecture)
 Signed-By: /etc/apt/keyrings/docker.asc
 EOF
+```
 
+<Capture img="services2/dk02" alt="Dépôt Docker déclaré, avec le nom de la version Debian rempli tout seul" />
+
+Installez :
+
+```bash
 sudo apt update
 sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+<Capture img="services2/dk03" alt="Fin de l'installation de Docker" />
+
+Vérifiez. Le message *Hello from Docker!* confirme que tout marche :
+
+```bash
 sudo docker run --rm hello-world
 ```
+
+<Capture img="services2/dk04" alt="Message de bienvenue du conteneur hello-world" />
 
 Sur Ubuntu, remplacez `debian` par `ubuntu` dans les deux adresses.
 
@@ -58,7 +79,12 @@ sudo tee /etc/docker/daemon.json > /dev/null <<'EOF'
 }
 EOF
 sudo systemctl restart docker
+sudo docker info --format "{{.LoggingDriver}} {{.LiveRestoreEnabled}}"
 ```
+
+La dernière commande doit répondre `local true`.
+
+<Capture img="services2/dk05" alt="Réglages des journaux pris en compte" />
 
 `live-restore` garde les conteneurs en marche pendant une mise à jour de Docker. Retirez cette ligne si vous utilisez Swarm, comme le fait le script d'installation de [Pelican](/services/pelican-panel/).
 
@@ -84,13 +110,30 @@ services:
       - no-new-privileges:true
 ```
 
+Dans nano, <kbd>Ctrl</kbd> + <kbd>O</kbd> puis <kbd>Entrée</kbd> enregistre, <kbd>Ctrl</kbd> + <kbd>X</kbd> quitte.
+
+<Capture img="services2/dk06" alt="Fichier compose.yaml dans nano" />
+
+Démarrez :
+
 ```bash
 sudo docker compose up -d
+```
+
+<Capture img="services2/dk07" alt="Image téléchargée, réseau et conteneur créés" />
+
+Suivez le démarrage. <kbd>Ctrl</kbd> + <kbd>C</kbd> quitte les journaux sans arrêter le service :
+
+```bash
 sudo docker compose ps
 sudo docker compose logs -f
 ```
 
-Ouvrez `http://10.10.10.30:3001`.
+<Capture img="services2/dk08" alt="État et journaux du conteneur" />
+
+Ouvrez `http://10.10.10.30:3001`. La suite est dans [le guide Supervision](/services/supervision/).
+
+<Capture img="services2/dk13" alt="Premier écran d'Uptime Kuma" />
 
 ## 4. Mettre les secrets à part
 
@@ -99,7 +142,12 @@ Placez les mots de passe dans un fichier `.env` à côté du `compose.yaml`, pui
 ```bash
 echo "MOT_DE_PASSE_BASE=$(openssl rand -hex 24)" | sudo tee .env > /dev/null
 sudo chmod 600 .env
+ls -la
 ```
+
+`-rw-------` : seul root peut lire le fichier.
+
+<Capture img="services2/dk09" alt="Droits du fichier .env" />
 
 ## 5. Ports et pare-feu
 
@@ -122,6 +170,8 @@ sudo docker compose up -d
 sudo docker image prune -f
 ```
 
+<Capture img="services2/dk10" alt="Service déjà à jour : rien à recréer" />
+
 Fixez au moins la version majeure (`:2` et non `:latest`) : une mise à jour majeure ne vous prendra pas par surprise. Lisez les notes de version avant de changer ce chiffre.
 
 ## 7. Sauvegarder
@@ -131,7 +181,12 @@ cd /opt/uptime-kuma
 sudo docker compose stop
 sudo tar czf "/var/backups/uptime-kuma-$(date +%F).tar.gz" -C /opt uptime-kuma
 sudo docker compose start
+sudo chmod 600 /var/backups/uptime-kuma-*.tar.gz
 ```
+
+<Capture img="services2/dk11" alt="Arrêt, archive, redémarrage" />
+
+L'archive contient aussi `.env` : `chmod 600` évite que les autres comptes lisent vos mots de passe.
 
 L'arrêt évite de copier une base de données en pleine écriture. Avec [PBS](/proxmox/sauvegardes/), la VM entière est déjà couverte.
 
@@ -144,6 +199,8 @@ sudo docker compose exec uptime-kuma sh    # entrer dans le conteneur
 sudo docker compose config                 # vérifier le fichier
 sudo docker system df                      # espace utilisé
 ```
+
+<Capture img="services2/dk12" alt="Conteneurs, journaux, espace utilisé et port 3001" />
 
 - **« port is already allocated ».** Un autre programme l'utilise : `sudo ss -tulpn | grep 3001`.
 - **« permission denied » sur un volume.** Le conteneur n'écrit pas avec le même utilisateur : lisez sa documentation, puis corrigez avec `chown`.
