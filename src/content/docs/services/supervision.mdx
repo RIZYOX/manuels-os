@@ -2,7 +2,7 @@
 title: Supervision
 description: Être prévenu avant les utilisateurs, avec Uptime Kuma, puis Prometheus et Grafana.
 ---
-import { Fiche, Ecran, Schema, Etapes, Aside } from '@c';
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
 
 <Fiche hote="docker01" ip="10.10.10.30" version="Uptime Kuma 2, Prometheus 3, Grafana 13" niveau={2} vm="2 Go de mémoire en plus"
   prerequis={[['Docker installé','/services/docker/']]}
@@ -20,9 +20,31 @@ Commencez par le premier. Ajoutez le second quand vous en ressentez le besoin.
 
 ## Uptime Kuma
 
-L'installation est dans [le guide Docker](/services/docker/#3-un-premier-service). Ouvrez `http://10.10.10.30:3001`, créez le compte, puis **Ajouter une nouvelle sonde** :
+L'installation est dans [le guide Docker](/services/docker/#3-un-premier-service).
 
-<Ecran genre="web" url="http://10.10.10.30:3001/add" titre="Ajouter une nouvelle sonde" champs={[['Type de sonde','HTTP(s)'],['Nom','Nextcloud'],['URL','https://cloud.exemple.fr'],['Intervalle','60 secondes'],["Nouvelles tentatives",'3'],["Prévenir avant l'expiration du certificat",'oui']]} boutons={['*Sauvegarder']} legende="Trois tentatives évitent d'être réveillé pour une coupure de deux secondes." />
+<Etapes>
+1. Ouvrez `http://10.10.10.30:3001`. Choisissez **SQLite**, puis **Continuer**.
+
+   <Capture img="services/uk01-base" alt="Choix de la base de données" clic={[50, 73.9]} />
+
+2. Créez le compte administrateur.
+
+   <Capture img="services/uk02-compte" alt="Création du compte Uptime Kuma" clic={[50, 67.9]} />
+
+3. Cliquez sur **Ajouter une nouvelle sonde**.
+
+   <Capture img="services/uk03-accueil" alt="Tableau de bord vide" clic={[10.9, 13.5]} />
+
+4. Type **HTTP(s)**, un nom, l'adresse à surveiller et **3** tentatives : cela évite d'être réveillé pour une coupure de deux secondes. **Sauvegarder**.
+
+   <Capture img="services/uk04-sonde" alt="Réglages de la sonde" clic={[40, 95.6]} />
+
+5. La sonde passe **En ligne** au premier contrôle réussi.
+
+   <Capture img="services/uk07" alt="Sonde en ligne" />
+</Etapes>
+
+Ici, `http://vaultwarden/alive` interroge le conteneur voisin sur le réseau Docker commun. Pour un vrai site, mettez son adresse `https://…` : cochez alors l'alerte d'expiration du certificat.
 
 | Sonde | Pour surveiller |
 |---|---|
@@ -31,7 +53,15 @@ L'installation est dans [le guide Docker](/services/docker/#3-un-premier-service
 | DNS | Votre serveur DNS répond et répond juste |
 | Push | Une sauvegarde : si le script n'appelle pas l'adresse, vous êtes prévenu |
 
-Réglez une notification (ntfy, Discord, Telegram, e-mail) et cliquez sur **Tester**.
+<Etapes>
+1. Dans la sonde, cliquez sur **Créer une notification**.
+
+   <Capture img="services/uk05-notif" alt="Bouton Créer une notification" clic={[74.9, 32.7]} />
+
+2. Choisissez le type (ntfy, Discord, Telegram, e-mail), remplissez les champs, puis **Tester** avant de sauvegarder.
+
+   <Capture img="services/uk06" alt="Réglage d'une notification" />
+</Etapes>
 
 <Aside type="tip">Placez une sonde **hors** de chez vous, sur un petit serveur loué : si votre connexion tombe, celle du lab ne pourra pas vous prévenir.</Aside>
 
@@ -110,9 +140,33 @@ sudo docker compose up -d
 ### 3. Afficher
 
 <Etapes>
-1. Ouvrez `http://10.10.10.30:3000`, compte `admin`, mot de passe dans `.env`.
-2. **Connections → Data sources → Prometheus**, adresse `http://prometheus:9090`, puis **Save & test**.
-3. **Dashboards → New → Import** : tapez `1860` pour le tableau *Node Exporter Full*.
+1. Ouvrez `http://10.10.10.30:3000`. Compte `admin`, mot de passe dans `/opt/supervision/.env`.
+
+   <Capture img="services/gr01-connexion" alt="Connexion à Grafana" clic={[50, 64.6]} />
+
+2. **Connections → Data sources → Add data source**, puis **Prometheus**.
+
+   <Capture img="services/gr02-source" alt="Choix de la source Prometheus" clic={[39.3, 33.6]} />
+
+3. Adresse : `http://prometheus:9090`. C'est le nom du conteneur, pas `localhost`.
+
+   <Capture img="services/gr03-adresse" alt="Adresse de Prometheus" clic={[57.6, 70.8]} />
+
+4. Tout en bas, **Save & test** : le bandeau vert confirme la connexion.
+
+   <Capture img="services/gr04-test" alt="Connexion à Prometheus réussie" />
+
+5. **Dashboards → New → Import** : tapez `1860`, puis **Load**.
+
+   <Capture img="services/gr05-numero" alt="Import du tableau 1860" clic={[72.1, 45.6]} />
+
+6. Vérifiez le nom, puis **Import**.
+
+   <Capture img="services/gr06-importer" alt="Confirmation de l'import" clic={[30.2, 79.8]} />
+
+7. Le tableau *Node Exporter Full* se remplit. Choisissez la machine en haut, dans **Nodename**, et une période courte au début.
+
+   <Capture img="services/gr07-tableau" alt="Tableau de bord Node Exporter Full" />
 </Etapes>
 
 ### 4. Les alertes qui comptent
