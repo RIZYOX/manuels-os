@@ -43,6 +43,7 @@ export const menu = [
     ['Partage de fichiers (Samba)', 'linux/samba'],
     ['Installer Ubuntu Server 26.04', 'linux/ubuntu-server'],
     ['Installer AlmaLinux ou Rocky 10', 'linux/alma-rocky'],
+    ['Régler plusieurs serveurs (Ansible)', 'linux/ansible'],
   ]),
   g('Pare-feu', [
     ['Installer OPNsense', 'pare-feu/opnsense-installation'],
@@ -60,6 +61,11 @@ export const menu = [
     ['Cloud privé (Nextcloud)', 'services/nextcloud'],
     ['Mots de passe (Vaultwarden)', 'services/vaultwarden'],
     ['Supervision', 'services/supervision'],
+    ['Supervision d\'un parc (Zabbix)', 'services/zabbix'],
+    ['Parc et tickets (GLPI)', 'services/glpi'],
+    ['Films et musique (Jellyfin)', 'services/jellyfin'],
+    ['Maison connectée (Home Assistant)', 'services/home-assistant'],
+    ['Bureaux à distance (Guacamole)', 'services/guacamole'],
     ['NAS avec TrueNAS', 'services/truenas'],
   ]),
   g('Outils interactifs', [

@@ -1,0 +1,268 @@
+---
+title: Régler plusieurs serveurs d'un coup (Ansible)
+description: Écrire ses réglages une fois, puis les appliquer à deux ou cinquante machines.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Ansible 12, core 2.19, sur Debian 13" niveau={2} vm="Aucune ressource particulière"
+  prerequis={[['Debian installé','/linux/debian-installation/'],['SSH et sudo prêts','/linux/premiers-reglages/']]}
+  sources={[['Débuter avec Ansible','https://docs.ansible.com/ansible/latest/getting_started/index.html'],['Modules intégrés','https://docs.ansible.com/ansible/latest/collections/ansible/builtin/index.html']]} />
+
+Avec Ansible, on décrit l'état voulu dans un fichier, un **playbook**. Il se connecte en SSH et ne change que ce qui manque. Rien à installer sur les serveurs : il leur faut seulement SSH et Python.
+
+<Schema titre="Un poste qui commande" noeuds={[
+  {id:'a',c:0,l:0,t:'Poste Ansible',s:'10.10.10.30'},
+  {id:'w',c:1,l:0,t:'web01',s:'10.10.10.21',k:'service'},
+  {id:'x',c:1,l:1,t:'web02',s:'10.10.10.22',k:'service'},
+]} liens={[['a','w','SSH'],['a','x','SSH']]} />
+
+## 1. Installer
+
+Sur une seule machine, celle qui commande :
+
+```bash
+sudo apt install -y ansible
+ansible --version
+```
+
+<Capture img="services2/an01" alt="Ansible installé" />
+
+## 2. Donner l'accès SSH
+
+Créez une clé si vous n'en avez pas, puis copiez-la sur chaque serveur :
+
+```bash
+ssh-keygen -t ed25519
+ssh-copy-id adminlab@10.10.10.21
+ssh-copy-id adminlab@10.10.10.22
+```
+
+<Capture img="services2/an02" alt="Clé copiée sur le premier serveur" />
+
+## 3. Lister les serveurs
+
+```bash
+mkdir -p ~/ansible/group_vars/web ~/ansible/modeles
+cd ~/ansible
+```
+
+```ini title="~/ansible/ansible.cfg"
+[defaults]
+inventory = inventaire.ini
+interpreter_python = /usr/bin/python3
+```
+
+```ini title="~/ansible/inventaire.ini"
+[web]
+web01 ansible_host=10.10.10.21
+web02 ansible_host=10.10.10.22
+
+[all:vars]
+ansible_user=adminlab
+```
+
+`[web]` est un groupe : on pourra viser tous les serveurs web d'un mot. Vérifiez que tout répond :
+
+```bash
+ansible all -m ping
+```
+
+<Capture img="services2/an03" alt="Les deux serveurs répondent" />
+
+## 4. Premier playbook
+
+Des outils, les mises à jour automatiques, l'heure de Paris et un SSH plus strict, sur tous les serveurs :
+
+```yaml title="~/ansible/base.yml"
+---
+- name: Réglages communs
+  hosts: all
+  become: true
+  tasks:
+    - name: Outils de base et mises à jour automatiques
+      ansible.builtin.apt:
+        name: [curl, vim, unattended-upgrades]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Fuseau horaire
+      community.general.timezone:
+        name: Europe/Paris
+
+    - name: SSH refuse la connexion directe de root
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-lab.conf
+        content: |
+          PermitRootLogin no
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Recharger SSH
+
+  handlers:
+    - name: Recharger SSH
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+```
+
+`become: true` passe par `sudo`. Le **handler** ne se lance que si le fichier a changé.
+
+<Etapes>
+1. Essai à blanc : `--check` montre ce qui changerait, sans rien toucher. `-K` demande le mot de passe `sudo`.
+
+   ```bash
+   ansible-playbook base.yml -K --check
+   ```
+
+   <Capture img="services2/an04" alt="Essai à blanc" />
+
+2. Appliquez pour de vrai. En jaune, ce qui a changé.
+
+   ```bash
+   ansible-playbook base.yml -K
+   ```
+
+   <Capture img="services2/an05" alt="Réglages appliqués" />
+
+3. Relancez la même commande : tout est vert, `changed=0`. On peut donc la rejouer sans crainte.
+
+   <Capture img="services2/an06" alt="Rien à refaire" />
+</Etapes>
+
+<Aside type="caution">Avant d'interdire root en SSH, vérifiez que votre compte se connecte et peut utiliser `sudo`. Gardez une session ouverte pendant le test.</Aside>
+
+## 5. Installer un service
+
+Un **modèle** est un fichier à trous. Ansible les remplit pour chaque serveur.
+
+```html title="~/ansible/modeles/index.html.j2"
+<h1>{{ message }}</h1>
+<p>Servi par {{ inventory_hostname }}</p>
+```
+
+```yaml title="~/ansible/group_vars/web/vars.yml"
+message: Bonjour du labo
+```
+
+```yaml title="~/ansible/web.yml"
+---
+- name: Serveurs web
+  hosts: web
+  become: true
+  tasks:
+    - name: Installer Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Page d’accueil
+      ansible.builtin.template:
+        src: modeles/index.html.j2
+        dest: /var/www/html/index.html
+        mode: "0644"
+
+    - name: Nginx démarre avec la machine
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+```
+
+```bash
+ansible-playbook web.yml -K
+curl http://10.10.10.21 http://10.10.10.22
+```
+
+<Capture img="services2/an07" alt="Deux serveurs web installés" />
+
+Changez le message dans `vars.yml`, puis relancez avec `--diff` pour voir les lignes modifiées :
+
+```bash
+ansible-playbook web.yml -K --diff
+```
+
+<Capture img="services2/an08" alt="Seule la page change" />
+
+## 6. Cacher les mots de passe
+
+Un mot de passe ne doit jamais traîner en clair dans ces fichiers. **Vault** les chiffre :
+
+```bash
+EDITOR=nano ansible-vault create group_vars/web/secret.yml
+```
+
+Choisissez le mot de passe du coffre, écrivez vos secrets, enregistrez et quittez :
+
+<Capture img="services2/an09b" alt="Écriture d'un secret" />
+
+Sur le disque, le fichier est illisible. Avec le mot de passe du coffre, Ansible le lit :
+
+```bash
+head -3 group_vars/web/secret.yml
+ansible web -m debug -a "var=base_mdp" --ask-vault-pass
+```
+
+<Capture img="services2/an09" alt="Secret chiffré, puis relu" />
+
+À partir de là, ajoutez `--ask-vault-pass` à vos commandes. Pour modifier le fichier : `ansible-vault edit`.
+
+## 7. Mettre à jour tout le parc
+
+```yaml title="~/ansible/maj.yml"
+---
+- name: Mises à jour
+  hosts: all
+  become: true
+  serial: 1
+  tasks:
+    - name: Installer les mises à jour
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+
+    - name: Redémarrage nécessaire ?
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: redemarrage
+
+    - name: Redémarrer
+      ansible.builtin.reboot:
+      when: redemarrage.stat.exists
+```
+
+`serial: 1` traite les serveurs un par un : si le premier échoue, les autres ne sont pas touchés.
+
+```bash
+ansible-playbook maj.yml -K --ask-vault-pass
+```
+
+<Capture img="services2/an10" alt="Mises à jour, un serveur après l'autre" />
+
+Ici, aucun redémarrage n'était nécessaire : l'étape est passée en bleu. Le redémarrage lui-même n'a donc pas été testé.
+
+## 8. Garder une trace
+
+Rangez le dossier dans Git : chaque changement est daté et peut être annulé.
+
+```bash
+sudo apt install -y git
+cd ~/ansible
+git init
+git add .
+git status
+```
+
+Avant le premier `git commit`, vérifiez que `secret.yml` commence bien par `$ANSIBLE_VAULT`.
+
+## Si ça ne marche pas
+
+- **UNREACHABLE.** SSH ne passe pas. Testez `ssh adminlab@10.10.10.21` : la connexion doit s'ouvrir sans mot de passe.
+- **« Missing sudo password ».** Il manque `-K`.
+- **« python3-apt must be installed to use check mode ».** Sur un Debian minimal, lancez une fois sans `--check`, ou installez `python3-apt` sur le serveur.
+- **« Attempting to decrypt but no vault secrets found ».** Il manque `--ask-vault-pass`.
+- **Erreur de syntaxe YAML.** Les espaces comptent et les tabulations sont interdites. Contrôlez avec `ansible-playbook base.yml --syntax-check`.
+- **Un seul serveur à traiter.** Ajoutez `--limit web01`.

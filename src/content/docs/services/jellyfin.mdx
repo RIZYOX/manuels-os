@@ -1,0 +1,195 @@
+---
+title: Films et musique (Jellyfin)
+description: Regarder ses propres vidéos sur la télé, le téléphone ou le navigateur, sans abonnement.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Jellyfin 12.4" niveau={1} vm="2 cœurs, 2 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Installation','https://jellyfin.org/docs/general/installation/container'],['Nommer ses fichiers','https://jellyfin.org/docs/general/server/media/movies']]} />
+
+Jellyfin range vos vidéos et votre musique, puis les envoie aux appareils de la maison. Il est libre et marche sans compte en ligne.
+
+<Schema titre="Vos fichiers, tous vos écrans" noeuds={[
+  {id:'f',c:0,l:0,t:'Fichiers',s:'/srv/medias',k:'stock'},
+  {id:'j',c:1,l:0,t:'Jellyfin',s:'port 8096'},
+  {id:'t',c:2,l:0,t:'Télé, téléphone, PC',s:'application ou navigateur',k:'poste'},
+]} liens={[['f','j','lecture seule'],['j','t']]} />
+
+## 1. Ranger les fichiers
+
+Un dossier par film, avec le titre et l'année. C'est ce qui permet à Jellyfin de trouver l'affiche.
+
+```bash
+sudo mkdir -p /srv/medias/films /srv/medias/musique
+sudo chown -R 1000:1000 /srv/medias
+ls -R /srv/medias
+```
+
+<Capture img="services2/jf01" alt="Un dossier par film, avec l'année" />
+
+Ici, deux vidéos de test fabriquées pour la fiche. Vos fichiers peuvent aussi venir d'un partage [TrueNAS](/services/truenas/) monté sur le serveur.
+
+## 2. Installer
+
+```bash
+sudo mkdir -p /opt/jellyfin && cd /opt/jellyfin
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/jellyfin/compose.yaml"
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "8096:8096"
+    volumes:
+      - ./config:/config
+      - ./cache:/cache
+      - /srv/medias:/media:ro
+```
+
+`:ro` met vos fichiers en lecture seule : Jellyfin ne peut pas les effacer.
+
+```bash
+sudo mkdir -p config cache
+sudo chown 1000:1000 config cache
+sudo docker compose up -d
+```
+
+<Capture img="services2/jf02" alt="Jellyfin démarré" />
+
+## 3. L'assistant
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:8096`. Donnez un nom au serveur et choisissez le français.
+
+   <Capture img="services2/jf03" alt="Nom et langue" clic={[81.6, 67.9]} />
+
+2. Créez le compte administrateur.
+
+   <Capture img="services2/jf04" alt="Compte administrateur" clic={[81.6, 83.1]} />
+
+3. Cliquez sur **Ajouter une médiathèque**.
+
+   <Capture img="services2/jf05" alt="Médiathèques" clic={[25.2, 38.6]} />
+
+4. Type **Films**, puis le **+** à côté de *Dossiers*.
+
+   <Capture img="services2/jf06" alt="Type de contenu" clic={[30.2, 43.3]} />
+
+5. Tapez `/media/films`, puis **OK**. C'est le chemin vu depuis le conteneur, pas `/srv/medias`.
+
+   <Capture img="services2/jf07" alt="Dossier des films" clic={[50, 94.3]} />
+
+6. Choisissez le français pour les textes et les affiches, puis **OK**.
+
+   <Capture img="services2/jf08" alt="Langue de la médiathèque" clic={[50, 94.3]} />
+
+7. Recommencez pour la musique ou les séries, puis **Suivant**.
+
+   <Capture img="services2/jf09" alt="Médiathèque ajoutée" clic={[81.6, 67.3]} />
+
+8. Langue **French**, pays **France**.
+
+   <Capture img="services2/jf10" alt="Langue des descriptions" clic={[81.6, 59.9]} />
+
+9. Laissez l'accès à distance coché : sans lui, seul le réseau local passe.
+
+   <Capture img="services2/jf11" alt="Accès à distance" clic={[81.6, 41]} />
+
+10. **Terminer**, puis connectez-vous.
+
+    <Capture img="services2/jf12" alt="Fin de l'assistant" clic={[81.1, 38.6]} />
+</Etapes>
+
+## 4. Regarder
+
+L'accueil montre les derniers ajouts.
+
+<Capture img="services2/jf14" alt="Accueil de Jellyfin" />
+
+Cliquez sur un film, puis sur le triangle.
+
+<Capture img="services2/jf15" alt="Page d'un film" />
+
+<Capture img="services2/jf16" alt="Lecture dans le navigateur" />
+
+Sur la télé ou le téléphone, installez l'[application Jellyfin](https://jellyfin.org/downloads/) et donnez l'adresse du serveur.
+
+<Aside type="note">Quand un appareil ne lit pas un format, Jellyfin convertit la vidéo en direct, et le processeur chauffe. Une puce graphique soulage beaucoup : suivez la [page officielle](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/). Cette partie n'a pas été testée ici.</Aside>
+
+## 5. Un compte par personne
+
+**Tableau de bord → Utilisateurs → +** : un nom, un mot de passe et les médiathèques visibles. Chacun garde ainsi sa progression.
+
+<Capture img="services2/jf18" alt="Nouvel utilisateur" clic={[51.3, 82.7]} />
+
+L'onglet **Contrôle parental** du compte limite l'âge des contenus. Gardez le compte administrateur pour les réglages.
+
+## 6. Votre propre nom (FQDN)
+
+But : ouvrir `https://jellyfin.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Reliez Jellyfin au réseau du [reverse proxy](/services/reverse-proxy/), puis relancez avec `sudo docker compose up -d` :
+
+```yaml title="/opt/jellyfin/compose.yaml"
+services:
+  jellyfin:
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+<Etapes>
+1. Dans Nginx Proxy Manager, ajoutez `jellyfin.exemple.fr` vers `http`, `jellyfin`, port `8096`, avec **Prise en charge de WebSockets**.
+
+   <Capture img="services2/jf-npm" alt="Hôte proxy pour Jellyfin" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : le certificat et **Forcer SSL**.
+
+   <Capture img="services2/jf-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+
+3. Dans Jellyfin, **Tableau de bord → Réseau** : écrivez `npm` dans **Proxies connus**. C'est le nom du conteneur du proxy.
+
+   <Capture img="services2/jf19" alt="Proxy de confiance" />
+
+4. Plus bas, cochez **Utilisez la même URI…** et mettez `https://jellyfin.exemple.fr`, sans rien devant. Puis **Sauvegarder**.
+
+   <Capture img="services2/jf20" alt="Adresse publiée" clic={[51.3, 88.1]} />
+
+5. Redémarrez avec `sudo docker compose restart`, puis ouvrez `https://jellyfin.exemple.fr`.
+
+   <Capture img="services2/jf21" alt="Jellyfin ouvert par son nom" />
+</Etapes>
+
+Sans **Proxies connus**, le journal montre l'adresse du proxy pour tout le monde. Avec, il montre celle de chaque appareil. Laissez **Activer HTTPS** décoché dans Jellyfin : le proxy s'en charge.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici. Beaucoup de télés refusent un certificat fait maison : il leur faut un certificat public, ou l'adresse `http://10.10.10.30:8096`.</Aside>
+
+## 7. Sauvegarder
+
+Les réglages, les comptes et la progression sont dans `config`. Les vidéos se sauvegardent à part.
+
+```bash
+cd /opt/jellyfin
+sudo install -d -m 700 /var/backups/jellyfin
+sudo docker compose stop
+sudo tar czf /var/backups/jellyfin/config-$(date +%F).tar.gz compose.yaml config
+sudo docker compose start
+sudo ls -lh /var/backups/jellyfin
+```
+
+<Capture img="services2/jf22" alt="Configuration sauvegardée" />
+
+## Si ça ne marche pas
+
+- **La médiathèque est vide.** Vérifiez le chemin : `/media/films` et non `/srv/medias/films`. Puis les droits : `sudo docker compose exec jellyfin ls /media/films`.
+- **Mauvaise affiche.** Ajoutez l'année au nom du dossier, puis **Actualiser les métadonnées** dans le menu du film.
+- **« Permission denied » dans le journal.** `config` et `cache` doivent appartenir à `1000:1000`.
+- **La vidéo saccade.** Dans **Tableau de bord**, regardez si la lecture est convertie. Essayez l'application au lieu du navigateur.
+- **Mot de passe oublié.** Le bouton **Mot de passe oublié** crée un code dans le dossier `config`, à lire sur le serveur.

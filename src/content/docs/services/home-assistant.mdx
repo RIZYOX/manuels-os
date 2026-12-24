@@ -1,0 +1,225 @@
+---
+title: Maison connectée (Home Assistant)
+description: Piloter lampes, capteurs et prises de toutes les marques depuis un seul endroit, chez soi.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Home Assistant 2026.12" niveau={2} vm="2 cœurs, 2 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Installation avec Docker','https://www.home-assistant.io/installation/linux#docker-compose'],['Serveur HTTP et proxys','https://www.home-assistant.io/integrations/http/']]} />
+
+Home Assistant réunit les appareils connectés de toutes les marques et les fait réagir entre eux. Tout reste chez vous : pas besoin de compte en ligne.
+
+<Schema titre="Un seul centre de commande" noeuds={[
+  {id:'a',c:0,l:0,t:'Appareils',s:'lampes, prises, capteurs',k:'service'},
+  {id:'h',c:1,l:0,t:'Home Assistant',s:'port 8123'},
+  {id:'n',c:2,l:0,t:'Téléphone, PC',s:'application ou navigateur',k:'poste'},
+]} liens={[['a','h','réseau local'],['h','n']]} />
+
+<Aside type="tip">Il existe deux façons de l'installer. Avec Docker, comme ici, c'est léger. **Home Assistant OS**, dans une machine virtuelle à part, ajoute une boutique de modules : préférez-le si la maison connectée est votre but principal.</Aside>
+
+## 1. Installer
+
+```bash
+sudo mkdir -p /opt/homeassistant && cd /opt/homeassistant
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/homeassistant/compose.yaml"
+services:
+  homeassistant:
+    image: homeassistant/home-assistant:2026.12.3
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Europe/Paris
+    volumes:
+      - ./config:/config
+```
+
+`network_mode: host` branche le conteneur directement sur votre réseau. Sans lui, Home Assistant ne trouve pas les appareils tout seul.
+
+```bash
+sudo docker compose up -d
+sudo docker compose ps --format '{{.Service}} {{.Status}}'
+```
+
+<Capture img="services2/ha01" alt="Home Assistant démarré" />
+
+Si le pare-feu UFW est actif, ouvrez le port :
+
+```bash
+sudo ufw allow 8123/tcp
+```
+
+## 2. Premier démarrage
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:8123`, puis **Créer ma maison connectée**.
+
+   <Capture img="services2/ha02" alt="Bienvenue" clic={[50, 38.4]} />
+
+2. Créez votre compte. C'est le propriétaire, il a tous les droits.
+
+   <Capture img="services2/ha03" alt="Compte propriétaire" clic={[63.9, 89]} />
+
+3. Cherchez votre adresse et choisissez-la. Elle sert au lever du soleil et à la météo. Ici, un lieu connu à la place d'une vraie adresse.
+
+   <Capture img="services2/ha04" alt="Emplacement de la maison" clic={[48, 51.5]} />
+
+4. Partage de statistiques : tout est décoché. Laissez ainsi si vous ne voulez rien envoyer, puis **Suivant** et **Terminer**.
+
+   <Capture img="services2/ha05" alt="Partage désactivé" clic={[66.1, 83.2]} />
+
+5. La vue d'ensemble s'ouvre.
+
+   <Capture img="services2/ha07" alt="Vue d'ensemble" />
+</Etapes>
+
+## 3. Ajouter un appareil
+
+Une **intégration** relie une marque ou un service. Beaucoup d'appareils sont trouvés tout seuls et s'affichent en haut de cette page. Pour les autres :
+
+<Etapes>
+1. **Paramètres → Appareils et services**, puis **Ajouter une intégration**.
+
+   <Capture img="services2/ha08" alt="Liste des intégrations" clic={[90.2, 95]} />
+
+2. Cherchez la marque. Ici, **Ping**, qui dit si une machine est allumée.
+
+   <Capture img="services2/ha09" alt="Recherche d'une intégration" clic={[50, 41.1]} />
+
+3. Répondez aux questions, puis **Valider**.
+
+   <Capture img="services2/ha10" alt="Adresse à surveiller" clic={[68.4, 65.2]} />
+
+4. L'appareil et ses mesures sont ajoutés.
+
+   <Capture img="services2/ha11" alt="Intégration ajoutée" />
+</Etapes>
+
+<Aside type="note">Le test est fait sans matériel. Pour des appareils Zigbee, il faut une clé USB dédiée, à transmettre au conteneur avec `devices:`. Cette partie n'a pas été testée ici.</Aside>
+
+## 4. Première automatisation
+
+But : allumer une lampe au coucher du soleil. Sans lampe sous la main, un interrupteur virtuel fait l'affaire.
+
+<Etapes>
+1. **Paramètres → Appareils et services → Entrées → Créer une entrée**, puis **Interrupteur**.
+
+   <Capture img="services2/ha12" alt="Interrupteur virtuel" clic={[50.3, 64.4]} />
+
+2. Nommez-le `Lampe de test`, puis **Créer**.
+
+   <Capture img="services2/ha13" alt="Nom de l'interrupteur" clic={[68.8, 75.4]} />
+
+3. **Paramètres → Automatisations et scènes → Créer une automatisation**, partir de zéro, puis **Ajouter un déclencheur**.
+
+   <Capture img="services2/ha14" alt="Nouvelle automatisation" clic={[28.7, 25.7]} />
+
+4. Cherchez `soleil` et choisissez **Coucher du soleil**.
+
+   <Capture img="services2/ha15" alt="Choix du déclencheur" clic={[50, 29.9]} />
+
+5. **Ajouter une action**, cherchez `lampe` et choisissez **Lampe de test**.
+
+   <Capture img="services2/ha16" alt="Choix de la lampe" clic={[48.3, 75.6]} />
+
+6. Prenez **Activer**.
+
+   <Capture img="services2/ha17" alt="Choix de l'action" clic={[86.7, 30]} />
+
+7. Cliquez sur **Enregistrer**.
+
+   <Capture img="services2/ha18" alt="Automatisation prête" clic={[53.6, 95]} />
+
+8. Donnez un nom clair, puis **Enregistrer**.
+
+   <Capture img="services2/ha19" alt="Nom de l'automatisation" clic={[67.3, 66.2]} />
+
+9. Pour tester sans attendre le soir : menu en haut à droite, **Exécuter les actions**.
+
+   <Capture img="services2/ha20" alt="Test immédiat" clic={[90.7, 24.6]} />
+
+10. La lampe est passée à **Activé**.
+
+    <Capture img="services2/ha21" alt="Lampe allumée par l'automatisation" />
+</Etapes>
+
+## 5. Votre propre nom (FQDN)
+
+But : ouvrir `https://maison.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+<Etapes>
+1. Dans [Nginx Proxy Manager](/services/reverse-proxy/), ajoutez `maison.exemple.fr` vers `http`, port `8123`. En mode `host`, le conteneur n'est pas sur le réseau `proxy` : mettez l'adresse du serveur, `10.10.10.30`. Activez **Prise en charge de WebSockets**, sinon la page ne charge pas.
+
+   <Capture img="services2/ha-npm" alt="Hôte proxy pour Home Assistant" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : le certificat et **Forcer SSL**.
+
+   <Capture img="services2/ha-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+
+3. Ouvrez le nom : Home Assistant répond **400: Bad Request**. C'est normal, il refuse un proxy qu'il ne connaît pas.
+
+   <Capture img="services2/ha22" alt="Refus avant le réglage" />
+
+4. Revenez par `http://10.10.10.30:8123`. **Paramètres → Système → Réseau**, bloc **Serveur HTTP**, ouvrez **Proxy inverse**. Activez **Faire confiance à X-Forwarded-For** et ajoutez `172.16.0.0/12`, la plage de Docker. Puis **Enregistrer**.
+
+   <Capture img="services2/ha23" alt="Proxy de confiance" />
+
+5. **Enregistrer et redémarrer**.
+
+   <Capture img="services2/ha24" alt="Redémarrage" clic={[63.9, 57.6]} />
+
+6. Après le redémarrage, cliquez sur **Confirmer** dans les cinq minutes. Sinon Home Assistant revient aux anciens réglages.
+
+   <Capture img="services2/ha25" alt="Confirmation des réglages" clic={[67.6, 72.8]} />
+
+7. En haut de la même page, mettez `https://maison.exemple.fr` dans **Internet**, puis **Enregistrer**.
+
+   <Capture img="services2/ha26" alt="Adresse publique" clic={[83.4, 79.7]} />
+
+8. Ouvrez `https://maison.exemple.fr` et connectez-vous.
+
+   <Capture img="services2/ha27" alt="Home Assistant ouvert par son nom" />
+</Etapes>
+
+Sur une version plus ancienne, sans ce bloc **Serveur HTTP**, le même réglage s'écrit dans le fichier, suivi d'un redémarrage :
+
+```yaml title="/opt/homeassistant/config/configuration.yaml"
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.16.0.0/12
+```
+
+Si le proxy est sur une autre machine, mettez son adresse exacte à la place de cette plage.
+
+<Aside type="caution">Ouvert sur Internet, ce nom donne accès à votre maison. Activez le code à six chiffres dans **votre profil → Sécurité**, ou passez par un [VPN](/pare-feu/wireguard/).</Aside>
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici. L'application du téléphone demande un certificat reconnu.</Aside>
+
+## 6. Sauvegarder
+
+```bash
+cd /opt/homeassistant
+sudo install -d -m 700 /var/backups/homeassistant
+sudo docker compose stop
+sudo tar czf /var/backups/homeassistant/config-$(date +%F).tar.gz compose.yaml config
+sudo docker compose start
+sudo ls -lh /var/backups/homeassistant
+```
+
+<Capture img="services2/ha28" alt="Configuration sauvegardée" />
+
+L'archive contient vos mots de passe d'appareils : gardez-la en lieu sûr.
+
+Pour mettre à jour, sauvegardez, changez le numéro de version dans `compose.yaml`, puis `sudo docker compose up -d`. Lisez avant les [changements du mois](https://www.home-assistant.io/blog/categories/release-notes/).
+
+## Si ça ne marche pas
+
+- **400: Bad Request par le nom.** Le proxy n'est pas dans la liste de confiance. L'adresse refusée est écrite dans `sudo docker compose logs homeassistant`.
+- **« Impossible de se connecter » ou page qui tourne.** Les WebSockets sont désactivés dans l'hôte proxy.
+- **Le réglage du proxy a disparu.** La confirmation n'a pas été faite dans les cinq minutes. Recommencez.
+- **502 par le nom.** UFW bloque le port `8123`, ou l'adresse dans l'hôte proxy est fausse.
+- **Aucun appareil trouvé.** Vérifiez `network_mode: host`, et que les appareils sont sur le même réseau que le serveur, pas dans un autre VLAN.
