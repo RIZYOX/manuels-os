@@ -28,7 +28,10 @@ Pour une nouvelle installation, ce site conseille OPNsense. Si vous connaissez d
 2. Créez la VM comme pour [OPNsense](/pare-feu/opnsense-installation/#1-préparer), avec deux cartes réseau.
 3. Attribuez le WAN et le LAN, choisissez l'édition **CE**, puis ZFS.
 4. Ouvrez `https://192.168.1.1` avec `admin` et `pfsense`, et changez ce mot de passe tout de suite.
+5. Donnez au LAN l'adresse du lab, `10.10.10.1/24`, dans **Interfaces → LAN**, puis rouvrez la page à cette adresse.
 </Etapes>
+
+<Aside type="caution" title="Votre box est aussi en 192.168.1.x ?">Le WAN et le LAN ne peuvent pas partager le même réseau : la page risque de ne pas s'ouvrir. Changez d'abord l'adresse du LAN dans la console, avec le choix **2** (*Set interface(s) IP address*).</Aside>
 
 ## Retrouver les menus
 
