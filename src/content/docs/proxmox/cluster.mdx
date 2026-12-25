@@ -1,0 +1,217 @@
+---
+title: Relier trois Proxmox
+description: Créer un cluster Proxmox, déplacer une VM allumée et survivre à la panne d'une machine.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="pve01, pve02, pve03" ip="10.10.10.2, .4 et .5" version="Proxmox VE 9.3" niveau={3} vm="trois machines, 2 Go de RAM au moins pour un essai"
+  prerequis={[['Proxmox installé','/proxmox/installation/'],['Sauvegardes','/proxmox/sauvegardes/']]} sources={[['Documentation Proxmox','https://pve.proxmox.com/pve-docs/chapter-pvecm.html']]} />
+
+Un cluster réunit plusieurs Proxmox dans une seule page web. Vous pouvez déplacer une VM allumée d'une machine à l'autre, et la faire redémarrer ailleurs si une machine tombe.
+
+**C'est inutile si** vous n'avez qu'une machine, ou si une heure de coupure ne vous gêne pas. De bonnes [sauvegardes](/proxmox/sauvegardes/) suffisent alors. Un cluster ne les remplace pas : une VM effacée l'est partout.
+
+## Pourquoi trois machines
+
+Chaque machine, appelée **nœud**, a une voix. Le cluster ne travaille que si plus de la moitié des voix répondent : c'est le **quorum**. Avec trois nœuds, il en faut deux. Avec deux nœuds, la perte d'un seul bloque l'autre.
+
+<Schema titre="Trois nœuds, un stockage commun" noeuds={[
+  {id:'a',c:0,l:0,t:'pve01',s:'10.10.10.2'},
+  {id:'b',c:1,l:0,t:'pve02',s:'10.10.10.4'},
+  {id:'c',c:2,l:0,t:'pve03',s:'10.10.10.5'},
+  {id:'n',c:1,l:1,t:'nas01',s:'10.10.10.50',k:'stock'},
+]} liens={[['a','n','NFS'],['b','n','NFS'],['c','n','NFS']]} />
+
+Avec deux machines seulement, un petit appareil peut donner la troisième voix : c'est le **QDevice**. Non testé ici.
+
+## 1. Préparer les nœuds
+
+- La même version de Proxmox partout, installée comme dans [la fiche Proxmox](/proxmox/installation/).
+- Une adresse fixe et un nom différent par machine. Ils ne se changent plus facilement ensuite.
+- La même heure partout, et un réseau filaire entre les nœuds.
+- **Aucune VM sur les nœuds qui vont rejoindre** : Proxmox les refuse.
+
+<Capture img="cluster/installation-pve01" alt="Nom et adresse de pve01 dans l'installateur" />
+<Capture img="cluster/installation-pve02" alt="Nom et adresse de pve02 dans l'installateur" />
+<Capture img="cluster/installation-pve03" alt="Nom et adresse de pve03 dans l'installateur" />
+
+## 2. Créer le cluster
+
+<Etapes>
+1. Sur `pve01`, ouvrez **Datacenter → Cluster**, puis **Create Cluster**.
+
+   <Capture img="cluster/cluster-vide" alt="Page Cluster vide sur pve01" clic={[43.2, 18.2]} />
+
+2. Donnez un nom court, ici `lab`. Il ne se change plus ensuite.
+
+   <Capture img="cluster/creer" alt="Fenêtre de création du cluster" clic={[70, 63.6]} />
+
+3. Attendez **TASK OK**.
+
+   <Capture img="cluster/creer-ok" alt="Création du cluster terminée" />
+
+4. Cliquez sur **Join Information**.
+
+   <Capture img="cluster/un-noeud" alt="Cluster avec un seul nœud" clic={[51.6, 18.2]} />
+
+5. Cliquez sur **Copy Information**.
+
+   <Capture img="cluster/infos-jonction" alt="Informations à copier pour rejoindre le cluster" clic={[24.4, 64.6]} />
+</Etapes>
+
+## 3. Faire rejoindre les deux autres
+
+Faites `pve02` en entier, puis `pve03`.
+
+<Etapes>
+1. Sur le nœud à ajouter, ouvrez **Datacenter → Cluster**, puis **Join Cluster**.
+
+   <Capture img="cluster/pve02-cluster" alt="Page Cluster de pve02" clic={[59.5, 18.2]} />
+
+2. Collez le texte copié, puis tapez le mot de passe `root` de **pve01**. Cliquez sur **Join 'lab'**.
+
+   <Capture img="cluster/joindre" alt="Formulaire pour rejoindre le cluster lab" clic={[77.8, 65.7]} />
+
+3. La fenêtre se fige : c'est normal, le certificat du nœud vient de changer. Attendez une minute, rechargez la page et reconnectez-vous.
+
+   <Capture img="cluster/joindre-tache" alt="Tâche de jonction figée" />
+</Etapes>
+
+## 4. Vérifier
+
+Les trois nœuds apparaissent, quel que soit celui que vous ouvrez.
+
+<Capture img="cluster/trois-noeuds" alt="Les trois nœuds dans la page Cluster" />
+
+**Datacenter → Summary** doit afficher **Quorate: Yes**.
+
+<Capture img="cluster/quorum-ok" alt="Résumé du cluster avec trois nœuds en ligne" />
+<Capture img="cluster/vu-de-pve02" alt="Le même cluster vu depuis pve02" />
+
+## 5. Ajouter un stockage commun
+
+Pour redémarrer une VM ailleurs, son disque doit être lisible par tous les nœuds.
+
+<Aside title="À propos de cet essai">Ici, `pve01` joue aussi le rôle de `nas01`, faute de place. Chez vous, prenez une machine à part : si elle s'arrête, toutes les VM posées dessus s'arrêtent.</Aside>
+
+<Etapes>
+1. Ouvrez **Datacenter → Storage → Add → NFS**.
+
+   <Capture img="cluster/nfs-ajouter" alt="Menu Add avec NFS" clic={[23.6, 24.2]} />
+
+2. Donnez un nom, l'adresse du NAS et le dossier partagé. Gardez **Disk image**.
+
+   <Capture img="cluster/nfs-formulaire" alt="Formulaire NFS rempli" clic={[84.6, 94.6]} />
+
+3. Cliquez sur **Add**.
+
+   <Capture img="cluster/nfs-fin" alt="Dernière page de l'ajout NFS" clic={[84.6, 94.6]} />
+
+4. Le stockage apparaît avec **Shared** à **Yes**.
+
+   <Capture img="cluster/nfs-visible" alt="Stockage nas partagé" />
+</Etapes>
+
+## 6. Déplacer une VM allumée
+
+La VM `essai` a son disque sur `nas`.
+
+<Etapes>
+1. Ouvrez la VM et cliquez sur **Migrate**.
+
+   <Capture img="cluster/vm-essai" alt="VM essai sur pve01" clic={[77, 7.9]} />
+
+2. Choisissez le nœud d'arrivée, puis **Migrate**.
+
+   <Capture img="cluster/migrer" alt="Choix du nœud d'arrivée" clic={[70, 55.6]} />
+
+3. Attendez **TASK OK**.
+
+   <Capture img="cluster/migrer-ok" alt="Migration terminée" />
+
+4. La VM tourne maintenant sur `pve02`.
+
+   <Capture img="cluster/vm-sur-pve02" alt="VM essai sur pve02" />
+</Etapes>
+
+Mesuré ici, avec une VM de 256 Mo : 7 à 11 secondes par migration, et une pause de 40 à 99 millisecondes selon Proxmox. Sur deux migrations, 12 pings sur 385 se sont perdus, à dix pings par seconde.
+
+## 7. Haute disponibilité
+
+La haute disponibilité (**HA**) redémarre la VM sur un autre nœud quand le sien tombe. La VM redémarre : ce qui n'était pas enregistré est perdu.
+
+<Etapes>
+1. Ouvrez **Datacenter → HA**, puis **Add** sous **Resources**.
+
+   <Capture img="cluster/ha-vide" alt="Page HA sans ressource" clic={[41, 42.1]} />
+
+2. Choisissez la VM, laissez **started**, puis **Add**.
+
+   <Capture img="cluster/ha-ajouter" alt="Ajout de la VM 200 à la haute disponibilité" clic={[70, 62.6]} />
+
+3. La VM est surveillée.
+
+   <Capture img="cluster/ha-active" alt="VM 200 surveillée" />
+</Etapes>
+
+### Une vraie panne
+
+`pve02` a été coupé net, comme si on débranchait la prise.
+
+Au bout d'une demi-minute, il est signalé perdu.
+
+<Capture img="cluster/panne-detectee" alt="pve02 en croix rouge" />
+
+Après une minute environ, la VM passe à **fence**. Proxmox attend d'être sûr que l'ancien nœud est bien arrêté.
+
+<Capture img="cluster/panne-fence" alt="VM 200 à l'état fence" />
+
+La VM a été relancée sur `pve01` **2 minutes et 23 secondes** après la coupure. Ajoutez le temps de démarrage du système.
+
+<Capture img="cluster/vm-reprise" alt="VM 200 relancée sur pve01" />
+
+## 8. Si deux nœuds sur trois tombent
+
+Le dernier nœud n'a plus le quorum. **Quorate** passe à **No**.
+
+<Capture img="cluster/sans-quorum" alt="Cluster sans quorum, deux nœuds hors ligne" />
+
+La configuration est bloquée en lecture seule.
+
+<Capture img="cluster/lecture-seule" alt="Erreur Permission denied en modifiant une VM" />
+
+<Aside type="caution">Avec une VM en haute disponibilité, le nœud restant redémarre tout seul. Ici, c'est arrivé moins d'une minute après la perte du quorum, et la VM est restée éteinte. C'est voulu : Proxmox évite ainsi que la même VM tourne à deux endroits.</Aside>
+
+La bonne réponse est de rallumer un autre nœud. `pvecm expected 1` force le nœud seul à travailler. Ne l'utilisez que si les autres sont vraiment éteints : sinon, la même VM peut démarrer deux fois et abîmer son disque. Commande non testée ici.
+
+## 9. Sortir un nœud
+
+Non testé ici. D'après la documentation :
+
+<Etapes>
+1. Déplacez ses VM et retirez-les de ses réplications.
+2. Éteignez le nœud. Il ne doit **plus jamais** être rallumé tel quel sur ce réseau.
+3. Depuis un autre nœud, retirez-le :
+
+   ```bash
+   pvecm delnode pve03
+   ```
+</Etapes>
+
+Pour le réutiliser, réinstallez-le entièrement. Avec le même nom, retirez d'abord l'ancien du cluster.
+
+## Et Ceph ?
+
+Ceph répartit les disques des VM sur les nœuds eux-mêmes, sans NAS. Il demande au moins trois nœuds, des disques dédiés et un réseau rapide. Non testé ici.
+
+## Votre propre nom (FQDN)
+
+Chaque nœud a son nom complet, comme `pve01.exemple.fr`. Choisissez-le avant de créer le cluster : voir [Votre nom](/commencer/fqdn/). Le certificat se règle nœud par nœud, comme dans [la fiche Proxmox](/proxmox/installation/).
+
+## Si ça ne marche pas
+
+- **La fenêtre de jonction reste figée** : rechargez la page et reconnectez-vous.
+- **Le nœud refuse de rejoindre** : il contient déjà des VM, ou son nom existe déjà dans le cluster.
+- **401 No ticket** : reconnectez-vous à la page du nœud, puis recommencez.
+- **Le dossier NFS n'est pas accepté** : vérifiez que le NAS autorise l'adresse des trois nœuds.
+- **Permission denied en modifiant une VM** : le quorum est perdu, rallumez un nœud.
