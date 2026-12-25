@@ -1,0 +1,568 @@
+---
+title: Son propre GitHub (Forgejo)
+description: Héberger son code et ses scripts chez soi, avec tickets, demandes d'ajout et tests automatiques.
+---
+import { Fiche, Capture, Schema, Etapes, Aside, Tabs, TabItem } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Forgejo 15 LTS, Runner 13" niveau={2} vm="1 cœur, 512 Mo de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Installation Docker','https://forgejo.org/docs/latest/admin/installation/docker/'],['Exécuteur Actions','https://forgejo.org/docs/latest/admin/actions/installation/docker/'],['Mise à jour','https://forgejo.org/docs/latest/admin/upgrade/']]} />
+
+Forgejo garde vos projets Git chez vous : fichiers, historique, tickets et relecture du code. Il est libre et ressemble beaucoup à GitHub. C'est l'endroit idéal pour vos scripts et vos fichiers `compose.yaml`.
+
+<Schema titre="Deux portes, un même dépôt" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',s:'port 3002',k:'poste'},
+  {id:'g',c:0,l:1,t:'Commande git',s:'SSH, port 2222',k:'poste'},
+  {id:'f',c:1,l:0,t:'Forgejo',s:'dépôts et tickets'},
+  {id:'r',c:2,l:0,t:'Exécuteur',s:'tests automatiques',k:'service'},
+  {id:'d',c:1,l:1,t:'/opt/forgejo/data',s:'tout est ici',k:'stock'},
+]} liens={[['n','f'],['g','f'],['r','f','cherche du travail'],['f','d']]} />
+
+## 1. Installer
+
+```bash
+sudo mkdir -p /opt/forgejo && cd /opt/forgejo
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/forgejo/compose.yaml"
+services:
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:15.0.15
+    restart: unless-stopped
+    environment:
+      USER_UID: 1000
+      USER_GID: 1000
+      FORGEJO__server__DOMAIN: 10.10.10.30
+      FORGEJO__server__SSH_DOMAIN: 10.10.10.30
+      FORGEJO__server__ROOT_URL: http://10.10.10.30:3002/
+      FORGEJO__server__SSH_PORT: 2222
+    ports:
+      - "3002:3000"
+      - "2222:22"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+```
+
+<Capture img="forgejo/fj01" alt="Fichier Compose de Forgejo" />
+
+Le port 22 du serveur sert déjà à l'administrer : Git passe donc par le **2222**.
+
+```bash
+sudo docker compose up -d && sudo docker compose ps
+```
+
+<Capture img="forgejo/fj02" alt="Forgejo démarré" />
+
+La version 15 est une **LTS** : elle reçoit des correctifs pendant un an et trois mois. Les autres ne sont suivies que trois mois.
+
+## 2. L'assistant
+
+<Etapes>
+1. Ouvrez tout de suite `http://10.10.10.30:3002` : la première personne qui passe devient administratrice. Gardez **SQLite3**, donnez un titre au site.
+
+   <Capture img="forgejo/fj03" alt="Titre du site" clic={[56.9, 50]} />
+
+2. Plus bas, laissez **Désactiver la création de compte** coché. Sinon, n'importe qui peut s'inscrire.
+
+   <Capture img="forgejo/fj04" alt="Inscriptions fermées" clic={[37.8, 50]} />
+
+3. Dépliez **Paramètres de compte administrateur**, remplissez les quatre champs, puis **Installer Forgejo**. Le nom `admin` est réservé : prenez-en un autre.
+
+   <Capture img="forgejo/fj05" alt="Compte administrateur" clic={[49.9, 78.5]} />
+
+4. Après quelques secondes, vous êtes connecté.
+
+   <Capture img="forgejo/fj06" alt="Accueil de Forgejo" />
+</Etapes>
+
+### Vérifier que les inscriptions sont fermées
+
+Dans une fenêtre privée, ouvrez `http://10.10.10.30:3002/user/sign_up` :
+
+<Capture img="forgejo/fj07" alt="Inscription refusée" />
+
+### Ajouter quelqu'un
+
+En haut à droite, votre avatar, puis **Administration du site → Identité et accès → Comptes utilisateurs → Créer un compte**. La personne changera son mot de passe à la première connexion.
+
+<Capture img="forgejo/fj08" alt="Création du compte d'alice" clic={[29.4, 64.7]} />
+
+## 3. Un premier dépôt
+
+<Etapes>
+1. Le **+** en haut à droite, puis **Nouveau dépôt**.
+
+   <Capture img="forgejo/fj09" alt="Menu Nouveau dépôt" clic={[86.8, 8.5]} />
+
+2. Un nom et une description. Cochez **Rendre le dépôt privé** tant que vous ne voulez pas le montrer. Laissez **Initialiser le dépôt** décoché : on enverra les fichiers depuis le PC.
+
+   <Capture img="forgejo/fj10" alt="Réglages du dépôt" clic={[25.3, 81.1]} />
+</Etapes>
+
+## 4. Ajouter sa clé SSH
+
+Avec une clé, plus de mot de passe à taper. Sur votre PC Linux :
+
+```bash
+sudo apt install -y git
+ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub
+```
+
+<Capture img="forgejo/fj11" alt="Clé créée, partie publique affichée" />
+
+Une phrase secrète protège la clé si on vous vole le PC. Ici, elle est vide pour le test. Copiez la ligne qui commence par `ssh-ed25519`. L'autre fichier, sans `.pub`, ne quitte jamais votre PC.
+
+<Etapes>
+1. Votre avatar, **Configuration → Clés SSH / GPG → Ajouter une clé**. Collez la ligne et validez.
+
+   <Capture img="forgejo/fj12" alt="Clé publique collée" clic={[92.3, 68.9]} />
+
+2. La clé apparaît avec son empreinte.
+
+   <Capture img="forgejo/fj13" alt="Clé ajoutée" />
+
+3. Testez depuis le PC. Forgejo vous salue par votre nom.
+
+   ```bash
+   ssh -T -p 2222 git@10.10.10.30
+   ```
+
+   <Capture img="forgejo/fj15" alt="Connexion SSH acceptée" />
+</Etapes>
+
+Avant de répondre `yes`, comparez l'empreinte avec celle lue sur le serveur :
+
+```bash
+sudo docker compose -f /opt/forgejo/compose.yaml exec forgejo ssh-keygen -lf /data/ssh/ssh_host_ed25519_key.pub
+```
+
+<Capture img="forgejo/fj15b" alt="Empreinte du serveur" />
+
+## 5. Envoyer ses fichiers
+
+La page du dépôt vide donne l'adresse. Cliquez sur **SSH** pour l'avoir au bon format.
+
+<Capture img="forgejo/fj14" alt="Adresse SSH du dépôt" clic={[31, 33.2]} />
+
+<Tabs syncKey="systeme">
+<TabItem label="Linux">
+```bash
+git config --global user.name "adminlab"
+git config --global user.email "adminlab@exemple.fr"
+mkdir notes-lab && cd notes-lab
+git init -b main
+echo "# Notes du labo" > README.md
+git add README.md
+git commit -m "Premier envoi"
+git remote add origin ssh://git@10.10.10.30:2222/adminlab/notes-lab.git
+git push -u origin main
+```
+
+<Capture img="forgejo/fj16" alt="Premier envoi réussi" />
+</TabItem>
+<TabItem label="Windows">
+Installez [Git pour Windows](https://git-scm.com/download/win), puis dans PowerShell :
+
+```powershell
+ssh-keygen -t ed25519
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub
+git config --global user.name "adminlab"
+git config --global user.email "adminlab@exemple.fr"
+git clone ssh://git@10.10.10.30:2222/adminlab/notes-lab.git
+```
+
+Ajoutez la clé affichée comme à l'étape 4. Dans le dossier cloné, `git add`, `git commit` et `git push` sont les mêmes que sous Linux.
+
+<Aside type="note">Cette partie Windows n'a pas été testée ici.</Aside>
+</TabItem>
+</Tabs>
+
+Rechargez la page : le fichier est là.
+
+<Capture img="forgejo/fj17" alt="Dépôt avec son premier fichier" />
+
+## 6. Copier un dépôt public
+
+Un **miroir** suit un projet hébergé ailleurs. S'il disparaît d'Internet, vous gardez votre copie.
+
+<Etapes>
+1. **+ → Nouvelle migration**, puis **Git**.
+
+   <Capture img="forgejo/fj18" alt="Choix de la source" clic={[13.8, 32.4]} />
+
+2. Collez l'adresse, cochez **Rendre ce dépôt miroir**, puis **Migrer le dépôt**. Sans la case, la copie ne se met plus à jour.
+
+   <Capture img="forgejo/fj19" alt="Miroir d'un dépôt GitHub" clic={[46.1, 92.6]} />
+
+3. La page indique la source et l'heure de la dernière copie.
+
+   <Capture img="forgejo/fj20" alt="Dépôt en miroir" />
+
+4. Dans **Paramètres → Dépôt**, la partie **Réglages miroir** change la fréquence, 8 heures au départ. **Synchroniser maintenant** force une mise à jour.
+
+   <Capture img="forgejo/fj21" alt="Fréquence du miroir" />
+</Etapes>
+
+## 7. Tickets et demandes d'ajout
+
+Un **ticket** note un travail à faire. Une **demande d'ajout** (*pull request* sur GitHub) propose une modification, à relire avant de la fusionner.
+
+<Etapes>
+1. Pour travailler à plusieurs : **Paramètres → Collaborateurs**, cherchez le compte, puis **Ajouter un collaborateur**.
+
+   <Capture img="forgejo/fj22" alt="Ajout d'alice" clic={[46.3, 29.3]} />
+
+2. Elle reçoit le droit d'écriture. La liste à droite permet de le réduire à la lecture.
+
+   <Capture img="forgejo/fj23" alt="Collaboratrice ajoutée" />
+
+3. **Tickets → Nouveau ticket** : un titre et une description. `- [ ]` crée une case à cocher.
+
+   <Capture img="forgejo/fj24" alt="Rédaction d'un ticket" clic={[66.4, 60.4]} />
+
+4. Le ticket reçoit un numéro, ici `#1`.
+
+   <Capture img="forgejo/fj25" alt="Ticket ouvert" />
+
+5. Sur le PC, travaillez dans une **branche** : `main` ne bouge pas pendant ce temps.
+
+   ```bash
+   git switch -c adresses
+   echo "- docker01 : 10.10.10.30" >> README.md
+   git commit -am "Ajoute les adresses"
+   git push -u origin adresses
+   ```
+
+   <Capture img="forgejo/fj26" alt="Branche envoyée" />
+
+6. La page du dépôt propose **Nouvelle demande d'ajout**.
+
+   <Capture img="forgejo/fj27" alt="Branche détectée" clic={[87.9, 40.2]} />
+
+7. Dans la description, `closes #1` fermera le ticket tout seul. Puis **Créer une demande d'ajout**.
+
+   <Capture img="forgejo/fj28" alt="Demande liée au ticket" clic={[63.3, 81.5]} />
+
+8. L'onglet **Fichiers modifiés** montre chaque ligne changée : vert pour l'ajout, rouge pour le retrait.
+
+   <Capture img="forgejo/fj30" alt="Relecture des modifications" />
+
+9. Si tout va bien, revenez dans **Discussion** : **Créer une révision de fusion**, et confirmez.
+
+   <Capture img="forgejo/fj31" alt="Fusion de la branche" clic={[17.4, 50]} />
+
+10. La demande est fusionnée.
+
+    <Capture img="forgejo/fj33" alt="Demande fusionnée" />
+
+11. Le ticket s'est fermé en même temps.
+
+    <Capture img="forgejo/fj34" alt="Ticket fermé" />
+</Etapes>
+
+## 8. Tests automatiques (Actions)
+
+À chaque envoi, Forgejo peut lancer des commandes : vérifier un fichier, compiler, publier. C'est un programme séparé, l'**exécuteur**, qui les lance.
+
+<Aside type="danger" title="Lisez avant d'installer">Un exécuteur lance le code écrit dans vos dépôts. **Toute personne qui peut y écrire peut donc lancer des commandes sur ce serveur.** De plus, il a besoin ici d'un conteneur `privileged`, qui peut sortir de son isolement. Seul chez vous, le risque est acceptable. Avec d'autres personnes, mettez-le dans une VM à part, sans rien d'important dedans.</Aside>
+
+<Etapes>
+1. Votre avatar, **Configuration → Actions → Exécuteurs → Créer un nouvel exécuteur**. Créé ici, il ne sert que **vos** dépôts. Celui de l'administration servirait ceux de tout le monde.
+
+   <Capture img="forgejo/fj35" alt="Liste des exécuteurs" clic={[90, 10.8]} />
+
+2. Donnez-lui un nom, puis **Créer**.
+
+   <Capture img="forgejo/fj36" alt="Nom de l'exécuteur" clic={[26.5, 55.8]} />
+
+3. Gardez cette page ouverte : le jeton ne sera plus affiché. C'est un secret ; celui-ci était jetable.
+
+   <Capture img="forgejo/fj37" alt="Identifiant et jeton" />
+
+4. Sur le serveur, préparez le dossier et le premier fichier.
+
+   ```bash
+   sudo mkdir -p /opt/forgejo-runner/data && cd /opt/forgejo-runner
+   sudo nano compose.yaml
+   ```
+
+   ```yaml title="/opt/forgejo-runner/compose.yaml"
+   services:
+     docker:
+       image: docker:29-dind
+       restart: unless-stopped
+       privileged: true
+       command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+       volumes:
+         - images:/var/lib/docker
+
+     runner:
+       image: data.forgejo.org/forgejo/runner:13
+       restart: unless-stopped
+       depends_on: [docker]
+       environment:
+         DOCKER_HOST: tcp://docker:2375
+       volumes:
+         - ./data:/data
+       command: forgejo-runner daemon --config config.yml
+
+   volumes:
+     images:
+   ```
+
+   <Capture img="forgejo/fj38" alt="Fichier Compose de l'exécuteur" />
+
+5. Le second fichier contient l'étiquette `docker` et les trois valeurs de la page web.
+
+   ```bash
+   sudo nano data/config.yml
+   ```
+
+   ```yaml title="/opt/forgejo-runner/data/config.yml"
+   runner:
+     capacity: 1
+     labels:
+       - docker:docker://data.forgejo.org/oci/node:24-trixie
+
+   server:
+     connections:
+       forgejo:
+         url: http://10.10.10.30:3002/
+         uuid: VOTRE_UUID
+         token: VOTRE_JETON
+   ```
+
+   <Capture img="forgejo/fj39" alt="Configuration de l'exécuteur" />
+
+6. Donnez le dossier au bon compte et démarrez. Une erreur ou deux au début sont normales : l'exécuteur attend que Docker soit prêt. La ligne à voir est **declared successfully**.
+
+   ```bash
+   sudo chown -R 1000:1000 data && sudo chmod 600 data/config.yml
+   sudo docker compose up -d
+   sudo docker compose logs runner --tail 5
+   ```
+
+   <Capture img="forgejo/fj40" alt="Exécuteur connecté" />
+
+7. Dans Forgejo, le point est vert. **Inactif** veut dire qu'il attend du travail.
+
+   <Capture img="forgejo/fj41" alt="Exécuteur prêt" />
+</Etapes>
+
+### Un premier test
+
+<Etapes>
+1. Sur le PC, revenez sur `main` et créez le fichier.
+
+   ```bash
+   cd ~/notes-lab && git switch main && git pull
+   mkdir -p .forgejo/workflows
+   nano .forgejo/workflows/controle.yml
+   ```
+
+   ```yaml title=".forgejo/workflows/controle.yml"
+   on: [push]
+
+   jobs:
+     controle:
+       runs-on: docker
+       steps:
+         - uses: actions/checkout@v7
+         - name: Le README contient docker01
+           run: grep docker01 README.md
+   ```
+
+   <Capture img="forgejo/fj42" alt="Fichier de test" />
+
+2. Envoyez-le.
+
+   ```bash
+   git add .forgejo
+   git commit -m "Controle automatique"
+   git push
+   ```
+
+   <Capture img="forgejo/fj43" alt="Envoi du test" />
+
+3. L'onglet **Actions** montre le résultat. Le premier passage a pris 32 secondes, le temps de télécharger l'image ; les suivants, 2 secondes.
+
+   <Capture img="forgejo/fj44" alt="Test réussi" />
+
+4. Un clic donne le détail de chaque étape.
+
+   <Capture img="forgejo/fj45" alt="Détail du test" />
+</Etapes>
+
+## 9. Votre propre nom (FQDN)
+
+But : ouvrir `https://git.exemple.fr`, et utiliser le même nom avec Git. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Changez les trois adresses et reliez Forgejo au réseau du [reverse proxy](/services/reverse-proxy/) :
+
+```yaml title="/opt/forgejo/compose.yaml"
+services:
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:15.0.15
+    restart: unless-stopped
+    environment:
+      USER_UID: 1000
+      USER_GID: 1000
+      FORGEJO__server__DOMAIN: git.exemple.fr
+      FORGEJO__server__SSH_DOMAIN: git.exemple.fr
+      FORGEJO__server__ROOT_URL: https://git.exemple.fr/
+      FORGEJO__server__SSH_PORT: 2222
+    ports:
+      - "3002:3000"
+      - "2222:22"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+<Capture img="forgejo/fj46" alt="Compose avec le nom et le réseau du proxy" />
+
+<Etapes>
+1. Relancez avec `sudo docker compose up -d`. Dans Nginx Proxy Manager, ajoutez `git.exemple.fr` vers `http`, `forgejo`, port `3000`.
+
+   <Capture img="forgejo/fj-npm-npm" alt="Hôte proxy pour Forgejo" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : le certificat et **Forcer SSL**.
+
+   <Capture img="forgejo/fj-npm-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+
+3. Ouvrez `https://git.exemple.fr` et reconnectez-vous.
+
+   <Capture img="forgejo/fj47" alt="Connexion par le nom" />
+
+4. Les adresses affichées ont changé toutes seules.
+
+   <Capture img="forgejo/fj48" alt="Nouvelle adresse SSH" clic={[65.1, 32.6]} />
+</Etapes>
+
+### Git en SSH avec le nom
+
+Le SSH ne passe **pas** par le reverse proxy : il va droit au port 2222 de `docker01`. Cela marche parce que `git.exemple.fr` mène à cette même machine. Changez l'adresse dans vos dossiers existants :
+
+```bash
+git remote set-url origin ssh://git@git.exemple.fr:2222/adminlab/notes-lab.git
+git push
+```
+
+<Capture img="forgejo/fj49" alt="Envoi par le nom" />
+
+Pour y accéder de l'extérieur, passez plutôt par un [VPN](/pare-feu/wireguard/) que d'ouvrir le port 2222.
+
+### Git en HTTPS
+
+Utile quand le SSH est bloqué. Git demande alors un **jeton**, à la place du mot de passe.
+
+<Etapes>
+1. **Configuration → Applications → Nouveau jeton d'accès**.
+
+   <Capture img="forgejo/fj50" alt="Jetons d'accès" clic={[90.8, 10.8]} />
+
+2. Un nom, et les dépôts autorisés.
+
+   <Capture img="forgejo/fj51" alt="Nom et portée du jeton" />
+
+3. Plus bas, `repository` en **Lecture et écriture** suffit. Puis **Générer un jeton**, et copiez-le.
+
+   <Capture img="forgejo/fj52" alt="Droits du jeton" clic={[29.5, 97.6]} />
+
+4. Clonez, et collez le jeton quand Git demande le mot de passe. Rien ne s'affiche pendant la saisie.
+
+   ```bash
+   git clone https://git.exemple.fr/adminlab/notes-lab.git copie
+   ```
+
+   <Capture img="forgejo/fj54" alt="Clone en HTTPS" />
+</Etapes>
+
+Les deux premières commandes de l'image ne servent qu'avec un certificat fait maison : elles apprennent au PC à lui faire confiance.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici. Gardez le port 3002 si vous avez un exécuteur : il s'en sert, et reste ainsi indépendant du certificat.</Aside>
+
+## 10. Sauvegarder
+
+Dépôts, tickets, comptes et clés : tout est dans `data`. On arrête Forgejo quelques secondes pour que la copie soit cohérente.
+
+```bash
+cd /opt/forgejo
+sudo install -d -m 700 /var/backups/forgejo
+sudo docker compose stop
+sudo tar czf /var/backups/forgejo/forgejo-$(date +%F).tar.gz compose.yaml data
+sudo docker compose start
+sudo ls -lh /var/backups/forgejo
+```
+
+<Capture img="forgejo/fj55" alt="Sauvegarde créée" />
+
+Copiez ensuite l'archive sur une autre machine : une copie qui reste sur le même disque disparaît avec lui.
+
+### Restaurer
+
+Pour l'essai, nous avons supprimé le dépôt `notes-lab`. Il ne reste que le miroir :
+
+<Capture img="forgejo/fj56" alt="Le dépôt a disparu" />
+
+Mettez le dossier abîmé de côté, puis remettez la copie. Adaptez la date à votre archive.
+
+```bash
+cd /opt/forgejo
+sudo docker compose down
+sudo mv data data.avant
+sudo tar xzf /var/backups/forgejo/forgejo-$(date +%F).tar.gz
+sudo docker compose up -d
+```
+
+<Capture img="forgejo/fj57" alt="Archive remise en place" />
+
+Le dépôt revient avec ses tickets, ses clés et ses tests. Un `git push` marche aussitôt.
+
+<Capture img="forgejo/fj58" alt="Dépôt retrouvé" />
+
+Quand tout est vérifié, supprimez `data.avant`.
+
+## 11. Mettre à jour
+
+**Sauvegardez d'abord** : on ne peut pas revenir à une version plus ancienne sans la sauvegarde.
+
+- **Dernier chiffre** (15.0.15 vers 15.0.16) : des correctifs, à faire sans attendre.
+- **Premier chiffre** (15 vers 17) : lisez les [notes de version](https://forgejo.org/docs/latest/admin/upgrade/) avant. Rien ne presse tant que la LTS est suivie.
+
+Voici le plus gros des deux, de 15 à 17 :
+
+```bash
+cd /opt/forgejo
+sudo sed -i 's/forgejo:15.0.15/forgejo:17.0.5/' compose.yaml
+sudo docker compose pull
+sudo docker compose up -d
+sudo docker compose exec -u git forgejo forgejo --version
+```
+
+<Capture img="forgejo/fj59" alt="Passage de la version 15 à la 17" />
+
+La base se convertit au démarrage. Le numéro en bas de page confirme la version :
+
+<Capture img="forgejo/fj60" alt="Forgejo 17" />
+
+## Si ça ne marche pas
+
+- **« Permission denied (publickey) ».** La clé n'est pas dans votre compte, ou le port manque : l'adresse doit contenir `:2222`. L'utilisateur est toujours `git`, jamais votre nom.
+- **« Connection refused » sur 2222.** Vérifiez avec `sudo docker compose ps`. Si vous venez de démarrer Forgejo, attendez dix secondes.
+- **« REMOTE HOST IDENTIFICATION HAS CHANGED ».** Normal si vous avez réinstallé sans restaurer `data`. Sinon, méfiance. Pour oublier l'ancienne clé : `ssh-keygen -R "[10.10.10.30]:2222"`.
+- **Les adresses affichées sont mauvaises.** Corrigez `ROOT_URL` et `SSH_DOMAIN` dans `compose.yaml`, puis `sudo docker compose up -d`.
+- **Un test reste en attente.** Le mot après `runs-on:` doit être une étiquette de l'exécuteur, ici `docker`. Lisez aussi `sudo docker compose logs runner` dans `/opt/forgejo-runner`.
+- **Mot de passe oublié.** Changez-le depuis le serveur, dans `/opt/forgejo` :
+
+  ```bash
+  sudo docker compose exec -u git forgejo forgejo admin user change-password --username alice --password 'Un-nouveau-2026'
+  ```

@@ -1,0 +1,471 @@
+---
+title: Courbes et alertes (Grafana et Prometheus)
+description: Voir la charge de vos serveurs et de vos conteneurs en direct, garder l'historique et être prévenu par e-mail.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Grafana 13.4, Prometheus 3.17" niveau={2} vm="2 cœurs, 1,5 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Prometheus','https://prometheus.io/docs/introduction/overview/'],['Grafana','https://grafana.com/docs/grafana/latest/'],['Requêtes PromQL','https://prometheus.io/docs/prometheus/latest/querying/basics/']]} />
+
+**Prometheus** relève des mesures toutes les 30 secondes et les garde. **Grafana** les dessine et envoie les alertes. Les deux sont libres et marchent sans compte en ligne.
+
+<Schema titre="Prometheus relève, Grafana affiche" noeuds={[
+  {id:'n',c:0,l:0,t:'node_exporter',s:'la machine, port 9100',k:'service'},
+  {id:'c',c:0,l:1,t:'cAdvisor',s:'les conteneurs',k:'service'},
+  {id:'p',c:1,l:0,t:'Prometheus',s:'garde 90 jours',k:'stock'},
+  {id:'g',c:2,l:0,t:'Grafana',s:'port 3000'},
+  {id:'m',c:2,l:1,t:'Votre boîte e-mail',s:'alertes',k:'externe'},
+]} liens={[['p','n','relève'],['p','c','relève'],['g','p','demande'],['g','m']]} />
+
+## Lequel choisir ?
+
+| | [Uptime Kuma](/services/supervision/) | [Zabbix](/services/zabbix/) | Grafana et Prometheus |
+|---|---|---|---|
+| Question | Est-ce que ça marche ? | Tout mon parc va-t-il bien ? | Pourquoi est-ce lent, et depuis quand ? |
+| Réglage | Quelques clics | Modèles prêts à l'emploi | Tableaux à importer ou à dessiner |
+| Point fort | Très simple | Windows, réseau, inventaire | Belles courbes, conteneurs |
+| Point faible | Pas de mesures fines | Long à maîtriser | Requêtes à apprendre |
+
+On peut en utiliser deux : Uptime Kuma pour savoir **si** ça marche, Grafana pour comprendre **pourquoi**.
+
+## 1. Mesurer la machine
+
+Sur `docker01`, puis sur chaque serveur Debian ou Ubuntu à suivre :
+
+```bash
+sudo apt install -y --no-install-recommends prometheus-node-exporter
+curl -s http://10.10.10.30:9100/metrics | grep ^node_load
+```
+
+<Capture img="grafana/gr01" alt="Mesures disponibles sur le port 9100" />
+
+`--no-install-recommends` évite une série d'outils inutiles dans une VM. Ces mesures se lisent **sans mot de passe** : sur les autres machines, ouvrez le port seulement pour `docker01`.
+
+```bash
+sudo ufw allow from 10.10.10.30 to any port 9100 proto tcp
+```
+
+## 2. Installer
+
+```bash
+sudo mkdir -p /opt/grafana/data/{grafana,prometheus} && cd /opt/grafana
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/grafana/compose.yaml"
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=10GB
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./data/prometheus:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_MDP}
+      GF_USERS_DEFAULT_LANGUAGE: fr-FR
+    volumes:
+      - ./data/grafana:/var/lib/grafana
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    restart: unless-stopped
+    command: ["--docker_only=true", "--housekeeping_interval=30s"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+```
+
+<Capture img="grafana/gr02" alt="Fichier Compose" />
+
+Prometheus et cAdvisor n'ont pas de `ports:`. Ils n'ont pas de mot de passe non plus : seul Grafana leur parle, dans le réseau Docker.
+
+La liste des machines va dans un second fichier :
+
+```bash
+sudo nano prometheus.yml
+```
+
+```yaml title="/opt/grafana/prometheus.yml"
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: linux
+    static_configs:
+      - targets: ["10.10.10.30:9100"]
+        labels:
+          machine: docker01
+
+  - job_name: conteneurs
+    static_configs:
+      - targets: ["cadvisor:8080"]
+```
+
+<Capture img="grafana/gr03" alt="Machines à relever" />
+
+Donnez les dossiers aux bons comptes, créez le mot de passe et démarrez :
+
+```bash
+sudo chown 472:0 data/grafana && sudo chown 65534:65534 data/prometheus
+echo "GRAFANA_MDP=$(openssl rand -hex 12)" | sudo tee .env > /dev/null
+sudo chmod 600 .env
+sudo docker compose up -d
+sudo docker compose ps --format "table {{.Name}}\t{{.Status}}"
+```
+
+<Capture img="grafana/gr04" alt="Trois conteneurs démarrés" />
+
+### Ajouter une machine
+
+Dans `prometheus.yml`, ajoutez un bloc sous le premier `targets`, au même niveau, puis relancez avec `sudo docker compose restart prometheus` :
+
+```yaml
+      - targets: ["10.10.10.20:9100"]
+        labels:
+          machine: web01
+```
+
+## 3. Première connexion
+
+<Etapes>
+1. Lisez le mot de passe créé.
+
+   ```bash
+   sudo cat .env
+   ```
+
+   <Capture img="grafana/gr05" alt="Mot de passe de Grafana" />
+
+2. Ouvrez `http://10.10.10.30:3000`. L'identifiant est `admin`.
+
+   <Capture img="grafana/gr06" alt="Connexion à Grafana" clic={[50, 64.6]} />
+
+3. L'accueil est vide : il manque la source des mesures.
+
+   <Capture img="grafana/gr07" alt="Accueil de Grafana" />
+</Etapes>
+
+## 4. Relier Prometheus
+
+<Etapes>
+1. **Connexions → Sources de données → Ajouter**, puis **Prometheus**.
+
+   <Capture img="grafana/gr08" alt="Choix de Prometheus" clic={[39.3, 33.6]} />
+
+2. Dans **Prometheus server URL**, tapez `http://prometheus:9090`. C'est le nom du conteneur, pas `localhost`.
+
+   <Capture img="grafana/gr09" alt="Adresse de Prometheus" />
+
+3. Tout en bas, **Enregistrer et tester**. Le cadre vert confirme.
+
+   <Capture img="grafana/gr10" alt="Source reliée" clic={[61.5, 98]} />
+</Etapes>
+
+## 5. Un tableau de bord tout prêt
+
+Le site de Grafana en propose des milliers. Le numéro **1860** montre tout d'un serveur Linux.
+
+<Etapes>
+1. **Tableaux de bord → Nouveau → Importer**. Tapez `1860`, puis **Charger**.
+
+   <Capture img="grafana/gr11" alt="Numéro du tableau de bord" clic={[71.3, 47.9]} />
+
+2. Vérifiez le nom, puis **Import**.
+
+   <Capture img="grafana/gr12" alt="Importation" clic={[30.2, 81.6]} />
+
+3. Processeur, mémoire, disque et réseau s'affichent. En haut, **Nodename** change de machine et l'horloge change la période.
+
+   <Capture img="grafana/gr13" alt="Tableau de bord de docker01" />
+</Etapes>
+
+## 6. Comprendre les requêtes
+
+Ouvrez **Explorer** et passez de **Builder** à **Code**.
+
+<Capture img="grafana/gr14" alt="Passage en mode Code" clic={[96, 21.6]} />
+
+**Qui répond ?** `1` veut dire oui, `0` non.
+
+```text
+up
+```
+
+<Capture img="grafana/gr15" alt="Les deux sources répondent" />
+
+**Processeur utilisé, en %.** Prometheus compte les secondes passées à ne rien faire (`idle`). `rate(…[5m])` en fait une vitesse sur 5 minutes, `avg` fait la moyenne des cœurs, et on retire le tout de 100.
+
+```text
+100 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100
+```
+
+<Capture img="grafana/gr16" alt="Charge du processeur" />
+
+**Mémoire par conteneur.** Les accolades filtrent, `sum by (name)` regroupe par nom.
+
+```text
+sum by (name) (container_memory_working_set_bytes{name!=""})
+```
+
+<Capture img="grafana/gr17" alt="Mémoire de chaque conteneur" />
+
+Trois autres, testées aussi :
+
+| But | Requête |
+|---|---|
+| Mémoire utilisée, en % | `100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)` |
+| Disque utilisé, en % | `100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})` |
+| Disque plein dans 7 jours, à ce rythme ? | `predict_linear(node_filesystem_avail_bytes{mountpoint="/"}[6h], 7*24*3600) < 0` |
+
+La dernière ne répond que si le disque va se remplir. Attendez une journée de mesures avant de la croire.
+
+## 7. Votre propre tableau de bord
+
+<Etapes>
+1. **Tableaux de bord → Nouveau → Nouveau tableau de bord**, puis cliquez sur la case **Panneau**.
+
+   <Capture img="grafana/gr18" alt="Ajout d'un panneau" clic={[86, 35.1]} />
+
+2. À droite, donnez-lui un titre. Puis **Configurer la visualisation**.
+
+   <Capture img="grafana/gr19" alt="Titre du panneau" clic={[38, 33.6]} />
+
+3. En bas, passez en **Code**, collez la requête du processeur, puis **Exécuter les requêtes**. À droite, choisissez une courbe parmi les suggestions.
+
+   <Capture img="grafana/gr20" alt="Requête et choix de la courbe" clic={[86, 62.5]} />
+
+4. Plus bas à droite, **Options standard → Unité → Divers → Pourcentage (0-100)**. Puis **Retour**.
+
+   <Capture img="grafana/gr21" alt="Choix de l'unité" clic={[95, 81]} />
+
+5. Recommencez avec le bouton bleu **+** pour la mémoire des conteneurs, en unité **Données → octets (IEC)**. Puis **Enregistrer**.
+
+   <Capture img="grafana/gr22" alt="Deux panneaux" clic={[94.9, 10]} />
+
+6. Donnez un nom au tableau.
+
+   <Capture img="grafana/gr23" alt="Enregistrement" clic={[55.5, 48.6]} />
+
+7. Il est prêt. L'étoile à côté du nom le met en favori.
+
+   <Capture img="grafana/gr24" alt="Tableau de bord terminé" />
+</Etapes>
+
+## 8. Être prévenu par e-mail
+
+### Donner un serveur d'envoi
+
+Ajoutez les trois lignes `GF_SMTP` au service `grafana`. Ici, une boîte de test locale, **Mailpit**, reçoit tout sans rien envoyer sur Internet :
+
+```yaml title="/opt/grafana/compose.yaml"
+  grafana:
+    environment:
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: courriel:1025
+      GF_SMTP_FROM_ADDRESS: grafana@exemple.fr
+
+  courriel:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+```
+
+<Capture img="grafana/gr25" alt="Serveur d'envoi et boîte de test" />
+
+Relancez avec `sudo docker compose up -d`. Les messages se lisent sur `http://10.10.10.30:8025`.
+
+Pour de vrais e-mails, retirez le service `courriel`, puis mettez l'adresse de votre fournisseur, en général avec le port `587`, et vos identifiants. Le mot de passe va dans `.env`. Cette variante n'a pas été testée ici.
+
+```yaml
+      GF_SMTP_HOST: smtp.exemple.fr:587
+      GF_SMTP_USER: grafana@exemple.fr
+      GF_SMTP_PASSWORD: ${SMTP_MDP}
+```
+
+### Dire à qui écrire
+
+<Etapes>
+1. **Alerte → Configuration des notifications → Nouveau point de contact**.
+
+   <Capture img="grafana/gr26" alt="Points de contact" clic={[77.2, 32]} />
+
+2. Un nom, l'intégration **Email** et votre adresse. Cliquez sur **Test**.
+
+   <Capture img="grafana/gr27" alt="Adresse du destinataire" clic={[73.2, 51]} />
+
+3. **Envoyer une notification de test** : le cadre vert confirme. Fermez, puis **Enregistrer le point de contact**.
+
+   <Capture img="grafana/gr28" alt="Message de test envoyé" clic={[68, 42]} />
+</Etapes>
+
+### Créer l'alerte
+
+<Etapes>
+1. **Alerte → Règles d'alerte → Nouvelle règle d'alerte**. Nom : `Machine injoignable`. Requête : `up`. Condition : **IS BELOW** `1`. Le bouton **Aperçu** montre l'état de chaque machine.
+
+   <Capture img="grafana/gr29" alt="Condition de l'alerte" clic={[19.3, 76.1]} />
+
+2. Créez un dossier, par exemple `Serveurs`, puis un **Nouveau groupe d'évaluation** qui vérifie toutes les minutes.
+
+   <Capture img="grafana/gr31" alt="Groupe d'évaluation" clic={[66.9, 52.1]} />
+
+3. Laissez **1m** dans **Période en attente** : une coupure de quelques secondes ne réveillera personne.
+
+   <Capture img="grafana/gr30" alt="Dossier, groupe et attente" />
+
+4. Choisissez votre point de contact. Dans **Summary**, écrivez le message ; `{{ $labels.instance }}` sera remplacé par l'adresse de la machine.
+
+   <Capture img="grafana/gr32" alt="Destinataire et message" />
+
+5. **Enregistrer**, tout en bas.
+
+   <Capture img="grafana/gr33" alt="Enregistrement de la règle" clic={[6.4, 94]} />
+</Etapes>
+
+### Vérifier avec une vraie panne
+
+```bash
+sudo systemctl stop prometheus-node-exporter
+```
+
+<Etapes>
+1. Deux minutes plus tard, la règle passe à **Firing**.
+
+   <Capture img="grafana/gr34" alt="Alerte déclenchée" />
+
+2. L'e-mail est arrivé.
+
+   <Capture img="grafana/gr35" alt="Alerte reçue par e-mail" />
+</Etapes>
+
+Relancez avec `sudo systemctl start prometheus-node-exporter`. Un second message, **RESOLVED**, annonce le retour à la normale : ici, il est arrivé cinq minutes après.
+
+## 9. Durée de conservation
+
+Prometheus garde 15 jours si on ne dit rien. Deux lignes du fichier Compose changent cela :
+
+- `--storage.tsdb.retention.time=90d` : 90 jours au plus ;
+- `--storage.tsdb.retention.size=10GB` : jamais plus de 10 Go. Les plus anciennes mesures partent en premier.
+
+La première limite atteinte gagne. Pour vérifier le réglage et la place prise :
+
+```bash
+cd /opt/grafana
+sudo docker compose logs prometheus | grep retention
+sudo du -sh data/prometheus
+```
+
+<Capture img="grafana/gr38" alt="Durée appliquée et place prise" />
+
+## 10. Votre propre nom (FQDN)
+
+But : ouvrir `https://grafana.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Reliez Grafana au réseau du [reverse proxy](/services/reverse-proxy/) et donnez-lui son adresse. Sans `GF_SERVER_ROOT_URL`, les liens des e-mails mènent à `localhost`.
+
+```yaml title="/opt/grafana/compose.yaml"
+services:
+  grafana:
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.exemple.fr/
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+<Capture img="grafana/gr36" alt="Compose avec le nom et le réseau du proxy" />
+
+<Etapes>
+1. Relancez avec `sudo docker compose up -d`. Dans Nginx Proxy Manager, ajoutez `grafana.exemple.fr` vers `http`, `grafana`, port `3000`, avec **Prise en charge de WebSockets** : Grafana s'en sert pour les mises à jour en direct.
+
+   <Capture img="grafana/gr-npm-npm" alt="Hôte proxy pour Grafana" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : le certificat et **Forcer SSL**.
+
+   <Capture img="grafana/gr-npm-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+
+3. Ouvrez `https://grafana.exemple.fr`.
+
+   <Capture img="grafana/gr37" alt="Grafana ouvert par son nom" />
+</Etapes>
+
+Quand tout marche, retirez les `ports:` de Grafana : le proxy devient le seul chemin.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici.</Aside>
+
+## 11. Sauvegarder
+
+Comptes, tableaux, alertes et mesures sont dans `data`. L'arrêt dure moins d'une minute.
+
+```bash
+cd /opt/grafana
+sudo install -d -m 700 /var/backups/grafana
+sudo docker compose stop
+sudo tar czf /var/backups/grafana/grafana-$(date +%F).tar.gz compose.yaml prometheus.yml .env data
+sudo docker compose start
+sudo ls -lh /var/backups/grafana
+```
+
+<Capture img="grafana/gr39" alt="Sauvegarde créée" />
+
+L'archive contient le mot de passe : gardez-la à l'abri. Avec des mois de mesures, elle devient grosse. Pour ne garder que Grafana, remplacez `data` par `data/grafana`.
+
+### Restaurer
+
+Pour l'essai, nous avons supprimé le tableau **Mon serveur** :
+
+<Capture img="grafana/gr40" alt="Le tableau a disparu" />
+
+Mettez le dossier actuel de côté, puis remettez la copie. Adaptez la date à votre archive.
+
+```bash
+cd /opt/grafana
+sudo docker compose down
+sudo mv data data.avant
+sudo tar xzf /var/backups/grafana/grafana-$(date +%F).tar.gz
+sudo docker compose up -d
+```
+
+<Capture img="grafana/gr41" alt="Archive remise en place" />
+
+Le tableau revient, avec ses mesures d'avant et l'alerte.
+
+<Capture img="grafana/gr42" alt="Tableau retrouvé" />
+
+Quand tout est vérifié, supprimez `data.avant`.
+
+## Si ça ne marche pas
+
+- **« No data » partout.** Dans **Explorer**, lancez `up`. À `0`, la machine ne répond pas : testez `curl http://10.10.10.20:9100/metrics` depuis `docker01`, puis son pare-feu.
+- **Prometheus redémarre en boucle.** Souvent, un espace de trop dans `prometheus.yml`. Lisez `sudo docker compose logs prometheus`. Quand il tourne, ce contrôle vérifie le fichier avant de relancer :
+
+  ```bash
+  sudo docker compose exec prometheus promtool check config /etc/prometheus/prometheus.yml
+  ```
+
+- **« permission denied » dans le journal.** Refaites les deux `chown` de l'étape 2.
+- **La source de données échoue.** L'adresse est `http://prometheus:9090`, pas `localhost`.
+- **« manifest unknown » ou « not found » au démarrage.** Cette version de l'image n'existe pas. Une version annoncée sur GitHub peut ne pas avoir encore d'image : c'était le cas de cAdvisor 0.62.0.
+- **Aucun e-mail.** Refaites le **Test** du point de contact, puis lisez `sudo docker compose logs grafana`.
+- **Mot de passe oublié.** Changer `.env` ne suffit pas : il ne sert qu'au premier démarrage.
+
+  ```bash
+  sudo docker compose exec grafana grafana cli admin reset-admin-password 'Un-nouveau-2026'
+  ```
