@@ -18,6 +18,7 @@ export const menu = [
     ['Créer VM et conteneurs', 'proxmox/vm-et-conteneurs'],
     ['Déployer tout le lab par script', 'proxmox/deployer-le-lab'],
     ['Sauvegarder avec PBS', 'proxmox/sauvegardes'],
+    ['Relier trois Proxmox (cluster)', 'proxmox/cluster'],
   ]),
   g('Windows', [
     ['Installer Windows Server 2025', 'windows/installation'],
