@@ -1,0 +1,17 @@
+---
+/** Titre d'une fiche : thème, titre, puis la phrase qui dit ce qu'on obtient. */
+import { menu } from '@data/menu.mjs';
+import { themes } from '@data/themes.mjs';
+const { id, entry } = Astro.locals.starlightRoute;
+const groupe = menu.find((g) => g.items.some((x) => x.slug === id));
+---
+{groupe && <p class="theme"><a href={`/#${themes[groupe.label].id}`}>{groupe.label}</a></p>}
+<h1 id="_top">{entry.data.title}</h1>
+{entry.data.description && <p class="chapeau">{entry.data.description}</p>}
+<style>
+  .theme { font-size: var(--sl-text-sm); font-weight: 600; }
+  .theme a { color: var(--sl-color-text-accent); text-decoration: none; }
+  .theme a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+  h1 { margin-top: 0.5rem !important; font-size: var(--sl-text-h1); font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; color: var(--sl-color-white); text-wrap: balance; }
+  .chapeau { margin-top: 0.9rem !important; max-width: 42rem; font-size: 1.125rem; line-height: 1.6; color: var(--sl-color-gray-3); text-wrap: pretty; }
+</style>

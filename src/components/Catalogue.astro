@@ -29,10 +29,10 @@ import { categories, outils } from '@data/outils.mjs';
 </script>
 <style>
   .filtres { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }
-  .filtres [aria-pressed='true'] { background: var(--sl-color-white); color: var(--sl-color-black); border-color: var(--sl-color-white); }
+  .filtres [aria-pressed='true'] { background: var(--action); color: #fff; border-color: var(--action); }
   .defile { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; min-width: 40rem; font-size: var(--sl-text-sm); line-height: 1.45; }
-  thead th { text-align: start; color: var(--sl-color-gray-3); font-weight: 400; border-bottom: 2px solid var(--sl-color-white); padding: 0.4rem 1rem 0.4rem 0; }
+  thead th { text-align: start; color: var(--sl-color-gray-3); font-weight: 400; border-bottom: 1px solid var(--sl-color-gray-4); padding: 0.4rem 1rem 0.4rem 0; }
   tbody :is(th, td) { text-align: start; vertical-align: top; padding: 0.7rem 1rem 0.7rem 0; border-bottom: 1px solid var(--sl-color-gray-5); }
   tbody th { width: 11rem; }
   tbody th a { color: var(--sl-color-white); font-weight: 700; font-size: var(--sl-text-base); }

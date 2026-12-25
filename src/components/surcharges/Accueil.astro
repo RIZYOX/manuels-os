@@ -1,0 +1,155 @@
+---
+/** Accueil : champ qui filtre, thèmes en vraies captures, puis toutes les fiches visibles. */
+import { getCollection } from 'astro:content';
+import { getImage } from 'astro:assets';
+import { menu } from '@data/menu.mjs';
+import { themes } from '@data/themes.mjs';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const docs = Object.fromEntries((await getCollection('docs')).map((d) => [d.id, d.data]));
+const captures = import.meta.glob<{ default: ImageMetadata }>('/src/assets/captures/**/*.webp');
+const groupes = await Promise.all(
+  menu.map(async (g) => {
+    const theme = themes[g.label];
+    if (!theme) throw new Error(`Thème absent de src/data/themes.mjs : ${g.label}`);
+    let image;
+    if (theme.img) {
+      const charger = captures[`/src/assets/captures/${theme.img}.webp`];
+      if (!charger) throw new Error(`Capture d'accueil introuvable : ${theme.img}`);
+      image = await getImage({ src: (await charger()).default, width: 640, format: 'webp', quality: 82 });
+    }
+    return { ...theme, image, label: g.label, items: g.items, suivi: g.label !== 'Outils interactifs' };
+  })
+);
+const total = groupes.reduce((n, g) => n + g.items.length, 0);
+---
+<div class="accueil" data-accueil>
+  <div class="tete">
+    <div class="propos">
+      <h1 id="_top" data-page-title>{data.title}</h1>
+      <p class="chapeau">{data.hero?.tagline}</p>
+      <form class="filtre" role="search" data-filtre>
+        <label for="filtre">Que voulez-vous installer ?</label>
+        <div class="saisie">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+          <input id="filtre" type="search" placeholder="Proxmox, Active Directory, NAS…" autocomplete="off" spellcheck="false" aria-describedby="filtre-etat" />
+        </div>
+        <p id="filtre-etat" aria-live="polite" data-etat data-total={total}>{total} pages en tout.</p>
+      </form>
+    </div>
+    <ul class="tuiles" aria-label="Thèmes">
+      {groupes.filter((g) => g.image).map((g) => (
+        <li><a href={`#${g.id}`}>
+          <img src={g.image!.src} width="640" height="400" alt="" decoding="async" />
+          <span class="nom">{g.label}</span><span class="nb">{g.items.length} fiches</span>
+        </a></li>
+      ))}
+    </ul>
+  </div>
+
+  <div class="liste">
+    {groupes.map((g) => (
+      <section id={g.id} aria-labelledby={`t-${g.id}`} data-groupe={g.label}>
+        <div class="titre">
+          <h2 id={`t-${g.id}`}>{g.label}</h2>
+          <p>{g.resume}</p>
+          {g.suivi && <p class="suivi"><span data-compte={g.items.map((x) => x.slug).join(' ')}>0/{g.items.length}</span> terminés</p>}
+        </div>
+        <ul>
+          {g.items.map((x) => (
+            <li data-fiche>
+              <a href={`/${x.slug}/`}>
+                <span class="fiche-nom">{x.label}<i data-led={x.slug} aria-hidden="true" /></span>
+                <span class="fiche-desc">{docs[x.slug]?.description}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+    <p class="vide" data-vide hidden>Aucune fiche ne porte ce nom. <button type="button" class="bouton" data-chercher>Chercher dans le texte des fiches</button></p>
+  </div>
+</div>
+
+<script>
+  const racine = document.querySelector<HTMLElement>('[data-accueil]');
+  if (racine) {
+    const champ = racine.querySelector<HTMLInputElement>('#filtre')!;
+    const etat = racine.querySelector<HTMLElement>('[data-etat]')!;
+    const depart = etat.textContent!;
+    const plat = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').toLowerCase();
+    const groupes = [...racine.querySelectorAll<HTMLElement>('[data-groupe]')].map((s) => ({
+      s,
+      fiches: [...s.querySelectorAll<HTMLElement>('[data-fiche]')].map((li) => ({ li, texte: plat(`${s.dataset.groupe} ${li.textContent}`) })),
+    }));
+    const filtrer = () => {
+      const mots = plat(champ.value).split(/\s+/).filter(Boolean);
+      let n = 0;
+      for (const { s, fiches } of groupes) {
+        let ici = 0;
+        for (const f of fiches) { const ok = mots.every((m) => f.texte.includes(m)); f.li.hidden = !ok; if (ok) ici++; }
+        s.hidden = !ici;
+        n += ici;
+      }
+      racine.toggleAttribute('data-filtre-actif', mots.length > 0);
+      racine.querySelector<HTMLElement>('[data-vide]')!.hidden = n > 0;
+      etat.textContent = mots.length ? (n > 1 ? `${n} pages trouvées. Entrée ouvre la première.` : n ? '1 page trouvée. Entrée pour l’ouvrir.' : 'Aucune page trouvée.') : depart;
+    };
+    champ.addEventListener('input', filtrer);
+    racine.querySelector('[data-filtre]')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (champ.value.trim()) racine.querySelector<HTMLAnchorElement>('[data-fiche]:not([hidden]) a')?.click();
+    });
+    racine.querySelector('[data-chercher]')!.addEventListener('click', () => document.querySelector<HTMLButtonElement>('button[data-open-modal]')?.click());
+    if (champ.value) filtrer();
+  }
+</script>
+
+<style>
+  .accueil { container-type: inline-size; }
+  .tete { display: grid; gap: 2.5rem; padding-block: clamp(1rem, 4vw, 3.5rem) clamp(2.5rem, 6vw, 5rem); }
+  h1 { font-size: clamp(2.35rem, 1.5rem + 3.6cqi, 3.9rem); font-weight: 700; line-height: 1.04; letter-spacing: -0.035em; color: var(--sl-color-white); text-wrap: balance; }
+  .chapeau { margin-top: 1.25rem; max-width: 34rem; font-size: 1.125rem; line-height: 1.6; color: var(--sl-color-gray-2); }
+  .filtre { margin-top: 2rem; max-width: 34rem; }
+  .filtre label { display: block; font-weight: 600; color: var(--sl-color-white); margin-bottom: 0.5rem; }
+  .saisie { position: relative; }
+  .saisie svg { position: absolute; inset-block: 0; inset-inline-start: 1rem; margin-block: auto; width: 1.35rem; fill: none; stroke: var(--sl-color-gray-3); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+  input { width: 100%; height: 3.5rem; padding-inline: 3.1rem 1rem; font: inherit; font-size: 1.0625rem; color: var(--sl-color-white); background: var(--surface); border: 1px solid var(--sl-color-gray-4); border-radius: 12px; }
+  input::placeholder { color: var(--sl-color-gray-3); opacity: 1; }
+  input:hover { border-color: var(--sl-color-gray-3); }
+  input:focus { outline: 3px solid var(--halo); outline-offset: 0; border-color: var(--sl-color-text-accent); }
+  .filtre p { margin-top: 0.6rem; font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); }
+
+  ul { list-style: none; margin: 0; padding: 0; }
+  .tuiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-content: center; }
+  .tuiles a { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0.55rem 0.5rem; text-decoration: none; }
+  .tuiles img { grid-column: 1 / -1; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-radius: 10px; border: 1px solid var(--sl-color-hairline); transition: border-color 0.15s; }
+  .tuiles .nom { font-weight: 600; color: var(--sl-color-white); }
+  .tuiles .nb { font-size: var(--sl-text-xs); color: var(--sl-color-gray-3); white-space: nowrap; }
+  .tuiles a:hover img { border-color: var(--sl-color-text-accent); }
+  .tuiles a:hover .nom { color: var(--sl-color-text-accent); }
+  [data-filtre-actif] .tuiles { display: none; }
+  [data-filtre-actif] .tete { padding-bottom: 2rem; }
+
+  section { display: grid; gap: 1.25rem; padding-block: 2.5rem; border-top: 1px solid var(--sl-color-hairline); scroll-margin-top: 0; }
+  section[hidden], li[hidden], .vide[hidden] { display: none; }
+  h2 { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; color: var(--sl-color-white); }
+  .titre p { margin-top: 0.5rem; font-size: var(--sl-text-sm); line-height: 1.55; color: var(--sl-color-gray-3); }
+  section ul { display: grid; gap: 0.25rem 1rem; margin-inline: -0.85rem; align-content: start; }
+  section li a { display: block; height: 100%; padding: 0.7rem 0.85rem; border-radius: 10px; text-decoration: none; }
+  section li a:hover { background: var(--sl-color-gray-6); }
+  .fiche-nom { display: block; font-weight: 600; line-height: 1.35; color: var(--sl-color-white); }
+  a:hover .fiche-nom { color: var(--sl-color-text-accent); }
+  .fiche-desc { display: block; margin-top: 0.2rem; font-size: var(--sl-text-sm); line-height: 1.5; color: var(--sl-color-gray-3); }
+  [data-led][data-allumee]::after { content: '✓'; margin-inline-start: 0.45em; font-style: normal; color: var(--ok-texte); }
+  .vide { padding-block: 2rem; display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; }
+
+  @container (min-width: 42rem) { section ul { grid-template-columns: 1fr 1fr; } .tuiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @container (min-width: 60rem) {
+    .tete { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 4rem; align-items: center; }
+    .tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+    section { grid-template-columns: 15rem minmax(0, 1fr); gap: 3rem; padding-block: 3rem; }
+    section ul { margin-top: -0.55rem; }
+    .titre { position: sticky; top: calc(var(--sl-nav-height) + 2rem); align-self: start; }
+  }
+</style>

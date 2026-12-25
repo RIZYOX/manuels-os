@@ -12,7 +12,7 @@ const sansSuivi = accueil || id.startsWith('outils/');
 <dialog id="mon-lab" aria-labelledby="mon-lab-titre">
   <form novalidate>
     <h2 id="mon-lab-titre">Mon lab</h2>
-    <p>Entrez vos valeurs une fois : les commandes, écrans et schémas de tous les guides s’y adaptent, y compris le bouton Copier. Elles restent dans ce navigateur.</p>
+    <p>Entrez vos valeurs une fois : les commandes et les schémas de tous les guides s’y adaptent, y compris le bouton Copier. Elles restent dans ce navigateur.</p>
     <div class="champs">
       <label>Réseau local (3 premiers nombres)<input name="reseau" autocomplete="off" spellcheck="false" inputmode="decimal" /><small class="err" data-erreur="reseau" aria-live="polite"></small></label>
       <label>Domaine public<input name="domaine" autocomplete="off" spellcheck="false" /><small class="err" data-erreur="domaine" aria-live="polite"></small></label>
@@ -34,16 +34,15 @@ const sansSuivi = accueil || id.startsWith('outils/');
 
 <style>
   .fin { margin: 0; }
-  [data-terminer][aria-pressed='true'] { border-color: var(--ok); color: var(--ok-texte); }
+  [data-terminer][aria-pressed='true'] { border-color: currentColor; color: var(--ok-texte); }
   dialog {
     width: min(42rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; margin: auto;
-    color: var(--sl-color-gray-2); background: var(--sl-color-gray-7);
-    border: 1.5px solid var(--sl-color-gray-4); border-radius: 8px; padding: clamp(1.1rem, 4vw, 1.75rem);
+    color: var(--sl-color-gray-2); background: var(--sl-color-black);
+    border: 1px solid var(--sl-color-gray-5); border-radius: 16px; padding: clamp(1.1rem, 4vw, 1.75rem);
   }
-  dialog::backdrop { background: rgb(8 14 13 / 0.6); }
+  dialog::backdrop { background: rgb(6 10 20 / 0.6); }
   form { display: grid; gap: 1.1rem; }
   form h2 { font-size: var(--sl-text-h3); color: var(--sl-color-white); }
-  .err { color: #b8372b !important; }
-  :global(:root[data-theme='dark']) .err { color: #ff9d92 !important; }
+  .err { color: var(--erreur) !important; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 </style>

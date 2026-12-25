@@ -45,14 +45,14 @@ const image = await getImage({ src: source, format: 'webp', quality: 88 });
 </script>
 <style>
   .capture { margin: 1.1rem 0 1.6rem; }
-  a { display: block; position: relative; width: fit-content; max-width: 100%; border: 1.5px solid var(--sl-color-gray-4); border-radius: 6px; overflow: hidden; cursor: zoom-in; }
+  a { display: block; position: relative; width: fit-content; max-width: 100%; border: 1px solid var(--sl-color-gray-5); border-radius: 10px; overflow: hidden; cursor: zoom-in; }
   a:focus-visible { outline: 3px solid var(--sl-color-text-accent); outline-offset: 3px; }
   img { display: block; max-width: 100%; height: auto; }
   .clic { position: absolute; width: 2.1rem; height: 2.1rem; translate: -50% -50%; border: 3px solid #e5342b; border-radius: 50%; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1.5px #fff; pointer-events: none; }
   figcaption { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); margin-top: 0.45rem; }
-  :global(.visionneuse) { max-width: 96vw; max-height: 96vh; padding: 0; border: 0; background: none; }
+  :global(.visionneuse) { margin: auto; max-width: 96vw; max-height: 96vh; padding: 0; border: 0; background: none; }
   :global(.visionneuse::backdrop) { background: rgb(0 0 0 / 0.82); }
   :global(.visionneuse form) { display: flex; justify-content: flex-end; padding-bottom: 0.5rem; }
-  :global(.visionneuse button) { font: inherit; padding: 0.35rem 1rem; border: 0; border-radius: 4px; background: #fff; color: #15201e; cursor: pointer; }
-  :global(.visionneuse img) { display: block; max-width: 96vw; max-height: 86vh; cursor: zoom-out; }
+  :global(.visionneuse button) { font: inherit; padding: 0.35rem 1rem; border: 0; border-radius: 10px; background: #fff; color: #0e1422; font-weight: 600; cursor: pointer; }
+  :global(.visionneuse img) { border-radius: 10px; display: block; max-width: 96vw; max-height: 86vh; cursor: zoom-out; }
 </style>

@@ -48,24 +48,29 @@ export default defineConfig({
       description:
         "Manuels d'installation et de configuration en français : Windows Server, Debian, Proxmox, OPNsense, Pelican et plus.",
       favicon: '/favicon.svg',
+      logo: { src: './src/assets/logo.svg', alt: '' },
       locales: { root: { label: 'Français', lang: 'fr' } },
       social: urlDepot ? [{ icon: 'github', label: 'GitHub', href: urlDepot }] : [],
       editLink: urlDepot ? { baseUrl: `${urlDepot}/edit/main/` } : undefined,
       lastUpdated: false,
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
       customCss: [
-        '@fontsource-variable/archivo/wdth.css',
-        '@fontsource-variable/atkinson-hyperlegible-next/index.css',
-        '@fontsource-variable/atkinson-hyperlegible-mono/index.css',
+        '@fontsource-variable/geist/index.css',
+        '@fontsource-variable/jetbrains-mono/index.css',
         './src/styles/site.css',
       ],
       components: {
+        Hero: './src/components/surcharges/Accueil.astro',
+        PageTitle: './src/components/surcharges/Titre.astro',
         SocialIcons: './src/components/surcharges/EnTeteActions.astro',
         Pagination: './src/components/surcharges/FinDePage.astro',
       },
       expressiveCode: {
         themes: ['github-dark-default', 'github-light-default'],
-        styleOverrides: { borderRadius: '4px', codeFontSize: '0.875rem' },
+        styleOverrides: {
+          borderRadius: '12px', codeFontSize: '0.875rem', borderColor: 'var(--sl-color-hairline)', codeBackground: 'var(--sl-color-gray-7)',
+          frames: { shadowColor: 'transparent', editorTabBarBackground: 'var(--sl-color-gray-7)', editorActiveTabBackground: 'var(--sl-color-gray-7)', terminalBackground: 'var(--sl-color-gray-7)', terminalTitlebarBackground: 'var(--sl-color-gray-7)' },
+        },
       },
       sidebar: menu,
     }),
