@@ -254,6 +254,40 @@ Machines, modèles, comptes et courbes sont dans la base. Copiez aussi `compose.
 sudo tar czf /var/backups/zabbix/compose-$(date +%F).tar.gz compose.yaml .env
 ```
 
+Les deux fichiers vont ensemble : copiez-les sur une autre machine.
+
+### Restaurer
+
+Pour l'essai, nous avons tout effacé : les conteneurs, la base et le dossier `/opt/zabbix`.
+
+<Capture img="zabbix/zr-efface" alt="Zabbix entièrement supprimé" />
+
+Remettez les réglages, démarrez la base **seule**, remplissez-la, puis lancez le reste. Changez la date pour celle de votre sauvegarde :
+
+```bash
+D=2026-12-25
+sudo mkdir -p /opt/zabbix && cd /opt/zabbix
+sudo tar xzf /var/backups/zabbix/compose-$D.tar.gz
+sudo docker compose up -d db
+until sudo docker compose exec -T db pg_isready -h localhost -U zabbix; do sleep 2; done
+sudo cat /var/backups/zabbix/base-$D.dump | sudo docker compose exec -T db pg_restore -U zabbix -d zabbix --exit-on-error && echo "Base remise"
+sudo docker compose up -d
+```
+
+<Capture img="zabbix/zr-restaure" alt="Base remise et conteneurs démarrés" />
+
+La ligne `until` attend que la base réponde. Ne démarrez pas `serveur` avant la restauration : il créerait une base neuve, et la copie serait refusée.
+
+Reconnectez-vous avec votre **ancien** mot de passe. La machine, son modèle et ses mesures sont revenus, et l'agent répond de nouveau sans rien y changer.
+
+<Capture img="zabbix/zr-revenu" alt="docker01 de nouveau surveillé" />
+
+Un seuil réglé à la main sur `docker01` est revenu aussi :
+
+<Capture img="zabbix/zr-macro" alt="Le seuil personnel est toujours là" />
+
+Si `compose.yaml` utilise le réseau `proxy`, créez-le d'abord sur un serveur neuf : `sudo docker network create proxy`. Notre essai a été fait sur le même serveur, avec la page web sur le port 8081 et quelques minutes de mesures seulement. Pour remettre toutes vos applications en route, suivez [Tout restaurer](/services/tout-restaurer/).
+
 ## Si ça ne marche pas
 
 - **ZBX reste rouge.** Testez depuis le serveur : `sudo docker compose exec serveur zabbix_get -s 10.10.10.30 -k agent.version` doit donner un numéro.
