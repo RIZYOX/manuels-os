@@ -166,9 +166,17 @@ Après une minute environ, la VM passe à **fence**. Proxmox attend d'être sûr
 
 <Capture img="cluster/panne-fence" alt="VM 200 à l'état fence" />
 
-La VM a été relancée sur `pve01` **2 minutes et 23 secondes** après la coupure. Ajoutez le temps de démarrage du système.
+La VM est ensuite relancée sur `pve01`.
 
 <Capture img="cluster/vm-reprise" alt="VM 200 relancée sur pve01" />
+
+Sur trois pannes, la VM a été relancée environ **2 minutes et 30 secondes** après la coupure. Lors de la troisième, elle a répondu au ping au bout de **2 minutes et 48 secondes**. Une VM plus lourde mettra plus de temps à démarrer.
+
+### Le nœud revient
+
+Rallumez-le : il reprend sa place tout seul. Ici, la VM est restée sur `pve01`. Pour la ramener, utilisez **Migrate**.
+
+<Capture img="cluster/noeud-revenu" alt="pve02 de nouveau en ligne, la VM reste sur pve01" />
 
 ## 8. Si deux nœuds sur trois tombent
 
@@ -182,23 +190,54 @@ La configuration est bloquée en lecture seule.
 
 <Aside type="caution">Avec une VM en haute disponibilité, le nœud restant redémarre tout seul. Ici, c'est arrivé moins d'une minute après la perte du quorum, et la VM est restée éteinte. C'est voulu : Proxmox évite ainsi que la même VM tourne à deux endroits.</Aside>
 
-La bonne réponse est de rallumer un autre nœud. `pvecm expected 1` force le nœud seul à travailler. Ne l'utilisez que si les autres sont vraiment éteints : sinon, la même VM peut démarrer deux fois et abîmer son disque. Commande non testée ici.
+Après ce redémarrage, la VM refuse de démarrer.
+
+<Capture img="cluster/pas-de-quorum" alt="Erreur cluster not ready, no quorum" />
+
+**La bonne réponse est de rallumer un autre nœud.** Le quorum revient tout seul.
+
+### En dernier recours
+
+Si les deux autres nœuds sont morts pour de bon, ouvrez le **Shell** du dernier :
+
+```bash
+pvecm expected 1
+```
+
+Il travaille alors seul. Ici, la VM a redémarré aussitôt. Quand les autres nœuds sont revenus, le cluster a recompté trois voix sans autre commande.
+
+<Aside type="danger" title="Vérifiez d'abord que les autres sont éteints">Si un autre nœud tourne encore sans que vous le voyiez, la même VM peut démarrer deux fois et abîmer son disque. Un câble réseau débranché suffit à créer ce cas.</Aside>
 
 ## 9. Sortir un nœud
 
-Non testé ici. D'après la documentation :
-
 <Etapes>
-1. Déplacez ses VM et retirez-les de ses réplications.
-2. Éteignez le nœud. Il ne doit **plus jamais** être rallumé tel quel sur ce réseau.
-3. Depuis un autre nœud, retirez-le :
+1. Déplacez ses VM vers un autre nœud, puis éteignez-le. Il apparaît hors ligne.
+
+   <Capture img="cluster/avant-sortie" alt="pve03 hors ligne dans la page Cluster" />
+
+2. Ouvrez le **Shell** d'un autre nœud et retirez-le :
 
    ```bash
    pvecm delnode pve03
+   pvecm nodes
    ```
+
+   Le message `Could not kill node` est normal : le nœud est déjà éteint.
+
+   <Capture img="cluster/sortie-commande" alt="Retrait de pve03 dans le Shell de pve01" />
+
+3. Il ne reste que deux nœuds.
+
+   <Capture img="cluster/apres-sortie" alt="Page Cluster avec pve01 et pve02" />
 </Etapes>
 
-Pour le réutiliser, réinstallez-le entièrement. Avec le même nom, retirez d'abord l'ancien du cluster.
+<Aside type="caution">Ne rallumez **jamais** ce nœud tel quel sur le même réseau : il se croit encore dans le cluster. Réinstallez-le d'abord.</Aside>
+
+Pour garder le même nom, retirez l'ancien nœud **avant** de faire rejoindre le nouveau. Son ancien dossier reste dans `/etc/pve/nodes/pve03`. Le retour d'un nœud réinstallé n'a pas été testé ici.
+
+## Sans NAS : la réplication
+
+Avec des disques en ZFS, Proxmox peut copier le disque d'une VM vers un autre nœud à intervalle régulier. En cas de panne, vous perdez ce qui a changé depuis la dernière copie. Non testé ici.
 
 ## Et Ceph ?
 
@@ -206,7 +245,7 @@ Ceph répartit les disques des VM sur les nœuds eux-mêmes, sans NAS. Il demand
 
 ## Votre propre nom (FQDN)
 
-Chaque nœud a son nom complet, comme `pve01.exemple.fr`. Choisissez-le avant de créer le cluster : voir [Votre nom](/commencer/fqdn/). Le certificat se règle nœud par nœud, comme dans [la fiche Proxmox](/proxmox/installation/).
+Chaque nœud a son nom complet, comme `pve01.exemple.fr`. Choisissez-le avant de créer le cluster : voir [Votre propre nom de domaine](/commencer/fqdn/). Le certificat se règle nœud par nœud : voir [Le certificat](/proxmox/installation/#le-certificat).
 
 ## Si ça ne marche pas
 
@@ -214,4 +253,5 @@ Chaque nœud a son nom complet, comme `pve01.exemple.fr`. Choisissez-le avant de
 - **Le nœud refuse de rejoindre** : il contient déjà des VM, ou son nom existe déjà dans le cluster.
 - **401 No ticket** : reconnectez-vous à la page du nœud, puis recommencez.
 - **Le dossier NFS n'est pas accepté** : vérifiez que le NAS autorise l'adresse des trois nœuds.
-- **Permission denied en modifiant une VM** : le quorum est perdu, rallumez un nœud.
+- **Permission denied en modifiant une VM**, ou **no quorum** au démarrage : le quorum est perdu, rallumez un nœud.
+- **Le bouton Next de l'ajout NFS reste gris** : tapez le chemin, puis validez avec la touche Entrée.
