@@ -1,0 +1,497 @@
+---
+title: Tout restaurer après une panne
+description: Le serveur est mort. Repartir d'une machine vide et retrouver toutes ses applications, ses comptes et ses données.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Debian 13, Docker 29, restic 0.18" niveau={2} vm="Une seconde machine pour les copies"
+  prerequis={[['Docker installé','/services/docker/'],['Reverse proxy','/services/reverse-proxy/']]}
+  sources={[['Documentation de restic','https://restic.readthedocs.io/en/stable/'],['systemd.timer','https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html']]} />
+
+Le disque de `docker01` ne répond plus. Cette page prépare ce jour-là, puis le rejoue pour de vrai : un serveur éteint, un disque vide, et tout revient.
+
+<Schema titre="La copie vit sur une autre machine" noeuds={[
+  {id:'a',c:0,l:0,t:'docker01',s:'/opt et volumes'},
+  {id:'n',c:1,l:0,t:'nas01',s:'dépôt chiffré',k:'stock'},
+  {id:'b',c:2,l:0,t:'docker01 neuf',s:'disque vide'},
+  {id:'k',c:1,l:1,t:'Uptime Kuma',s:'prévient si ça rate',k:'service'},
+  {id:'p',c:2,l:1,t:'Feuille de papier',s:'mot de passe du dépôt',k:'externe'},
+]} liens={[['a','n','chaque nuit'],['n','b','restauration'],['a','k','signal'],['p','b']]} />
+
+<Aside type="tip" title="Vous avez Proxmox et PBS ?">Restaurer la machine entière est plus court : suivez [Tester la restauration](/proxmox/sauvegardes/#5-tester-la-restauration). La méthode de cette page reste utile si Proxmox lui-même est perdu, ou si vous changez de matériel.</Aside>
+
+## 1. Quoi sauvegarder, et où
+
+La [règle 3-2-1](/proxmox/sauvegardes/) : trois copies, sur deux supports, dont une hors de chez vous.
+
+| Quoi | Où c'est | Dans le script |
+|---|---|---|
+| Réglages, bases et `.env` | `/opt/nom-de-l-appli` | Oui |
+| Volumes Docker nommés, comme ceux de GLPI | `/var/lib/docker/volumes` | Oui |
+| Films, photos, documents | `/srv/medias` | Oui, à retirer si c'est trop gros |
+| Réglages du serveur | `/etc`, `/usr/local` | Oui |
+| Images Docker | Retéléchargées | Non, seulement leur liste |
+| Mot de passe du dépôt | **Sur papier** | Impossible |
+
+Ce script ne remplace pas la sauvegarde intégrée de [Nextcloud AIO](/services/nextcloud/#5-sauvegarder), qui gère ses propres conteneurs.
+
+## 2. Préparer la machine des copies
+
+Ici `nas01`, une petite Debian. Sur un NAS [TrueNAS](/services/truenas/), le compte et la clé se créent dans son interface ; cette variante n'a pas été testée.
+
+<Etapes>
+1. Sur `nas01`, créez un compte réservé aux sauvegardes et ses dossiers :
+
+   ```bash
+   sudo adduser --disabled-password --gecos "" sauvegarde
+   sudo install -d -o sauvegarde -g sauvegarde -m 700 /srv/sauvegardes
+   sudo install -d -o sauvegarde -g sauvegarde -m 700 /home/sauvegarde/.ssh
+   ```
+
+   <Capture img="restaurer/02-nas" alt="Dossiers réservés au compte sauvegarde" />
+
+2. Sur `docker01`, installez restic et créez une clé pour root :
+
+   ```bash
+   sudo apt install -y restic
+   sudo install -d -m 700 /root/.ssh
+   sudo ssh-keygen -t ed25519 -N "" -C docker01 -f /root/.ssh/sauvegarde
+   sudo cat /root/.ssh/sauvegarde.pub
+   ```
+
+   <Capture img="restaurer/03-cle" alt="Clé SSH créée" />
+
+3. Sur `nas01`, collez la clé **publique** affichée à la place de `ssh-ed25519 AAAA…`. Le début de la ligne limite cette clé au transfert de fichiers :
+
+   ```bash
+   echo 'restrict,command="internal-sftp" ssh-ed25519 AAAA… docker01' | sudo tee /home/sauvegarde/.ssh/authorized_keys
+   sudo chown sauvegarde:sauvegarde /home/sauvegarde/.ssh/authorized_keys
+   ```
+
+   <Capture img="restaurer/04-autoriser" alt="Clé de docker01 autorisée sur nas01" />
+
+4. Sur `docker01`, `sudo nano /root/.ssh/config` :
+
+   ```text title="/root/.ssh/config"
+   Host nas01
+     HostName 10.10.10.50
+     User sauvegarde
+     IdentityFile /root/.ssh/sauvegarde
+   ```
+
+5. Testez avec `sudo sftp nas01`. Répondez `yes` la première fois, puis `bye` pour sortir.
+
+   <Capture img="restaurer/05-sftp" alt="Connexion à nas01 par sftp" />
+</Etapes>
+
+## 3. Créer le dépôt chiffré
+
+`restic` chiffre tout avant l'envoi : `nas01` ne peut rien lire.
+
+<Etapes>
+1. Dans [Uptime Kuma](/services/supervision/), ajoutez une sonde **Push**. Intervalle : `93600` secondes, soit 26 heures. Copiez l'adresse, en laissant de côté tout ce qui suit le `?`, puis **Sauvegarder**.
+
+   <Capture img="restaurer/01-sonde" alt="Sonde Push de 26 heures" clic={[40, 95.6]} />
+
+   Kuma doit tourner **ailleurs** que sur `docker01`, sinon il tombe avec lui. Reliez-lui une notification.
+
+2. Créez le mot de passe du dépôt :
+
+   ```bash
+   sudo install -d -m 700 /etc/sauvegarde
+   sudo sh -c 'umask 077; openssl rand -base64 24 > /etc/sauvegarde/mot-de-passe'
+   sudo cat /etc/sauvegarde/mot-de-passe
+   ```
+
+   **Recopiez-le sur papier maintenant.** Sans lui, la sauvegarde est illisible, pour toujours.
+
+3. Écrivez les réglages avec `sudo nano /etc/sauvegarde/reglages`, puis `sudo chmod 600 /etc/sauvegarde/reglages` :
+
+   ```ini title="/etc/sauvegarde/reglages"
+   RESTIC_REPOSITORY=sftp:nas01:/srv/sauvegardes/docker01
+   RESTIC_PASSWORD_FILE=/etc/sauvegarde/mot-de-passe
+   RESTIC_CACHE_DIR=/var/cache/restic
+   AUTRES="/srv/medias"
+   SONDE=http://10.10.10.50:3001/api/push/VOTRE_JETON
+   ```
+
+   `AUTRES` liste les dossiers en plus, séparés par une espace.
+
+4. Créez le dépôt :
+
+   ```bash
+   sudo sh -c 'set -a; . /etc/sauvegarde/reglages; restic init'
+   ```
+
+   <Capture img="restaurer/06-init" alt="Dépôt restic créé sur nas01" />
+</Etapes>
+
+## 4. Le script
+
+Un seul script pour toutes les applications. Il les prend une par une : arrêt, copie, redémarrage. Copier une base en marche donnerait un fichier abîmé.
+
+`sudo nano /usr/local/sbin/sauvegarde-docker` :
+
+```bash title="/usr/local/sbin/sauvegarde-docker"
+#!/bin/bash
+# Sauvegarde chaque application de /opt, l'une après l'autre, vers une autre machine.
+set -Eeuo pipefail
+set -a; . /etc/sauvegarde/reglages; set +a
+
+exec 9> /run/sauvegarde-docker.lock
+flock -n 9 || { echo "Une sauvegarde tourne déjà."; exit 1; }
+
+# Le dépôt répond ? Sinon on s'arrête ici, sans couper aucun service.
+restic cat config > /dev/null
+
+# Quoi qu'il arrive, l'application arrêtée est relancée.
+arretee=""
+trap '[ -z "$arretee" ] || (cd "$arretee" && docker compose start)' EXIT
+echecs=""
+
+for dossier in /opt/*; do
+  app=${dossier##*/}
+  [ -f "$dossier/compose.yaml" ] || { echo "== $app : pas de compose.yaml, ignoré"; continue; }
+  echo "== $app"
+  cd "$dossier"
+
+  # Les volumes Docker de l'application, s'il y en a
+  mapfile -t volumes < <(docker compose ps -aq | xargs -r docker inspect \
+    -f '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Source}}{{end}}{{end}}' | sed '/^$/d' | sort -u)
+
+  # On n'arrête, et on ne relance, que ce qui tournait
+  if [ -n "$(docker compose ps -q --status running)" ]; then
+    arretee=$dossier
+    docker compose --progress quiet stop
+  fi
+  restic backup --quiet --tag "$app" --exclude "$dossier/cache/*" "$dossier" "${volumes[@]}" || echecs="$echecs $app"
+  if [ -n "$arretee" ]; then
+    docker compose --progress quiet start
+    arretee=""
+  fi
+done
+
+echo "== systeme"
+{ docker network ls; docker image ls --digests; } > /etc/sauvegarde/etat.txt
+restic backup --quiet --tag systeme /etc /usr/local $AUTRES || echecs="$echecs systeme"
+
+# 7 jours, 4 semaines, 6 mois. Relecture d'une partie du dépôt le dimanche.
+restic forget --quiet --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+[ "$(date +%u)" != 7 ] || restic check --read-data-subset=10%
+
+[ -z "$echecs" ] || { echo "ÉCHEC :$echecs"; exit 1; }
+curl -fsS -m 10 -o /dev/null -G "$SONDE" -d status=up -d msg=OK
+echo "Sauvegarde terminée."
+```
+
+```bash
+sudo chmod 700 /usr/local/sbin/sauvegarde-docker
+time sudo sauvegarde-docker
+```
+
+<Capture img="restaurer/07-premiere" alt="Cinq applications sauvegardées en 38 secondes" />
+
+Dans notre labo, 38 secondes pour cinq applications. Chacune n'est coupée que pendant sa propre copie.
+
+Une nouvelle application dans `/opt` est prise en compte toute seule, si elle a un `compose.yaml`. Regardez ce qui est enregistré :
+
+```bash
+sudo sh -c 'set -a; . /etc/sauvegarde/reglages; restic snapshots'
+```
+
+<Capture img="restaurer/08-instantanes" alt="Une copie par application, avec ses volumes" />
+
+## 5. Chaque nuit, avec une alerte
+
+Créez ces trois fichiers :
+
+```ini title="/etc/systemd/system/sauvegarde-docker.service"
+[Unit]
+Description=Sauvegarde des applications Docker
+Wants=network-online.target
+After=network-online.target docker.service
+OnFailure=sauvegarde-alerte.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sauvegarde-docker
+```
+
+```ini title="/etc/systemd/system/sauvegarde-docker.timer"
+[Unit]
+Description=Sauvegarde chaque nuit
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+```ini title="/etc/systemd/system/sauvegarde-alerte.service"
+[Unit]
+Description=Alerte : la sauvegarde a échoué
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sauvegarde/reglages
+ExecStart=/usr/bin/curl -fsS -m 10 -o /dev/null -G ${SONDE} -d status=down -d msg=ECHEC
+```
+
+`Persistent=true` rattrape une nuit où le serveur était éteint.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now sauvegarde-docker.timer
+systemctl list-timers sauvegarde-docker.timer
+```
+
+<Capture img="restaurer/09-timer" alt="Prochaine sauvegarde à 3 h 30" />
+
+### Vérifier que l'alerte part
+
+Coupez volontairement SSH sur `nas01` avec `sudo systemctl stop ssh`, **depuis sa console**, puis lancez une sauvegarde :
+
+```bash
+sudo systemctl start sauvegarde-docker
+sudo journalctl -u sauvegarde-docker -u sauvegarde-alerte -n 14 --no-pager -o cat
+```
+
+<Capture img="restaurer/11-panne" alt="La sauvegarde échoue, l'alerte part, les applications tournent toujours" />
+
+Le script s'est arrêté avant de toucher aux applications, et la sonde passe au rouge :
+
+<Capture img="restaurer/12-alerte" alt="Sonde hors ligne dans Uptime Kuma" />
+
+Si `docker01` meurt pendant la nuit, aucun signal ne part : la sonde doit alors passer au rouge d'elle-même au bout de 26 heures. Nous n'avons pas attendu ce délai pendant le test.
+
+Rétablissez avec `sudo systemctl start ssh` sur `nas01`, puis relancez la sauvegarde.
+
+<Capture img="restaurer/14-retabli" alt="Sonde de nouveau en ligne" />
+
+## 6. La feuille à imprimer
+
+Remplissez-la à la main et rangez-la hors du serveur. <kbd>Ctrl</kbd> + <kbd>P</kbd> imprime cette page.
+
+| Ce qu'il faut | Où le trouver |
+|---|---|
+| Mot de passe du dépôt restic | ……………………………… |
+| Mot de passe principal Vaultwarden et code de récupération | ……………………………… |
+| Compte administrateur de `nas01` | ……………………………… |
+| Adresse du dépôt | `nas01`, `/srv/sauvegardes/docker01` |
+| Adresse et nom du serveur | `10.10.10.30`, `docker01` |
+| Compte chez le fournisseur du domaine | ……………………………… |
+| Clé USB d'installation | ……………………………… |
+
+**Ordre de remise en route**
+
+- [ ] Box, pare-feu et DNS répondent
+- [ ] `nas01` est allumé et joignable
+- [ ] Debian installé, même nom et même adresse
+- [ ] Docker et restic installés
+- [ ] Nouvelle clé SSH autorisée sur `nas01`
+- [ ] Réglages, puis applications restaurés
+- [ ] Réseau `proxy` recréé
+- [ ] Reverse proxy démarré
+- [ ] Vaultwarden démarré, vos mots de passe sont revenus
+- [ ] Les autres applications
+- [ ] Sauvegarde de nouveau programmée
+
+<Aside type="danger" title="Le piège du coffre fermé à clé">Ne gardez pas le mot de passe du dépôt **seulement** dans Vaultwarden. Vaultwarden est dans la sauvegarde : il vous faudrait l'ouvrir pour pouvoir l'ouvrir.</Aside>
+
+## 7. Le jour où : repartir de zéro
+
+L'ancien serveur est éteint. S'il redémarre à moitié, débranchez-le : deux machines avec la même adresse se gênent.
+
+### Remettre une machine en état
+
+<Etapes>
+1. [Installez Debian](/linux/debian-installation/) avec le même nom, `docker01`, et la [même adresse](/linux/premiers-reglages/), `10.10.10.30`.
+
+2. [Installez Docker](/services/docker/#1-installer). Passez l'étape des journaux : ce réglage est dans la sauvegarde.
+
+3. Refaites les étapes 2 à 4 de [Préparer la machine des copies](#2-préparer-la-machine-des-copies) : restic, une **nouvelle** clé, et son autorisation sur `nas01`. Retirez l'ancienne si le serveur ne reviendra pas.
+
+4. Passez root et ouvrez le dépôt. Tapez le mot de passe de la feuille, il ne s'affiche pas :
+
+   ```bash
+   sudo -i
+   export RESTIC_REPOSITORY=sftp:nas01:/srv/sauvegardes/docker01
+   restic snapshots --latest 1
+   ```
+
+   <Capture img="restaurer/15-nouveau" alt="Le serveur neuf voit les sauvegardes de l'ancien" />
+</Etapes>
+
+### Restaurer
+
+Restez dans la même console root.
+
+<Etapes>
+1. D'abord les réglages, le script et les médias :
+
+   ```bash
+   restic restore latest --tag systeme --target / --include /etc/sauvegarde --include '/etc/systemd/system/sauvegarde-*' --include /etc/docker/daemon.json --include /usr/local --include /srv
+   ls -l /etc/sauvegarde /srv/medias
+   ```
+
+   <Capture img="restaurer/16-systeme" alt="Réglages et médias restaurés" />
+
+   Ne restaurez pas tout `/etc` : les identifiants de disques et le réseau de l'ancienne machine peuvent empêcher la neuve de démarrer.
+
+2. Puis les applications, **Docker arrêté** pour qu'il retrouve ses volumes au démarrage :
+
+   ```bash
+   set -a; . /etc/sauvegarde/reglages; set +a
+   systemctl stop docker.socket docker
+   for app in npm vaultwarden homeassistant jellyfin glpi; do restic restore latest --tag $app --target /; done
+   systemctl start docker
+   ls /opt; docker volume ls
+   ```
+
+   <Capture img="restaurer/17-applis" alt="Cinq applications et les volumes de GLPI restaurés" />
+
+3. Les réseaux partagés ne sont pas dans les dossiers des applications. La liste est dans `etat.txt` ; ceux en `_default` se recréent seuls :
+
+   ```bash
+   grep -A9 NETWORK /etc/sauvegarde/etat.txt | cut -c1-60
+   docker network create proxy
+   ```
+
+   <Capture img="restaurer/18-reseau" alt="Réseau proxy recréé" />
+
+4. Démarrez, le reverse proxy en premier :
+
+   ```bash
+   for app in npm vaultwarden homeassistant jellyfin glpi; do (cd /opt/$app && docker compose --progress plain up -d --quiet-pull); done
+   ```
+
+   <Capture img="restaurer/19-demarrer" alt="Images téléchargées et conteneurs démarrés" />
+
+   L'avertissement *volume already exists* est normal : Docker Compose signale qu'il réutilise le volume restauré.
+</Etapes>
+
+### Les noms et les adresses
+
+**Même nom, même adresse : rien à changer.** `https://coffre.exemple.fr` et les autres répondent dès que le proxy est démarré, avec leur certificat.
+
+Si l'adresse change, corrigez-la partout où elle est écrite. Ce cas n'a pas été rejoué dans notre labo :
+
+- les noms dans votre DNS : voir [Votre propre nom (FQDN)](/commencer/fqdn/#4-le-faire-connaître-chez-vous) ;
+- la redirection des ports 80 et 443 sur la box et [OPNsense](/pare-feu/opnsense-configuration/#6-rendre-un-service-visible-depuis-internet) ;
+- l'hôte `maison.exemple.fr` dans Nginx Proxy Manager, qui vise l'adresse et non un nom de conteneur ;
+- la réservation DHCP, même à adresse égale : une carte réseau neuve a une autre adresse MAC.
+
+## 8. Vérifier chaque application
+
+Un conteneur « Up » ne prouve rien. Connectez-vous partout avec les **anciens** mots de passe.
+
+<Etapes>
+1. **Nginx Proxy Manager**, `http://10.10.10.30:81` : les hôtes sont tous **En ligne**.
+
+   <Capture img="restaurer/r-npm" alt="Quatre hôtes proxy revenus" />
+
+2. **Vaultwarden** : le mot de passe principal est accepté.
+
+   <Capture img="restaurer/r-coffre-connexion" alt="Connexion au coffre restauré" clic={[50, 62.2]} />
+
+3. Ouvrez un élément et affichez son mot de passe. Contrôlez aussi une pièce jointe.
+
+   <Capture img="restaurer/r-coffre" alt="Mot de passe de démonstration lisible après la restauration" />
+
+4. **Home Assistant** : le compte et les automatisations.
+
+   <Capture img="restaurer/r-ha" alt="Automatisation revenue et active" />
+
+5. **Jellyfin** : les films, et surtout *Continuer de regarder*.
+
+   <Capture img="restaurer/r-jf" alt="Lecture en cours conservée" />
+
+6. **GLPI** : un ticket et son fichier joint.
+
+   <Capture img="restaurer/r-glpi" alt="Ticket et pièce jointe retrouvés" />
+
+7. Pour finir, reprogrammez la sauvegarde et lancez-la une fois :
+
+   ```bash
+   systemctl daemon-reload
+   systemctl enable --now sauvegarde-docker.timer
+   systemctl start sauvegarde-docker
+   journalctl -u sauvegarde-docker -n 9 --no-pager -o cat
+   ```
+
+   <Capture img="restaurer/21-reprise" alt="Le serveur neuf continue la même série de sauvegardes" />
+</Etapes>
+
+### Combien de temps ?
+
+Mesuré dans notre labo, avec peu de données et 290 Mo à restaurer :
+
+| Étape | Durée |
+|---|---|
+| Installer Debian | 3 min |
+| Docker, restic, clé et ouverture du dépôt | 1 min |
+| Restaurer réglages, applications et médias | moins de 30 s |
+| Télécharger les images et démarrer | 1 min 30 |
+| **Total** | **environ 6 min** |
+
+Debian s'installait avec des réponses automatiques, et un script tapait les commandes. À la main, prévoyez nettement plus. Avec de gros médias, c'est leur copie qui décidera.
+
+### Une seule application
+
+Pas besoin de tout refaire. Pour revenir en arrière sur Vaultwarden, en console root :
+
+```bash
+set -a; . /etc/sauvegarde/reglages; set +a
+cd /opt/vaultwarden && docker compose down
+mv /opt/vaultwarden /opt/vaultwarden.avant
+restic restore latest --tag vaultwarden --target /
+cd /opt/vaultwarden && docker compose up -d
+```
+
+Ces commandes sont celles de la partie 7, réduites à une application ; cet enchaînement précis n'a pas été rejoué. Pour une application avec des volumes, comme GLPI, arrêtez aussi Docker pendant la restauration.
+
+Pour une date précise, remplacez `latest` par l'identifiant affiché par `restic snapshots`. Supprimez `vaultwarden.avant` une fois rassuré : sinon, la prochaine sauvegarde le copiera aussi.
+
+## 9. L'exercice de chaque trimestre
+
+Une sauvegarde jamais restaurée n'est qu'un espoir. Notez la date dans votre agenda.
+
+<Etapes>
+1. En console root, relisez tout le dépôt et restaurez le coffre **à côté**, sans toucher au vrai :
+
+   ```bash
+   apt install -y sqlite3
+   set -a; . /etc/sauvegarde/reglages; set +a
+   restic check --read-data
+   restic restore latest --tag vaultwarden --target /root/essai
+   sqlite3 /root/essai/opt/vaultwarden/data/db.sqlite3 "PRAGMA integrity_check; SELECT count(*) FROM ciphers;"
+   rm -r /root/essai
+   ```
+
+   <Capture img="restaurer/22-exercice" alt="Dépôt sans erreur, base saine, trois éléments dans le coffre" />
+
+   Vous devez lire `no errors were found`, puis `ok` et votre nombre d'éléments.
+
+2. Ouvrez le dépôt avec le mot de passe **de la feuille**, pas celui du fichier.
+
+3. Une fois par an, refaites la partie 7 en entier dans une machine virtuelle neuve. **Éteignez d'abord le vrai `docker01`** : elle prend son adresse. Ajoutez sa clé sur `nas01` sans retirer l'ancienne, et sautez la reprogrammation de la sauvegarde. Ensuite, supprimez-la, retirez sa clé et rallumez le vrai.
+</Etapes>
+
+## Les pièges
+
+- **`.env` oublié.** GLPI garde le mot de passe de sa base dans ses fichiers : avec un `.env` neuf, il ne se connecte plus.
+- **Étiquette `:2` ou `latest`.** La version téléchargée peut être plus récente que l'ancienne. `etat.txt` note l'empreinte exacte de chaque image.
+- **Un pirate sur `docker01` peut effacer les copies**, puisque sa clé y écrit. Ajoutez des instantanés automatiques sur [TrueNAS](/services/truenas/), et une copie hors de chez vous.
+- **Une sauvegarde sur le même disque** meurt avec lui. `/var/backups` ne suffit pas.
+
+## Si ça ne marche pas
+
+- **« wrong password or no key found ».** Mot de passe mal recopié : `0` et `O`, `1` et `l` se ressemblent. La casse compte.
+- **« Permission denied (publickey) ».** La nouvelle clé n'est pas dans `authorized_keys` sur `nas01`, ou le fichier n'appartient pas à `sauvegarde`.
+- **« Connection refused ».** SSH est arrêté sur `nas01`.
+- **« repository is already locked ».** Une sauvegarde interrompue a laissé un verrou. Vérifiez qu'aucune ne tourne, puis `restic unlock`.
+- **« network proxy declared as external, but could not be found ».** `docker network create proxy`.
+- **Le volume est vide.** Docker tournait pendant la restauration. Arrêtez-le, restaurez, relancez.
+- **502 par le nom.** L'application démarre encore, ou n'est pas sur le réseau `proxy`.
