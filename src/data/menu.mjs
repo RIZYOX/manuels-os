@@ -56,6 +56,7 @@ export const menu = [
   ]),
   g('Services', [
     ['Docker et Compose', 'services/docker'],
+    ['Son propre GitHub (Forgejo)', 'services/forgejo'],
     ['Tout restaurer après une panne', 'services/tout-restaurer'],
     ['Pelican Panel', 'services/pelican-panel'],
     ['Pelican Wings et serveurs de jeu', 'services/pelican-wings'],
@@ -64,6 +65,7 @@ export const menu = [
     ['Cloud privé (Nextcloud)', 'services/nextcloud'],
     ['Mots de passe (Vaultwarden)', 'services/vaultwarden'],
     ['Supervision', 'services/supervision'],
+    ['Courbes et alertes (Grafana)', 'services/grafana'],
     ['Supervision d\'un parc (Zabbix)', 'services/zabbix'],
     ['Parc et tickets (GLPI)', 'services/glpi'],
     ['Films et musique (Jellyfin)', 'services/jellyfin'],

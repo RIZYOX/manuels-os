@@ -139,6 +139,10 @@ Dans `prometheus.yml`, ajoutez un bloc sous le premier `targets`, au même nivea
           machine: web01
 ```
 
+Sous Windows, installez [windows_exporter](https://github.com/prometheus-community/windows_exporter/releases) et ouvrez son port, 9182, seulement pour `10.10.10.30`. Dans Prometheus, donnez-lui son propre `job_name`.
+
+<Aside type="note">L'ajout d'une deuxième machine, la règle `ufw` et la partie Windows n'ont pas été testés ici : le labo n'avait qu'un serveur.</Aside>
+
 ## 3. Première connexion
 
 <Etapes>
@@ -355,6 +359,16 @@ sudo systemctl stop prometheus-node-exporter
 
 Relancez avec `sudo systemctl start prometheus-node-exporter`. Un second message, **RESOLVED**, annonce le retour à la normale : ici, il est arrivé cinq minutes après.
 
+### Les alertes qui comptent
+
+| Alerte | Requête | Seuil |
+|---|---|---|
+| Machine absente | `up` | sous 1 pendant 2 minutes |
+| Disque presque plein | `node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}` | sous 0,10 |
+| Mémoire basse | `node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes` | sous 0,05 |
+
+N'alertez que sur ce qui demande une action. Trop d'alertes, et on finit par ne plus les lire.
+
 ## 9. Durée de conservation
 
 Prometheus garde 15 jours si on ne dit rien. Deux lignes du fichier Compose changent cela :
@@ -425,7 +439,7 @@ sudo ls -lh /var/backups/grafana
 
 <Capture img="grafana/gr39" alt="Sauvegarde créée" />
 
-L'archive contient le mot de passe : gardez-la à l'abri. Avec des mois de mesures, elle devient grosse. Pour ne garder que Grafana, remplacez `data` par `data/grafana`.
+L'archive contient le mot de passe : gardez-la à l'abri. Avec des mois de mesures, elle devient grosse. Pour ne garder que Grafana, remplacez `data` par `data/grafana` (variante non testée ; à la restauration, recréez alors `data/prometheus` avec son `chown`).
 
 ### Restaurer
 
