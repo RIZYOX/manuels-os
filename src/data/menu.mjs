@@ -56,6 +56,7 @@ export const menu = [
   ]),
   g('Services', [
     ['Docker et Compose', 'services/docker'],
+    ['Tout restaurer après une panne', 'services/tout-restaurer'],
     ['Pelican Panel', 'services/pelican-panel'],
     ['Pelican Wings et serveurs de jeu', 'services/pelican-wings'],
     ['Reverse proxy et HTTPS', 'services/reverse-proxy'],
