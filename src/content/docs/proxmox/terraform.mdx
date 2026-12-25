@@ -1,0 +1,863 @@
+---
+title: Créer ses VM par du code (Terraform)
+description: Écrire ses VM Proxmox dans un fichier, lire ce qui va changer, puis les créer, les modifier et les supprimer.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="outils01" ip="10.10.10.36" version="Terraform 1.17.3, fournisseur bpg/proxmox 0.127.0, Proxmox VE 9.3" niveau={2} vm="1 cœur, 1 Go de mémoire, 16 Go, Debian 13"
+  prerequis={[['Proxmox installé','/proxmox/installation/'],['Debian installé','/linux/debian-installation/'],['SSH et sudo prêts','/linux/premiers-reglages/']]}
+  sources={[['Installer Terraform','https://developer.hashicorp.com/terraform/install'],['Fournisseur bpg/proxmox','https://registry.terraform.io/providers/bpg/proxmox/latest/docs'],['Fichier d\'état','https://developer.hashicorp.com/terraform/language/state'],['Droits Proxmox','https://pve.proxmox.com/pve-docs/chapter-pveum.html']]} />
+
+Vous décrivez vos VM dans un fichier texte. Terraform compare ce fichier avec Proxmox, vous montre les différences, puis les applique si vous dites `yes`.
+
+<Schema titre="Du fichier à la VM" noeuds={[
+  {id:'f',c:0,l:0,t:'Vos fichiers .tf',s:'ce que vous voulez',k:'poste'},
+  {id:'e',c:0,l:1,t:'Fichier d\'état',s:'ce qui a été créé',k:'stock'},
+  {id:'t',c:1,l:0,t:'Terraform',s:'outils01'},
+  {id:'p',c:2,l:0,t:'Proxmox',s:'pve01, port 8006',k:'service'},
+  {id:'v',c:2,l:1,t:'VM',s:'essai01, app01, app02'},
+]} liens={[['f','t','plan'],['e','t'],['t','p','API'],['p','v']]} />
+
+## Est-ce pour vous ?
+
+**Utile** si vous créez souvent des VM, si vous voulez garder la trace de chaque changement, ou si vous êtes plusieurs à gérer le même Proxmox.
+
+**Inutile** pour deux ou trois VM qui ne bougent jamais : la [souris](/proxmox/vm-et-conteneurs/) va plus vite.
+
+| Outil | Son travail |
+|---|---|
+| [Script du lab](/proxmox/deployer-le-lab/) | Crée tout une fois. Il ne suit pas la suite. |
+| **Terraform** | Crée, modifie et supprime les **VM**, et repère les écarts. |
+| [Ansible](/linux/ansible/) | Règle ce qu'il y a **dans** les VM : paquets, comptes, services. |
+
+Terraform et Ansible se complètent : le premier crée la machine, le second l'installe.
+
+### Terraform ou OpenTofu ?
+
+Depuis la version 1.6, Terraform n'est plus un logiciel libre au sens strict : sa licence (BUSL) interdit d'en faire un produit concurrent. Pour gérer vos VM, il reste gratuit. **OpenTofu** est la copie libre, suivie par la Linux Foundation. Les commandes sont les mêmes : écrivez `tofu` à la place de `terraform`.
+
+Nous avons créé, relu et supprimé les VM de cette fiche avec OpenTofu 1.13.13, sans changer une ligne. Choisissez l'un des deux et gardez-le.
+
+## 1. Installer Terraform
+
+Sur `outils01`, un petit Debian qui ne sert qu'à ça.
+
+<Etapes>
+1. Prenez la clé de HashiCorp et vérifiez-la. L'empreinte doit être `D55C 0D1A C78A 8D81 26CB 631C FC9C A96A CA02 6560`, celle de la [page officielle](https://www.hashicorp.com/trust/security).
+
+   ```bash
+   sudo apt install -y wget gpg git curl
+   wget -qO- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+   gpg --show-keys /usr/share/keyrings/hashicorp.gpg
+   ```
+
+   <Capture img="terraform/t01-cle" alt="Empreinte de la clé HashiCorp" />
+
+2. Ajoutez le dépôt officiel.
+
+   ```bash
+   . /etc/os-release
+   echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+   sudo apt update
+   ```
+
+   <Capture img="terraform/t02-depot" alt="Dépôt HashiCorp ajouté" />
+
+3. Installez.
+
+   ```bash
+   sudo apt install -y terraform
+   terraform version
+   ```
+
+   <Capture img="terraform/t03-installe" alt="Terraform 1.17.3 installé" />
+
+4. Créez une clé SSH, sauf si vous en avez déjà une. Terraform la posera dans les VM.
+
+   ```bash
+   ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+   cat ~/.ssh/id_ed25519.pub
+   ```
+
+   <Capture img="terraform/t04-cle-ssh" alt="Clé publique SSH de outils01" />
+</Etapes>
+
+## 2. Un compte limité dans Proxmox
+
+Ne donnez jamais le compte `root` à Terraform. Nous lui réservons un **pool**, une sorte de dossier. Il ne verra que les VM et les stockages rangés dedans : vos autres VM restent hors de portée.
+
+### Le pool
+
+<Etapes>
+1. **Datacenter → Permissions → Pools → Create**.
+
+   <Capture img="terraform/g01-pools" alt="Liste des pools, vide" clic={[41.6, 13.1]} />
+
+2. Nommez-le `terraform`.
+
+   <Capture img="terraform/g02-pool" alt="Création du pool" />
+
+3. Dans l'arbre à gauche, cliquez sur le pool, puis **Members → Add → Storage**.
+
+   <Capture img="terraform/g04-membres" alt="Ajouter un stockage au pool" clic={[39.8, 19.9]} />
+
+4. Ajoutez `local-lvm`, puis recommencez avec `local`.
+
+   <Capture img="terraform/g05-storage" alt="Choix du stockage" clic={[60.2, 56]} />
+
+   <Capture img="terraform/g06-pool-pret" alt="Les deux stockages sont dans le pool" />
+</Etapes>
+
+### Le rôle
+
+<Etapes>
+1. **Datacenter → Permissions → Roles → Create**.
+
+   <Capture img="terraform/g07-roles" alt="Liste des rôles" clic={[41.6, 13.1]} />
+
+2. Nommez-le `Terraform` et cochez les 15 droits du tableau.
+
+   <Capture img="terraform/g08-role" alt="Droits cochés dans la liste" />
+
+   <Capture img="terraform/g09-role-cree" alt="Le rôle Terraform et ses droits" />
+</Etapes>
+
+| Famille | Droits |
+|---|---|
+| VM | `VM.Allocate` `VM.Audit` `VM.Clone` `VM.PowerMgmt` |
+| Réglages des VM | `VM.Config.CDROM` `VM.Config.CPU` `VM.Config.Cloudinit` `VM.Config.Disk` `VM.Config.HWType` `VM.Config.Memory` `VM.Config.Network` `VM.Config.Options` |
+| Le reste | `Datastore.AllocateSpace` `Pool.Audit` `SDN.Use` |
+
+Cette liste a suffi pour toute la fiche. Quatorze droits ont été retirés un par un : à chaque fois, une étape échouait. Sans le quinzième, `Pool.Audit`, le plan voulait remettre les VM dans le pool à chaque passage.
+
+### L'utilisateur et ses droits
+
+<Etapes>
+1. **Datacenter → Permissions → Users → Add**.
+
+   <Capture img="terraform/g10-users" alt="Liste des utilisateurs" clic={[41, 13.1]} />
+
+2. Nom `terraform`, royaume **Proxmox VE authentication server**. Laissez le mot de passe vide : ce compte n'ouvrira pas l'interface.
+
+   <Capture img="terraform/g11-utilisateur" alt="Création de l'utilisateur terraform" clic={[70.7, 70.7]} />
+
+3. **Datacenter → Permissions → Add → User Permission**.
+
+   <Capture img="terraform/g12-perm" alt="Ajouter une permission" clic={[45.8, 19.9]} />
+
+4. Premier droit : le chemin `/pool/terraform`. S'il n'est pas dans la liste, tapez-le.
+
+   <Capture img="terraform/g13-perm0" alt="Droit sur le pool" clic={[62.1, 61.9]} />
+
+5. Second droit : `/sdn/zones/localnetwork`, pour brancher les VM aux ponts réseau.
+
+   <Capture img="terraform/g13-perm1" alt="Droit sur le réseau" clic={[62.1, 61.9]} />
+
+   <Capture img="terraform/g14-perms" alt="Les deux droits en place" />
+</Etapes>
+
+### Le jeton
+
+Un jeton remplace le mot de passe. On peut le supprimer sans toucher au compte.
+
+<Etapes>
+1. **Datacenter → Permissions → API Tokens → Add**.
+
+   <Capture img="terraform/g15-jetons" alt="Liste des jetons" clic={[41, 13.1]} />
+
+2. Utilisateur `terraform@pve`, nom `outils01`. Décochez **Privilege Separation** : le jeton prend les droits du compte, déjà limités. Vous pouvez fixer une date de fin.
+
+   <Capture img="terraform/g16-jeton" alt="Création du jeton" clic={[70, 61.7]} />
+
+3. Copiez le secret. Il ne s'affiche **qu'une fois**. Nous l'avons caché sur l'image.
+
+   <Capture img="terraform/g17-secret" alt="Le secret du jeton, masqué" />
+</Etapes>
+
+## 3. Faire confiance au certificat de Proxmox
+
+Proxmox signe son certificat lui-même, et `outils01` ne connaît pas ce signataire. Beaucoup de guides règlent ça avec `insecure = true`. Évitez : Terraform ne vérifierait plus à qui il parle, et un faux serveur pourrait prendre votre jeton. Présentez plutôt le signataire à `outils01`, une seule fois.
+
+<Etapes>
+1. **pve01 → System → Certificates**. Choisissez `pve-root-ca.pem`, puis **View Certificate**.
+
+   <Capture img="terraform/g25-certif" alt="Certificats de pve01" clic={[67.3, 13.1]} />
+
+2. Copiez tout le texte de **Raw Certificate**, et gardez la fenêtre ouverte pour l'empreinte.
+
+   <Capture img="terraform/g26-ca" alt="Certificat de l'autorité et son empreinte" />
+
+3. Sur `outils01`, collez-le dans ce fichier :
+
+   ```bash
+   sudo nano /usr/local/share/ca-certificates/pve01.crt
+   ```
+
+4. Comparez l'empreinte avec celle de Proxmox, puis enregistrez l'autorité. Le `200` à la fin montre que la connexion est acceptée. L'avertissement `rehash` est sans gravité.
+
+   ```bash
+   openssl x509 -in /usr/local/share/ca-certificates/pve01.crt -noout -fingerprint -sha256
+   sudo update-ca-certificates
+   curl -sS -o /dev/null -w '%{http_code}\n' https://10.10.10.2:8006/
+   ```
+
+   <Capture img="terraform/t05-ca" alt="Même empreinte, et connexion acceptée" />
+</Etapes>
+
+## 4. Ranger le jeton hors du code
+
+<Etapes>
+1. Créez le fichier avec `nano ~/.jeton-proxmox`. Mettez votre secret à la place de `SECRET`, et gardez les guillemets simples, à cause du `!`.
+
+   ```bash title="~/.jeton-proxmox"
+   export PROXMOX_VE_API_TOKEN='terraform@pve!outils01=SECRET'
+   ```
+
+2. Fermez-le aux autres comptes, puis chargez-le. La dernière commande montre le nom du jeton, sans son secret.
+
+   ```bash
+   chmod 600 ~/.jeton-proxmox
+   . ~/.jeton-proxmox
+   echo ${PROXMOX_VE_API_TOKEN%=*}
+   ```
+
+   <Capture img="terraform/t06-jeton" alt="Jeton chargé" />
+</Etapes>
+
+Refaites `. ~/.jeton-proxmox` à chaque nouvelle session. Le fichier est hors du projet : il ne partira pas dans Git par erreur.
+
+## 5. Télécharger l'image Debian
+
+C'est l'image officielle « cloud » : un Debian déjà installé, qui se règle au premier démarrage.
+
+<Etapes>
+1. **local (pve01) → Import → Download from URL**.
+
+   <Capture img="terraform/g20-import" alt="Onglet Import du stockage local" clic={[46.2, 13.1]} />
+
+2. Collez l'adresse, puis **Query URL**.
+
+   ```text
+   https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2
+   ```
+
+   Cochez **Advanced**, choisissez **SHA-512** et collez la somme lue dans [SHA512SUMS](https://cloud.debian.org/images/cloud/trixie/20261217-2695/SHA512SUMS). Puis **Download**.
+
+   <Capture img="terraform/g21-url" alt="Adresse et somme de contrôle" clic={[70, 65.7]} />
+
+3. `checksum verified` : le fichier est intact.
+
+   <Capture img="terraform/g22-tache" alt="Image téléchargée et vérifiée" />
+</Etapes>
+
+Terraform sait aussi télécharger l'image, mais il lui faut alors trois droits de plus : `Datastore.AllocateTemplate`, `Datastore.Allocate`, et `Sys.AccessNetwork` sur le nœud. À la souris, une fois suffit.
+
+## 6. Écrire le projet
+
+<Etapes>
+1. Créez le dossier, fermé aux autres comptes.
+
+   ```bash
+   mkdir ~/lab-tf
+   chmod 700 ~/lab-tf
+   cd ~/lab-tf
+   git init -q
+   ```
+
+   <Capture img="terraform/t07-dossier" alt="Dossier du projet" />
+
+2. Créez les quatre fichiers ci-dessous avec `nano`.
+
+   ```hcl title="~/lab-tf/fournisseur.tf"
+   terraform {
+     required_version = ">= 1.9"
+
+     required_providers {
+       proxmox = {
+         source  = "bpg/proxmox"
+         version = "0.127.0"
+       }
+     }
+   }
+
+   provider "proxmox" {
+     endpoint = "https://10.10.10.2:8006/"
+   }
+   ```
+
+   Le **fournisseur** est le traducteur entre Terraform et Proxmox. `bpg/proxmox` est fait par la communauté, pas par Proxmox. Nous fixons son numéro : il est encore en 0.x et peut changer d'une version à l'autre.
+
+   ```hcl title="~/lab-tf/modele.tf"
+   resource "proxmox_virtual_environment_vm" "modele" {
+     name          = "modele-tf"
+     vm_id         = 9001
+     node_name     = "pve01"
+     pool_id       = "terraform"
+     template      = true
+     started       = false
+     machine       = "q35"
+     scsi_hardware = "virtio-scsi-single"
+
+     operating_system {
+       type = "l26"
+     }
+
+     cpu {
+       type  = "host"
+       cores = 1
+     }
+
+     memory {
+       dedicated = 512
+     }
+
+     disk {
+       interface    = "scsi0"
+       datastore_id = "local-lvm"
+       import_from  = "local:import/debian-13-genericcloud-amd64-20261217-2695.qcow2"
+       size         = 4
+       discard      = "on"
+       iothread     = true
+     }
+
+     network_device {
+       bridge = "vmbr1"
+     }
+
+     serial_device {}
+
+     initialization {
+       datastore_id = "local-lvm"
+     }
+   }
+   ```
+
+   ```hcl title="~/lab-tf/vm.tf"
+   locals {
+     machines = {
+       essai01 = { id = 201, ip = "10.10.10.71", memoire = 512, disque = 4 }
+     }
+   }
+
+   resource "proxmox_virtual_environment_vm" "vm" {
+     for_each = local.machines
+
+     name            = each.key
+     vm_id           = each.value.id
+     node_name       = "pve01"
+     pool_id         = "terraform"
+     machine         = "q35"
+     scsi_hardware   = "virtio-scsi-single"
+     stop_on_destroy = true
+
+     clone {
+       vm_id = proxmox_virtual_environment_vm.modele.vm_id
+     }
+
+     operating_system {
+       type = "l26"
+     }
+
+     cpu {
+       type  = "host"
+       cores = 1
+     }
+
+     memory {
+       dedicated = each.value.memoire
+     }
+
+     disk {
+       interface    = "scsi0"
+       datastore_id = "local-lvm"
+       size         = each.value.disque
+       discard      = "on"
+       iothread     = true
+     }
+
+     network_device {
+       bridge = "vmbr1"
+     }
+
+     serial_device {}
+
+     initialization {
+       datastore_id = "local-lvm"
+
+       ip_config {
+         ipv4 {
+           address = "${each.value.ip}/24"
+           gateway = "10.10.10.1"
+         }
+       }
+
+       user_account {
+         username = "adminlab"
+         keys     = [trimspace(file(pathexpand("~/.ssh/id_ed25519.pub")))]
+       }
+     }
+
+     lifecycle {
+       ignore_changes = [clone]
+     }
+   }
+
+   output "adresses" {
+     value = { for nom, vm in local.machines : nom => vm.ip }
+   }
+   ```
+
+   ```text title="~/lab-tf/.gitignore"
+   .terraform/
+   *.tfstate
+   *.tfstate.*
+   *.tfvars
+   ```
+
+3. Vérifiez. Le `.gitignore` empêche Git de prendre les fichiers sensibles.
+
+   ```bash
+   ls -A
+   cat .gitignore
+   ```
+
+   <Capture img="terraform/t08-fichiers" alt="Les fichiers du projet" />
+</Etapes>
+
+Trois lignes à connaître dans `vm.tf` :
+
+- `machines` est votre liste. Le bloc du dessous s'applique à chaque ligne, grâce à `for_each`.
+- `stop_on_destroy` coupe la VM au moment de la supprimer. Sans l'agent QEMU, Proxmox ne peut que la prier de s'éteindre.
+- `ignore_changes = [clone]` évite de refaire une VM parce que son modèle a changé. Il sauve aussi vos VM si vous [perdez l'état](#perdre-létat-et-le-refaire).
+
+## 7. Créer la première VM
+
+<Aside type="caution" title="Vérifiez l'adresse">Avant chaque `apply` ou `destroy`, regardez la ligne `endpoint` de `fournisseur.tf`. C'est ce serveur-là qui va changer.</Aside>
+
+<Etapes>
+1. `init` télécharge le fournisseur. À faire une fois par projet.
+
+   ```bash
+   terraform init
+   ```
+
+   <Capture img="terraform/t10-init" alt="Fournisseur installé" />
+
+2. `plan` montre ce qui va changer, **sans rien faire**. Lisez toujours la dernière ligne : ici, 2 à créer, 0 à modifier, 0 à détruire.
+
+   ```bash
+   terraform plan
+   ```
+
+   <Capture img="terraform/t11-plan" alt="Plan : deux créations" />
+
+3. `apply` refait le plan et pose la question. Seul `yes` lance le travail.
+
+   ```bash
+   terraform apply
+   ```
+
+   <Capture img="terraform/t12-apply" alt="Modèle et VM créés en quelques secondes" />
+
+4. La VM est dans Proxmox. En bas, les tâches sont signées `terraform@pve`.
+
+   <Capture img="terraform/g30-vm" alt="essai01 démarrée dans Proxmox" />
+
+5. Attendez une trentaine de secondes, puis connectez-vous.
+
+   ```bash
+   ssh adminlab@10.10.10.71
+   ```
+
+   <Capture img="terraform/t13-ssh" alt="Connecté dans essai01" />
+</Etapes>
+
+Les captures montrent la version 0.126.0 du fournisseur : nous sommes partis d'elle exprès, pour essayer la [mise à jour](#13-mettre-à-jour-le-fournisseur) vers la 0.127.0.
+
+## 8. Changer la mémoire
+
+<Etapes>
+1. Dans `vm.tf`, passez `essai01` de `memoire = 512` à `memoire = 768`, puis regardez le plan. Le signe `~` veut dire « modifié sur place ».
+
+   ```bash
+   terraform plan
+   ```
+
+   <Capture img="terraform/t20-plan-mem" alt="Plan : la mémoire passe de 512 à 768" />
+
+2. Appliquez.
+
+   ```bash
+   terraform apply
+   ```
+
+   <Capture img="terraform/t21-apply-mem" alt="Changement appliqué en trois secondes" />
+
+3. Dans Proxmox, la VM a 768 Mo. Regardez les tâches : **Stop**, puis **Start**.
+
+   <Capture img="terraform/g31-mem" alt="Nouvelle mémoire et redémarrage" />
+</Etapes>
+
+<Aside type="danger" title="La VM a été coupée, et le plan ne le dit pas">Avec nos fichiers, un changement de mémoire **arrête la VM d'un coup**, comme une prise débranchée, puis la rallume. Pour une vraie machine, éteignez-la d'abord proprement (`sudo poweroff` dans la VM), puis lancez `apply` : il la modifie et la rallume, sans coupure brutale. C'est ce que nous avons vérifié.</Aside>
+
+## 9. Plusieurs VM d'un coup
+
+<Etapes>
+1. Ajoutez deux lignes à la liste.
+
+   ```hcl title="~/lab-tf/vm.tf, au début"
+   locals {
+     machines = {
+       essai01 = { id = 201, ip = "10.10.10.71", memoire = 768, disque = 4 }
+       app01   = { id = 202, ip = "10.10.10.72", memoire = 384, disque = 4 }
+       app02   = { id = 203, ip = "10.10.10.73", memoire = 384, disque = 5 }
+     }
+   }
+   ```
+
+2. Appliquez. `essai01` n'est pas touchée.
+
+   ```bash
+   terraform apply
+   ```
+
+   <Capture img="terraform/t23-apply-parc" alt="Deux VM de plus en treize secondes" />
+
+   <Capture img="terraform/g32-parc" alt="Les trois VM dans Proxmox" />
+</Etapes>
+
+Un disque peut grandir en changeant `disque`. Le système de la VM s'est étendu tout seul dans notre essai.
+
+## 10. Quelqu'un a changé une VM à la main
+
+<Etapes>
+1. Dans Proxmox, nous passons la mémoire d'`app01` à 512 Mo.
+
+   <Capture img="terraform/g33-main" alt="Mémoire changée à la souris" clic={[62.1, 65]} />
+
+2. Terraform voit l'écart et propose de revenir à ce que dit le code.
+
+   ```bash
+   terraform plan
+   ```
+
+   <Capture img="terraform/t24-ecart" alt="Écart détecté : 512 au lieu de 384" />
+
+3. À vous de choisir. Si le changement était une erreur, `terraform apply` remet 384. S'il était voulu, écrivez 512 dans `vm.tf` : le plan redevient vide.
+
+   <Capture img="terraform/t25-remis" alt="La mémoire est revenue à 384" />
+</Etapes>
+
+Terraform ne surveille que ce qui est écrit dans vos fichiers. Une note et des étiquettes ajoutées à la main sur `app02` n'ont pas été signalées.
+
+## 11. Lire les lignes dangereuses
+
+<Aside type="danger" title="Destroy et replace effacent les disques">Avant chaque `yes`, cherchez **destroy** et **replaced**. Une VM « remplacée » est supprimée avec ses données, puis recréée vide.</Aside>
+
+Cette commande ne garde que les titres du plan :
+
+```bash
+terraform plan -no-color | grep -E '^  #|^Plan|forces'
+```
+
+**Changer le numéro d'une VM** ne la renumérote pas, cela la remplace. Le mot `forces replacement` montre la ligne coupable.
+
+<Capture img="terraform/t34-remplace" alt="app02 serait détruite puis recréée" />
+
+**Retirer une ligne de la liste** supprime la VM.
+
+<Capture img="terraform/t44-retirer" alt="app02 retirée de la liste, donc détruite" />
+
+<Capture img="terraform/t45-retirer" alt="app02 supprimée, les autres restent" />
+
+Renommer une ligne de la liste a le même danger : pour Terraform, l'ancienne disparaît. Terraform prévoit un bloc `moved` pour ce cas, non testé ici.
+
+## 12. Reprendre une VM existante, et la protéger
+
+`ancien01`, VM 210, a été créée sans Terraform. Nous allons la lui confier.
+
+<Etapes>
+1. Mettez-la dans le pool : **terraform → Members → Add → Virtual Machine**.
+
+   <Capture img="terraform/g40-pool" alt="ancien01 ajoutée au pool" clic={[77.8, 89]} />
+
+2. Décrivez-la telle qu'elle est. Recopiez les valeurs de son onglet **Hardware**.
+
+   ```hcl title="~/lab-tf/ancien01.tf"
+   import {
+     to = proxmox_virtual_environment_vm.ancien01
+     id = "pve01/210"
+   }
+
+   resource "proxmox_virtual_environment_vm" "ancien01" {
+     name          = "ancien01"
+     vm_id         = 210
+     node_name     = "pve01"
+     pool_id       = "terraform"
+     started       = false
+     on_boot       = false
+     scsi_hardware = "virtio-scsi-single"
+
+     operating_system {
+       type = "l26"
+     }
+
+     cpu {
+       type  = "x86-64-v2-AES"
+       cores = 1
+     }
+
+     memory {
+       dedicated = 256
+     }
+
+     disk {
+       interface    = "scsi0"
+       datastore_id = "local-lvm"
+       size         = 2
+       iothread     = true
+     }
+
+     network_device {
+       bridge   = "vmbr1"
+       firewall = true
+     }
+
+     cdrom {
+       interface = "ide2"
+       file_id   = "none"
+     }
+
+     lifecycle {
+       prevent_destroy = true
+     }
+   }
+   ```
+
+   `started = false` convient ici, car cette VM est éteinte. Pour une VM allumée, écrivez `true`, sinon Terraform voudra l'éteindre.
+
+3. Le plan doit dire **1 to import** et **0** partout ailleurs. Sinon, corrigez le fichier, pas la VM.
+
+   ```bash
+   terraform plan
+   ```
+
+   <Capture img="terraform/t30-import-plan" alt="Un import et aucun changement" />
+
+4. Appliquez.
+
+   ```bash
+   terraform apply
+   ```
+
+   <Capture img="terraform/t31-import" alt="ancien01 est suivie par Terraform" />
+</Etapes>
+
+Pour une VM compliquée, `terraform plan -generate-config-out=brouillon.tf` écrit un premier fichier à partir du seul bloc `import`. Il faut le relire : dans notre essai, nous avons dû retirer les lignes `id` et `units = 0`.
+
+### La protection contre la suppression
+
+`prevent_destroy = true` bloque la destruction. Essayons :
+
+```bash
+terraform destroy -target=proxmox_virtual_environment_vm.ancien01
+```
+
+<Capture img="terraform/t32-refus" alt="Suppression refusée" />
+
+Cette protection a un trou : elle est écrite dans le fichier. **Supprimez `ancien01.tf`, et elle disparaît avec lui.** Le plan veut alors détruire la VM :
+
+<Capture img="terraform/t33-bloc" alt="Sans son fichier, la VM serait détruite" />
+
+Pour une VM importante, gardez donc aussi des [sauvegardes](/proxmox/sauvegardes/).
+
+### Rendre une VM sans la supprimer
+
+Pour que Terraform oublie une VM en la laissant vivre, retirez-la de l'état, puis effacez son fichier :
+
+```bash
+terraform state rm proxmox_virtual_environment_vm.ancien01
+rm ancien01.tf
+```
+
+<Capture img="terraform/t46-oublier" alt="ancien01 oubliée par Terraform" />
+
+## Le fichier d'état
+
+`terraform.tfstate` est la mémoire de Terraform : il relie chaque bloc de code à une vraie VM. Ne le modifiez jamais à la main.
+
+### Il contient vos secrets en clair
+
+Pour le montrer, nous avons ajouté un mot de passe de démonstration à `user_account`. Le plan affichait `(sensitive value)`. Le fichier d'état, lui, dit tout :
+
+```bash
+ls -l terraform.tfstate*
+terraform state list
+grep '"password"' terraform.tfstate
+```
+
+<Capture img="terraform/t35-secret" alt="Mot de passe de démonstration lisible dans l'état" />
+
+- Préférez une clé SSH à un mot de passe, comme dans cette fiche.
+- Gardez le dossier en `chmod 700`, et l'état hors de Git.
+- Changer un secret ne suffit pas : `terraform.tfstate.backup` garde l'ancien jusqu'au changement suivant.
+
+Ajouter ce mot de passe a aussi relancé le premier réglage des VM : elles ont changé de clé SSH, et `ssh` a prévenu avec `REMOTE HOST IDENTIFICATION HAS CHANGED`.
+
+### Le sauvegarder
+
+Après chaque `apply`, copiez l'état, puis envoyez la copie sur une **autre** machine, dans un endroit privé.
+
+```bash
+cp -p terraform.tfstate ~/terraform.tfstate.$(date +%F)
+ls -l ~/terraform.tfstate.*
+```
+
+<Capture img="terraform/t36-sauve" alt="Copie datée de l'état" />
+
+### Perdre l'état, et le refaire
+
+Sans état, Terraform croit que rien n'existe et veut tout recréer.
+
+<Capture img="terraform/t37-perdu" alt="Le plan veut recréer les VM déjà là" />
+
+Dans notre essai, `apply` s'est arrêté sur une erreur et n'a rien abîmé, car les numéros étaient déjà pris :
+
+<Capture img="terraform/t38-refus" alt="VM 9001 already exists" />
+
+La meilleure réponse est de remettre votre copie. Sinon, réimportez.
+
+<Etapes>
+1. Ajoutez un fichier qui relie le code aux VM existantes.
+
+   ```hcl title="~/lab-tf/reprise.tf"
+   import {
+     to = proxmox_virtual_environment_vm.modele
+     id = "pve01/9001"
+   }
+
+   import {
+     for_each = local.machines
+     to       = proxmox_virtual_environment_vm.vm[each.key]
+     id       = "pve01/${each.value.id}"
+   }
+   ```
+
+2. Le plan doit afficher **0 to destroy**. S'il parle de remplacer, arrêtez-vous.
+
+   ```bash
+   terraform plan -no-color | grep -E '^  #|^Plan|forces'
+   ```
+
+   <Capture img="terraform/t39-reprise" alt="Quatre imports, aucune destruction" />
+
+3. Appliquez. Les VM n'ont pas redémarré.
+
+   ```bash
+   terraform apply
+   ```
+
+   <Capture img="terraform/t40-reprise" alt="Les quatre VM sont retrouvées" />
+
+4. Effacez `reprise.tf`. Le plan est vide : tout est revenu.
+
+   ```bash
+   rm reprise.tf
+   terraform plan
+   ```
+
+   <Capture img="terraform/t41-pareil" alt="Aucun changement" />
+</Etapes>
+
+<Aside type="danger" title="Gardez ignore_changes">Lors d'un premier essai sans `ignore_changes = [clone]` et avec un code incomplet, ce même plan voulait **remplacer toutes les VM**. Seule la lecture du plan nous a évité la perte.</Aside>
+
+### Travailler à plusieurs
+
+Mettez le code dans Git, par exemple sur [Forgejo](/services/forgejo/). L'état ne doit pas y aller. Vérifiez la liste avant d'enregistrer :
+
+```bash
+git add . && git status --short
+```
+
+<Capture img="terraform/t48-git" alt="Ni état, ni jeton dans Git" />
+
+Gardez `.terraform.lock.hcl` : il fige la version du fournisseur pour tout le monde.
+
+L'état doit, lui, être commun et verrouillé pendant un `apply`. Terraform appelle cela un [backend](https://developer.hashicorp.com/terraform/language/backend) : une base PostgreSQL ou un stockage S3, par exemple. **Nous ne l'avons pas testé.** Sans lui, une seule personne lance Terraform, depuis `outils01`.
+
+## 13. Mettre à jour le fournisseur
+
+Lisez les [notes de version](https://github.com/bpg/terraform-provider-proxmox/releases) et copiez l'état. Changez ensuite `version` dans `fournisseur.tf` ; ici, de `0.126.0` à `0.127.0`.
+
+```bash
+terraform init -upgrade
+terraform plan
+```
+
+<Capture img="terraform/t43-maj" alt="Fournisseur 0.127.0, aucun changement" />
+
+Le plan doit être vide. S'il propose des changements alors que vous n'avez touché à rien, n'appliquez pas : remettez l'ancien numéro et refaites `terraform init -upgrade`. Ce retour arrière n'a pas été testé.
+
+Terraform lui-même se met à jour avec `sudo apt upgrade`.
+
+## 14. Votre propre nom (FQDN)
+
+But : écrire `pve01.exemple.fr` au lieu de l'adresse IP. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+<Etapes>
+1. Le nom doit figurer dans le certificat. Regardez la colonne **Subject Alternative Names** dans **pve01 → System → Certificates**. Proxmox y met le nom complet donné à l'installation.
+
+2. Ce nom doit mener à `10.10.10.2`, par votre DNS local. À défaut, sur `outils01` seulement :
+
+   ```bash
+   echo "10.10.10.2 pve01.exemple.fr pve01" | sudo tee -a /etc/hosts
+   getent hosts pve01.exemple.fr
+   ```
+
+3. Changez `endpoint` dans `fournisseur.tf`, puis vérifiez.
+
+   ```bash
+   grep endpoint fournisseur.tf
+   terraform plan
+   ```
+
+   <Capture img="terraform/t42-fqdn" alt="Terraform passe par le nom, sans changement" />
+</Etapes>
+
+Avec un vrai domaine, Proxmox peut demander un certificat Let's Encrypt dans la partie **ACME** de la même page. L'étape 3 de cette fiche devient alors inutile. Nous ne l'avons pas testé, faute de vrai domaine.
+
+N'ouvrez pas le port 8006 sur Internet : passez par un [VPN](/pare-feu/wireguard/).
+
+## 15. Tout supprimer
+
+`destroy` efface tout ce que Terraform suit, disques compris. **Il n'y a pas de retour possible.** Lisez la liste, puis le nombre.
+
+```bash
+terraform destroy
+```
+
+<Capture img="terraform/t47-destroy" alt="Trois machines supprimées" />
+
+`ancien01`, que Terraform avait oubliée, est toujours là.
+
+<Capture img="terraform/g50-reste" alt="Seule ancien01 reste dans Proxmox" />
+
+L'image Debian reste dans `local` : effacez-la à la souris. Si vous arrêtez Terraform, supprimez aussi le jeton.
+
+## Si ça ne marche pas
+
+Les cas de cette liste ont été reproduits dans notre labo.
+
+- **`HTTP 401 … Authentication failed!`** Le jeton est faux. Vérifiez `~/.jeton-proxmox` et rechargez-le. Sur un projet neuf, `plan` passe quand même : l'erreur n'arrive qu'à `apply`.
+
+  <Capture img="terraform/t61-401" alt="Jeton refusé par Proxmox" />
+
+- **`must provide either username and password, an API token, or a ticket`.** Le jeton n'est pas chargé : `. ~/.jeton-proxmox`.
+- **`HTTP 403 … Permission check failed`.** Il manque un droit, écrit entre parenthèses. Si c'est `VM.Audit` sur une VM existante, elle n'est pas dans le pool.
+
+  <Capture img="terraform/t60-403" alt="La VM 210 n'est pas encore dans le pool" />
+
+- **`x509: certificate signed by unknown authority`.** Refaites l'[étape 3](#3-faire-confiance-au-certificat-de-proxmox).
+- **`the requested resource already exists`.** Le numéro est déjà pris, peut-être par une VM que Terraform ne voit pas. Changez `id`.
+- **`Inconsistent dependency lock file`.** Vous avez changé la version du fournisseur : `terraform init -upgrade`.
+- **`REMOTE HOST IDENTIFICATION HAS CHANGED`.** Normal si la VM vient d'être recréée à la même adresse. Sinon, cherchez pourquoi avant d'effacer l'ancienne clé avec `ssh-keygen -R 10.10.10.71`.
