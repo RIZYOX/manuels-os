@@ -68,6 +68,7 @@ export const menu = [
     ['Un seul compte partout (Authentik)', 'services/authentik'],
     ['Bloquer la pub (AdGuard Home)', 'services/adguard-home'],
     ['Cloud privé (Nextcloud)', 'services/nextcloud'],
+    ['Ranger ses papiers (Paperless)', 'services/paperless'],
     ['Mots de passe (Vaultwarden)', 'services/vaultwarden'],
     ['Supervision', 'services/supervision'],
     ['Courbes et alertes (Grafana)', 'services/grafana'],
