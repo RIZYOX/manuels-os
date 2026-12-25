@@ -46,6 +46,7 @@ export const menu = [
     ['Installer AlmaLinux ou Rocky 10', 'linux/alma-rocky'],
     ['PC sous Linux Mint 27', 'linux/linux-mint'],
     ['PC sous Ubuntu Desktop 26.04', 'linux/ubuntu-desktop'],
+    ['PC sous Fedora 45', 'linux/fedora'],
     ['Installer par le réseau (PXE)', 'linux/pxe'],
     ['Régler plusieurs serveurs (Ansible)', 'linux/ansible'],
   ]),

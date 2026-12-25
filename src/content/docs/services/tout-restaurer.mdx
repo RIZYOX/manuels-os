@@ -151,7 +151,7 @@ echecs=""
 
 for dossier in /opt/*; do
   app=${dossier##*/}
-  [ -f "$dossier/compose.yaml" ] || { echo "== $app : pas de compose.yaml, ignoré"; continue; }
+  [ -n "$(ls "$dossier"/{,docker-}compose.y{a,}ml 2>/dev/null)" ] || { echo "== $app : pas de fichier Compose, ignoré"; continue; }
   echo "== $app"
   cd "$dossier"
 
@@ -193,7 +193,9 @@ time sudo sauvegarde-docker
 
 Dans notre labo, 38 secondes pour cinq applications. Chacune n'est coupée que pendant sa propre copie.
 
-Une nouvelle application dans `/opt` est prise en compte toute seule, si elle a un `compose.yaml`. Regardez ce qui est enregistré :
+Une nouvelle application dans `/opt` est prise en compte toute seule, si elle a un fichier `compose.yaml`, `compose.yml` ou `docker-compose.yml`. Lisez les lignes « ignoré » : ces dossiers ne sont **pas** sauvegardés.
+
+<Aside type="caution" title="Immich, Authentik : reprenez ce script">Une première version de ce script, en ligne le 25 décembre 2026, ne reconnaissait que `compose.yaml` et sautait donc [Immich](/services/immich/) et [Authentik](/services/authentik/). Pour Immich, ajoutez aussi vos photos aux réglages : `AUTRES="/srv/medias /srv/immich"`. La recherche des trois noms a été vérifiée, mais la restauration de ces deux applications par ce script n'a pas été testée : suivez aussi la sauvegarde de leur propre fiche.</Aside> Regardez ce qui est enregistré :
 
 ```bash
 sudo sh -c 'set -a; . /etc/sauvegarde/reglages; restic snapshots'
