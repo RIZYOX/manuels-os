@@ -63,6 +63,7 @@ export const menu = [
     ['Pelican Panel', 'services/pelican-panel'],
     ['Pelican Wings et serveurs de jeu', 'services/pelican-wings'],
     ['Reverse proxy et HTTPS', 'services/reverse-proxy'],
+    ['Un seul compte partout (Authentik)', 'services/authentik'],
     ['Bloquer la pub (AdGuard Home)', 'services/adguard-home'],
     ['Cloud privé (Nextcloud)', 'services/nextcloud'],
     ['Mots de passe (Vaultwarden)', 'services/vaultwarden'],
@@ -76,6 +77,7 @@ export const menu = [
     ['Bureaux à distance (Guacamole)', 'services/guacamole'],
     ['NAS avec TrueNAS', 'services/truenas'],
     ['NAS léger (OpenMediaVault)', 'services/openmediavault'],
+    ['Découvrir Kubernetes (k3s)', 'services/k3s'],
   ]),
   g('Sécurité', [
     ['Surveiller ses machines (Wazuh)', 'securite/wazuh'],

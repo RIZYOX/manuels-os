@@ -478,7 +478,7 @@ helm rollback podinfo 1
 
 <Capture img="k3s/k21" alt="Mise à jour puis retour en arrière avec Helm" />
 
-Les réglages possibles d'un chart : `helm show values oci://ghcr.io/stefanprodan/charts/podinfo`. Pour tout enlever : `helm uninstall podinfo`. N'installez que des charts dont vous connaissez l'auteur.
+Les réglages possibles d'un chart : `helm show values oci://ghcr.io/stefanprodan/charts/podinfo`. Pour tout enlever : `helm uninstall podinfo` (non testé ici). N'installez que des charts dont vous connaissez l'auteur.
 
 ## 11. Sauvegarder
 
@@ -540,6 +540,8 @@ sudo k3s-uninstall.sh
 <Capture img="k3s/k27" alt="k3s désinstallé" />
 
 ## Si ça ne marche pas
+
+Seule une partie de ces pannes a été provoquée dans notre labo.
 
 Commencez toujours par ces trois commandes. Les dernières lignes de `describe` disent presque toujours pourquoi.
 
