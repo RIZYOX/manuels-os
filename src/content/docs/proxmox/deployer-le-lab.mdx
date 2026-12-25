@@ -98,3 +98,5 @@ Tout se passe dans **pve01 → Shell**.
 
 5. Installez l'agent dans chaque Debian, il n'est pas dans l'image : `sudo apt install -y qemu-guest-agent`, puis `sudo systemctl start qemu-guest-agent`.
 </Etapes>
+
+Ce script crée tout une seule fois. Pour modifier ensuite vos VM par du code, et repérer les changements faits à la main, voyez [Terraform](/proxmox/terraform/).

@@ -17,6 +17,7 @@ export const menu = [
     ['Installer Proxmox VE', 'proxmox/installation'],
     ['Créer VM et conteneurs', 'proxmox/vm-et-conteneurs'],
     ['Déployer tout le lab par script', 'proxmox/deployer-le-lab'],
+    ['Créer ses VM par du code (Terraform)', 'proxmox/terraform'],
     ['Sauvegarder avec PBS', 'proxmox/sauvegardes'],
     ['Relier trois Proxmox (cluster)', 'proxmox/cluster'],
   ]),

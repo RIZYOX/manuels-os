@@ -260,6 +260,8 @@ git status
 
 Avant le premier `git commit`, vérifiez que `secret.yml` commence bien par `$ANSIBLE_VAULT`.
 
+Ansible règle ce qu'il y a dans les machines. Pour créer les VM elles-mêmes par du code, voyez [Terraform](/proxmox/terraform/).
+
 ## Si ça ne marche pas
 
 - **UNREACHABLE.** SSH ne passe pas. Testez `ssh adminlab@10.10.10.21` : la connexion doit s'ouvrir sans mot de passe.

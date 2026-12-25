@@ -204,6 +204,8 @@ Proxmox signe son certificat lui-même, et `outils01` ne connaît pas ce signata
    <Capture img="terraform/t05-ca" alt="Même empreinte, et connexion acceptée" />
 </Etapes>
 
+Dans notre essai, ce fichier a été copié par SSH, et non collé avec `nano`. L'empreinte est la vérification qui compte.
+
 ## 4. Ranger le jeton hors du code
 
 <Etapes>
@@ -813,6 +815,8 @@ But : écrire `pve01.exemple.fr` au lieu de l'adresse IP. Le principe et les ré
    echo "10.10.10.2 pve01.exemple.fr pve01" | sudo tee -a /etc/hosts
    getent hosts pve01.exemple.fr
    ```
+
+   C'est cette seconde méthode que nous avons testée.
 
 3. Changez `endpoint` dans `fournisseur.tf`, puis vérifiez.
 
