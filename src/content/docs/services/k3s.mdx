@@ -1,0 +1,561 @@
+---
+title: Découvrir Kubernetes sans se noyer (k3s)
+description: Installer k3s sur une seule machine, publier une application avec un nom et un certificat, garder ses données, réparer, mettre à jour et sauvegarder.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="k3s01" ip="10.10.10.60" version="k3s 1.37 sur Debian 13" niveau={3} vm="2 cœurs, 2 Go de mémoire, 30 Go"
+  prerequis={[['Savoir se servir de Docker','/services/docker/'],['Un nom de domaine','/commencer/fqdn/']]}
+  sources={[['Démarrage rapide','https://docs.k3s.io/quick-start'],['Mise à jour','https://docs.k3s.io/upgrades/manual'],['Sauvegarde','https://docs.k3s.io/datastore/backup-restore'],['Les bases de Kubernetes','https://kubernetes.io/docs/tutorials/kubernetes-basics/'],['Helm','https://helm.sh/docs/']]} />
+
+Kubernetes fait tourner des conteneurs et les **répare tout seul**. Vous écrivez ce que vous voulez, « trois copies de cette application », et il s'en occupe. **k3s** est un vrai Kubernetes, en version légère, qui s'installe en une commande.
+
+<Schema titre="Le chemin d'une visite" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',s:'bonjour.exemple.fr',k:'externe'},
+  {id:'i',c:1,l:0,t:'Ingress (Traefik)',s:'ports 80 et 443'},
+  {id:'s',c:2,l:0,t:'Service',s:'adresse fixe',k:'service'},
+  {id:'a',c:3,l:0,t:'Pod 1',k:'service'},
+  {id:'b',c:3,l:1,t:'Pod 2',k:'service'},
+  {id:'v',c:2,l:1,t:'Volume',s:'données gardées',k:'stock'},
+]} liens={[['n','i','HTTPS'],['i','s'],['s','a'],['s','b'],['b','v']]} />
+
+## Docker ou Kubernetes ?
+
+| Votre cas | Prenez |
+|---|---|
+| Quelques applications à la maison, une machine | **[Docker Compose](/services/docker/)** |
+| Le mode d'emploi de l'application donne un `compose.yaml` | **Docker Compose** |
+| Apprendre l'outil des entreprises | **k3s** |
+| Plusieurs machines qui se relaient en cas de panne | **k3s**, à partir de trois machines |
+| Des mises à jour sans coupure | **k3s** |
+
+Soyons francs : pour Jellyfin ou Nextcloud à la maison, Docker est plus simple et suffit. k3s occupe environ 1 Go de mémoire **avant** vos applications. Essayez-le dans une VM à part.
+
+## Les mots à connaître
+
+| Mot | En clair |
+|---|---|
+| **Nœud** | Une machine du groupe. Ici, une seule. |
+| **Pod** | Un conteneur qui tourne. Il est jetable : il peut disparaître et renaître ailleurs. |
+| **Deployment** | La consigne : quelle image, combien de copies. Il recrée les pods manquants. |
+| **Service** | Une adresse interne fixe devant des pods qui changent. |
+| **Ingress** | L'entrée depuis le navigateur : tel nom va vers tel service. |
+| **PVC** | Une demande de disque, pour les données à garder. |
+| **Secret** | Un mot de passe ou un certificat, rangé à part. |
+| **Namespace** | Un dossier pour ranger tout cela. Par défaut : `default`. |
+
+## 1. Installer
+
+Partez d'une [Debian](/linux/debian-installation/) neuve, avec une adresse fixe et **sans** autre serveur web : k3s prend les ports 80 et 443.
+
+```bash
+curl -sfL https://get.k3s.io | sh -
+```
+
+<Capture img="k3s/k01" alt="Installation de k3s" />
+
+Notre capture installe volontairement la version précédente, avec `INSTALL_K3S_CHANNEL=v1.36`, pour vous montrer une vraie mise à jour à l'étape 9.
+
+Donnez à votre compte le droit de piloter k3s, sans `sudo` à chaque fois :
+
+```bash
+mkdir -p ~/.kube && sudo install -o $USER -m 600 /etc/rancher/k3s/k3s.yaml ~/.kube/config
+echo 'export KUBECONFIG=~/.kube/config' >> ~/.bashrc && source ~/.bashrc
+kubectl get nodes
+```
+
+<Capture img="k3s/k02" alt="Le nœud est prêt" />
+
+`kubectl` est la commande qui sert à tout. Attendez **Ready**.
+
+```bash
+kubectl get pods -A
+```
+
+<Capture img="k3s/k03" alt="Les pods fournis avec k3s" />
+
+k3s apporte déjà l'essentiel : `traefik` (le reverse proxy), `coredns` (les noms internes), `local-path` (les volumes) et `metrics-server` (les mesures). Les deux lignes **Completed** sont normales : ce sont des tâches finies.
+
+<Aside type="caution" title="Pare-feu et clés">Le fichier `~/.kube/config` donne tous les droits : ne le partagez pas. N'ouvrez jamais le port 6443 sur Internet. Si vous utilisez `ufw`, la documentation demande d'autoriser `6443/tcp`, `10.42.0.0/16` et `10.43.0.0/16` ; ce réglage n'a pas été testé ici.</Aside>
+
+## 2. Première application
+
+Dans Kubernetes, tout s'écrit dans des fichiers. Gardez-les dans un dossier : c'est votre installation.
+
+```bash
+mkdir -p ~/k3s && cd ~/k3s
+nano bonjour.yaml
+```
+
+```yaml title="~/k3s/bonjour.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bonjour
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bonjour
+  template:
+    metadata:
+      labels:
+        app: bonjour
+    spec:
+      containers:
+        - name: web
+          image: traefik/whoami:v1.11.0
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+```
+
+- `replicas` : le nombre de copies.
+- `app: bonjour` : l'**étiquette**. C'est elle qui relie les morceaux entre eux. Elle doit être identique partout.
+- `readinessProbe` : la page à interroger pour savoir si le pod est prêt.
+- `limits` : la mémoire à ne pas dépasser.
+
+```bash
+kubectl apply -f bonjour.yaml
+kubectl rollout status deployment/bonjour
+kubectl get pods
+```
+
+<Capture img="k3s/k05" alt="Premier pod en marche" />
+
+## 3. Lui donner une adresse interne
+
+L'adresse d'un pod change à chaque naissance. Le service, lui, ne bouge pas.
+
+```yaml title="~/k3s/service.yaml"
+apiVersion: v1
+kind: Service
+metadata:
+  name: bonjour
+spec:
+  selector:
+    app: bonjour
+  ports:
+    - port: 80
+```
+
+```bash
+kubectl apply -f service.yaml
+kubectl get service bonjour
+curl "http://$(kubectl get service bonjour -o jsonpath='{.spec.clusterIP}')"
+```
+
+<Capture img="k3s/k06" alt="Le service répond avec le nom du pod" />
+
+Cette petite application affiche le nom du pod qui répond : pratique pour la suite. L'adresse en `10.43` n'est joignable que depuis k3s.
+
+## 4. Votre propre nom (FQDN)
+
+But : ouvrir `https://bonjour.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+Ici, pas de Nginx Proxy Manager : **Traefik**, fourni avec k3s, fait ce travail. Faites pointer le nom vers `10.10.10.60`. Le plus simple est un nom générique, `*.exemple.fr` ou `*.k3s.exemple.fr`, vers cette adresse.
+
+<Etapes>
+1. Copiez votre certificat et sa clé sur `k3s01`, ici `lab.crt` et `lab.key`. Rangez-les dans un secret, puis effacez la copie de la clé.
+
+   ```bash
+   kubectl create secret tls certificat-lab --cert=lab.crt --key=lab.key
+   ```
+
+2. Décrivez l'entrée :
+
+   ```yaml title="~/k3s/ingress.yaml"
+   apiVersion: networking.k8s.io/v1
+   kind: Ingress
+   metadata:
+     name: bonjour
+   spec:
+     tls:
+       - secretName: certificat-lab
+         hosts:
+           - bonjour.exemple.fr
+     rules:
+       - host: bonjour.exemple.fr
+         http:
+           paths:
+             - path: /
+               pathType: Prefix
+               backend:
+                 service:
+                   name: bonjour
+                   port:
+                     number: 80
+   ```
+
+3. Appliquez. L'adresse de la machine apparaît au bout de quelques secondes.
+
+   ```bash
+   kubectl apply -f ingress.yaml
+   kubectl get ingress
+   ```
+
+   <Capture img="k3s/k07" alt="Certificat rangé et entrée créée" />
+
+4. Ouvrez `https://bonjour.exemple.fr`.
+
+   <Capture img="k3s/k08" alt="L'application ouverte par son nom" />
+</Etapes>
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici. Dans Kubernetes, elle passe par [cert-manager](https://cert-manager.io/docs/).</Aside>
+
+### Forcer HTTPS
+
+Au départ, `http://` répond aussi, sans chiffrement. Ce fichier règle Traefik pour toutes vos applications :
+
+```yaml title="~/k3s/redirection.yaml"
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      web:
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true
+```
+
+```bash
+kubectl apply -f redirection.yaml
+```
+
+Une demi-minute plus tard, `http://` renvoie vers `https://` :
+
+<Capture img="k3s/k09" alt="Redirection vers HTTPS" />
+
+<Aside type="note" title="Vous avez déjà un reverse proxy ?">Chez vous, les noms peuvent pointer directement vers chaque machine. Depuis Internet, la box n'envoie le port 443 que vers **une seule** machine : votre [reverse proxy](/services/reverse-proxy/) doit alors transmettre les noms de k3s vers `https://10.10.10.60`. Ce montage n'a pas été testé ici.</Aside>
+
+## 5. Plusieurs copies
+
+```bash
+kubectl scale deployment/bonjour --replicas=3
+kubectl rollout status deployment/bonjour
+kubectl get pods -o wide
+```
+
+Interrogez le site plusieurs fois : les trois pods répondent à tour de rôle.
+
+```bash
+for i in 1 2 3 4 5 6; do curl -sk https://bonjour.exemple.fr | grep Hostname; done
+```
+
+<Capture img="k3s/k10" alt="Trois copies qui se partagent les visites" />
+
+Écrivez aussi `replicas: 3` dans `bonjour.yaml`. Sinon, le prochain `kubectl apply` reviendra à une seule copie.
+
+<Aside type="caution">Toutes les applications ne supportent pas plusieurs copies. Une base de données, ou une application qui écrit dans des fichiers, doit rester à **une**.</Aside>
+
+## 6. Provoquer une panne
+
+Supprimez un pod : un remplaçant arrive aussitôt. Puis tuez le programme d'un autre : son conteneur redémarre, et la colonne **RESTARTS** le compte.
+
+```bash
+kubectl delete $(kubectl get pods -l app=bonjour -o name | head -n 1)
+kubectl get pods
+sudo pkill -9 -o whoami; sleep 5; kubectl get pods
+```
+
+<Capture img="k3s/k11" alt="Pods remplacés et redémarrés tout seuls" />
+
+Vous n'avez rien réparé : le Deployment veut trois copies, il les refait.
+
+## 7. Changer de version, et revenir en arrière
+
+Dans `bonjour.yaml`, remplacez `v1.11.0` par `v1.12.0`, puis :
+
+```bash
+kubectl apply -f bonjour.yaml
+kubectl rollout status deployment/bonjour
+```
+
+<Capture img="k3s/k12" alt="Pods remplacés un par un" />
+
+Les pods sont remplacés **un par un** : le site ne s'arrête pas.
+
+### Une mise à jour ratée
+
+Demandons une version qui n'existe pas :
+
+```bash
+kubectl set image deployment/bonjour web=traefik/whoami:v9.9.9
+kubectl get pods
+```
+
+<Capture img="k3s/k13" alt="Le nouveau pod échoue, le site répond encore" />
+
+Le nouveau pod échoue avec **ImagePullBackOff**. Les anciens restent en place et le site répond toujours. Revenez en arrière :
+
+```bash
+kubectl rollout undo deployment/bonjour
+```
+
+<Capture img="k3s/k14" alt="Retour à la version précédente" />
+
+L'avertissement rappelle la bonne habitude : remettez aussi la bonne version dans votre fichier.
+
+## 8. Garder ses données
+
+Ce qu'un pod écrit disparaît avec lui, sauf dans un **volume**. Exemple avec un petit site : ce fichier réunit les quatre morceaux, séparés par `---`.
+
+```yaml title="~/k3s/site.yaml"
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: site
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: site
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: site
+  template:
+    metadata:
+      labels:
+        app: site
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.31
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: pages
+              mountPath: /usr/share/nginx/html
+      volumes:
+        - name: pages
+          persistentVolumeClaim:
+            claimName: site
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: site
+spec:
+  selector:
+    app: site
+  ports:
+    - port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: site
+spec:
+  tls:
+    - secretName: certificat-lab
+      hosts:
+        - site.exemple.fr
+  rules:
+    - host: site.exemple.fr
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: site
+                port:
+                  number: 80
+```
+
+`Recreate` arrête l'ancien pod avant de lancer le nouveau : deux pods n'écrivent jamais en même temps dans le volume.
+
+```bash
+kubectl apply -f site.yaml
+kubectl rollout status deployment/site
+kubectl get pvc,pods -l app!=bonjour
+```
+
+<Capture img="k3s/k15" alt="Volume attaché au pod" />
+
+Écrivez une page `page.html`, envoyez-la dans le volume, puis supprimez le pod :
+
+```bash
+kubectl exec -i deployment/site -- tee /usr/share/nginx/html/index.html < page.html > /dev/null
+kubectl delete pod -l app=site && kubectl rollout status deployment/site
+```
+
+<Capture img="k3s/k16" alt="La page a survécu à la suppression du pod" />
+
+Le pod est neuf, la page est toujours là.
+
+<Capture img="k3s/k17" alt="Le site ouvert par son nom" />
+
+Les fichiers sont sur la machine, dans `/var/lib/rancher/k3s/storage`. Deux limites à connaître : la taille demandée n'est **pas** imposée, et `kubectl delete -f site.yaml` efface aussi le volume et son contenu.
+
+## 9. Mettre à jour k3s
+
+Faites d'abord une **sauvegarde** (étape 11). Puis relancez la commande d'installation :
+
+```bash
+curl -sfL https://get.k3s.io | sh -
+kubectl get nodes
+```
+
+<Capture img="k3s/k26" alt="Passage de k3s 1.36 à 1.37" />
+
+Vos applications continuent de tourner pendant ce temps. Nous avons interrogé le site 160 fois pendant le passage de 1.36.8 à 1.37.4 : **une seule** réponse a manqué.
+
+- Ne sautez pas de version : de 1.35 à 1.36, puis à 1.37. Pour en choisir une : `curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=v1.36 sh -`
+- Si vous aviez ajouté des options à l'installation, redonnez-les : le script les oublie. Celles de `/etc/rancher/k3s/config.yaml` sont gardées.
+
+## 10. Helm, en bref
+
+**Helm** installe une application toute faite : quelqu'un a déjà écrit les fichiers, vous donnez seulement vos réglages. Un paquet Helm s'appelle un **chart**.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
+helm version --short
+```
+
+<Capture img="k3s/k18" alt="Helm installé" />
+
+Vos réglages vont dans un fichier. Exemple avec podinfo, une application de démonstration :
+
+```yaml title="~/k3s/podinfo.yaml"
+replicaCount: 1
+ui:
+  message: Installé avec Helm
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: podinfo.exemple.fr
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: certificat-lab
+      hosts:
+        - podinfo.exemple.fr
+```
+
+```bash
+helm install podinfo oci://ghcr.io/stefanprodan/charts/podinfo -f podinfo.yaml
+```
+
+<Capture img="k3s/k19" alt="Application installée par Helm" />
+
+<Capture img="k3s/k20" alt="podinfo ouvert dans le navigateur" />
+
+Pour changer un réglage, modifiez le fichier puis lancez `helm upgrade`. Helm garde l'historique et sait revenir en arrière :
+
+```bash
+helm upgrade podinfo oci://ghcr.io/stefanprodan/charts/podinfo -f podinfo.yaml
+helm history podinfo
+helm rollback podinfo 1
+```
+
+<Capture img="k3s/k21" alt="Mise à jour puis retour en arrière avec Helm" />
+
+Les réglages possibles d'un chart : `helm show values oci://ghcr.io/stefanprodan/charts/podinfo`. Pour tout enlever : `helm uninstall podinfo`. N'installez que des charts dont vous connaissez l'auteur.
+
+## 11. Sauvegarder
+
+Trois choses comptent : la base de k3s, son **jeton**, et vos volumes. Sans le jeton, la base est illisible. On arrête tout pendant la copie, pour qu'aucun fichier ne bouge.
+
+```bash
+sudo install -d -m 700 /var/backups/k3s && sudo k3s-killall.sh > /dev/null 2>&1
+cd / && sudo tar czpf /var/backups/k3s/k3s-$(date +%F).tar.gz etc/rancher var/lib/rancher/k3s/{storage,server/{db,token}}
+cd ~/k3s && sudo systemctl start k3s
+```
+
+<Capture img="k3s/k23" alt="Sauvegarde de k3s" />
+
+Vos applications sont coupées pendant la copie. L'archive contient vos secrets et vos certificats : copiez-la ailleurs, dans un endroit protégé, avec votre dossier `~/k3s`.
+
+### Restaurer
+
+Nous avons tout désinstallé pour de vrai, volumes compris.
+
+<Capture img="k3s/k24" alt="k3s entièrement supprimé" />
+
+Remettez les fichiers **avant** d'installer, puis installez **la même version** que celle de la sauvegarde :
+
+```bash
+sudo tar xzpf /var/backups/k3s/k3s-2026-12-25.tar.gz -C /
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.36.8+k3s1 sh -
+```
+
+<Capture img="k3s/k25" alt="Applications et volume revenus" />
+
+Les trois applications, les certificats et la page du volume sont revenus. Sur une autre machine, gardez le même nom (`k3s01`) et la même adresse. Ce cas n'a pas été testé ici.
+
+## 12. Ajouter une machine
+
+<Aside type="caution" title="Non testé">Notre labo n'avait pas assez de mémoire pour une seconde VM. Ces commandes viennent de la documentation officielle.</Aside>
+
+Sur `k3s01`, lisez le jeton :
+
+```bash
+sudo cat /var/lib/rancher/k3s/server/node-token
+```
+
+Sur la nouvelle machine, qui doit porter un autre nom :
+
+```bash
+curl -sfL https://get.k3s.io | K3S_URL=https://10.10.10.60:6443 K3S_TOKEN=COLLEZ_ICI_LE_JETON sh -
+```
+
+Elle fera tourner des pods, mais `k3s01` reste le chef : s'il s'arrête, plus rien ne se répare. Pour survivre à sa perte, il faut **trois** serveurs. De plus, un volume `local-path` reste sur la machine où il est né.
+
+## 13. Désinstaller
+
+Cette commande efface **tout**, volumes compris :
+
+```bash
+sudo k3s-uninstall.sh
+```
+
+<Capture img="k3s/k27" alt="k3s désinstallé" />
+
+## Si ça ne marche pas
+
+Commencez toujours par ces trois commandes. Les dernières lignes de `describe` disent presque toujours pourquoi.
+
+```bash
+kubectl get pods
+kubectl describe pod -l app=site | tail -n 8
+kubectl logs deployment/bonjour
+```
+
+<Capture img="k3s/k22" alt="Image introuvable, expliquée par describe" />
+
+- **`ErrImagePull` ou `ImagePullBackOff`.** Le nom ou la version de l'image est faux, ou la machine n'a pas Internet.
+- **`CrashLoopBackOff`.** Le programme démarre puis s'arrête. Lisez `kubectl logs NOM_DU_POD --previous`.
+- **`Pending`.** Plus assez de mémoire, ou un volume qui manque. `kubectl top node` montre la charge.
+- **`permission denied` sur `k3s.yaml`.** La variable `KUBECONFIG` manque : refaites la fin de l'étape 1, ou ouvrez une nouvelle session.
+- **`404 page not found`.** Traefik répond, mais aucun Ingress ne porte ce nom. Vérifiez `kubectl get ingress`.
+- **`503` ou « no available server ».** Le service ne trouve aucun pod prêt : l'étiquette `app` diffère, ou le pod démarre encore.
+- **Le certificat affiché est « TRAEFIK DEFAULT CERT ».** Le secret n'existe pas, ou son nom diffère de `secretName`.
+- **k3s ne démarre pas.** Lisez `sudo journalctl -u k3s -n 50`. Vérifiez qu'aucun autre serveur web n'occupe les ports 80 et 443 avec `sudo ss -ltnp`.

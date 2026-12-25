@@ -1,0 +1,573 @@
+---
+title: Un seul compte pour toutes ses applis (Authentik)
+description: Installer Authentik, créer les comptes et les groupes, ajouter la double authentification, relier Grafana et protéger une application sans connexion.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Authentik 2026.11, PostgreSQL 16" niveau={3} vm="2 cœurs, 2 Go de mémoire en plus"
+  prerequis={[['Docker installé','/services/docker/'],['Reverse proxy en place','/services/reverse-proxy/'],['Un nom de domaine','/commencer/fqdn/']]}
+  sources={[['Installation avec Docker Compose','https://docs.goauthentik.io/install-config/install/docker-compose/'],['Relier Grafana','https://integrations.goauthentik.io/monitoring/grafana/'],['Sauvegarde','https://docs.goauthentik.io/sys-mgmt/ops/backup-restore/'],['Mise à jour','https://docs.goauthentik.io/install-config/upgrade/']]} />
+
+Avec Authentik, chaque personne a **un compte, un mot de passe et un code**, valables partout. Vous décidez qui entre dans quelle application, au même endroit.
+
+<Schema titre="Authentik ouvre la porte des applications" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',k:'externe'},
+  {id:'p',c:1,l:0,t:'Reverse proxy',s:'port 443'},
+  {id:'a',c:2,l:0,t:'Authentik',s:'comptes et groupes'},
+  {id:'g',c:1,l:1,t:'Grafana',s:'relié en OIDC',k:'service'},
+  {id:'o',c:2,l:1,t:'Outils',s:'sans connexion propre',k:'service'},
+]} liens={[['n','p','HTTPS'],['p','a'],['p','g'],['g','a','qui est-ce ?'],['a','o','laisse passer']]} />
+
+Il y a deux façons de relier une application :
+
+- **Elle sait parler OIDC** (Grafana, [Forgejo](/services/forgejo/), Nextcloud, Immich…). Un bouton « Se connecter avec Authentik » apparaît sur sa page.
+- **Elle n'a pas de connexion**, ou une trop simple. Authentik se place devant et ne laisse passer que les personnes autorisées.
+
+<Aside type="caution" title="Est-ce utile chez vous ?">Pour deux ou trois applications et une seule personne, un [gestionnaire de mots de passe](/services/vaultwarden/) suffit. Quand Authentik est arrêté, plus personne n'entre dans les applications reliées : gardez toujours un compte local dans chacune.</Aside>
+
+## 1. Installer
+
+```bash
+sudo mkdir -p /opt/authentik && cd /opt/authentik
+sudo curl -fsSLo compose.yml https://docs.goauthentik.io/compose.yml
+```
+
+C'est le fichier officiel. Ne le modifiez pas : chaque mise à jour le remplace.
+
+Créez les deux secrets. Le second protège les sessions et les données chiffrées : ne le changez plus jamais.
+
+```bash
+echo "PG_PASS=$(openssl rand -hex 32)" | sudo tee .env > /dev/null
+echo "AUTHENTIK_SECRET_KEY=$(openssl rand -hex 50)" | sudo tee -a .env > /dev/null
+sudo chmod 600 .env && ls -l .env compose.yml
+```
+
+<Capture img="authentik/ak01" alt="Secrets créés dans le fichier .env" />
+
+Vos réglages vont dans un second fichier, que Docker ajoute tout seul au premier :
+
+```bash
+sudo nano compose.override.yml
+```
+
+```yaml title="/opt/authentik/compose.override.yml"
+services:
+  server:
+    ports: !reset []
+    networks: [default, proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+Authentik rejoint le réseau du reverse proxy. `!reset []` ferme ses ports 9000 et 9443 : on n'y entre que par le proxy, en HTTPS.
+
+```bash
+sudo docker compose up -d
+```
+
+<Capture img="authentik/ak04" alt="Fichier de réglages et démarrage" />
+
+Attendez que les trois services soient **healthy**. Le premier démarrage prend une à deux minutes.
+
+```bash
+sudo docker compose ps --format "table {{.Service}}\t{{.Image}}\t{{.Status}}"
+```
+
+<Capture img="authentik/ak03" alt="Trois services en bonne santé" />
+
+## 2. Votre propre nom (FQDN)
+
+À faire **avant** de créer le premier compte : Authentik retient l'adresse utilisée ce jour-là, et toutes les applications s'en servent.
+
+Choisissez un nom, ici `auth.exemple.fr`, et faites-le pointer vers `10.10.10.30`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+<Etapes>
+1. Dans Nginx Proxy Manager, ajoutez `auth.exemple.fr` vers `http`, `authentik-server-1`, port `9000`, avec **Prise en charge de WebSockets**.
+
+   <Capture img="authentik/ak05-npm" alt="Hôte proxy pour Authentik" clic={[52.2, 14.2]} />
+
+2. Onglet **SSL** : le certificat et **Forcer SSL**, puis **Enregistrer**.
+
+   <Capture img="authentik/ak05-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+</Etapes>
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici.</Aside>
+
+## 3. Le compte de départ
+
+<Etapes>
+1. Ouvrez `https://auth.exemple.fr`. Donnez une adresse e-mail et un mot de passe long. Vérifiez que **Base URL** contient bien votre nom, puis **Continuer**.
+
+   <Capture img="authentik/ak06" alt="Création du compte akadmin" clic={[50, 97.8]} />
+
+2. Vous êtes connecté avec le compte `akadmin`. Cliquez sur **Interface d'administration**.
+
+   <Capture img="authentik/ak07" alt="Accueil d'Authentik" clic={[78.1, 4.8]} />
+</Etapes>
+
+`akadmin` sera votre **compte de secours**. Rangez son mot de passe dans votre coffre et ne l'utilisez plus au quotidien : l'étape suivante crée votre vrai compte.
+
+La traduction française est incomplète : quelques boutons restent en anglais, ou mélangent les deux langues.
+
+## 4. Groupes et utilisateurs
+
+On donne les droits aux **groupes**, puis on range les personnes dedans. Ici : `admins-lab` pour vous, `famille` pour les autres.
+
+<Etapes>
+1. **Répertoire → Groupes**, puis **Nouvelle Group**.
+
+   <Capture img="authentik/ak09" alt="Liste des groupes" clic={[64.1, 26.9]} />
+
+2. Tapez le nom, puis **Créer Group**. Laissez **Privilèges de super-utilisateur** éteint. Recommencez pour l'autre groupe.
+
+   <Capture img="authentik/ak10" alt="Nouveau groupe famille" clic={[87.1, 82.8]} />
+
+3. **Répertoire → Utilisateurs**, puis **Nouvel utilisateur**.
+
+   <Capture img="authentik/ak12" alt="Liste des utilisateurs" clic={[51.5, 32.4]} />
+
+4. Choisissez **Utilisateur interne**.
+
+   <Capture img="authentik/ak13" alt="Type d'utilisateur" clic={[38, 27.8]} />
+
+5. Remplissez le nom et l'adresse, puis **Créer**. Beaucoup d'applications refusent un compte sans adresse e-mail.
+
+   <Capture img="authentik/ak14" alt="Informations de l'utilisateur" clic={[88.1, 83.3]} />
+
+6. Cliquez sur le nom dans la liste. Plus bas dans sa page, cliquez sur **Définir le mot de passe**.
+
+   <Capture img="authentik/ak16" alt="Bouton du mot de passe" clic={[39.3, 59.8]} />
+
+7. Tapez un mot de passe provisoire. La personne le changera dans ses paramètres.
+
+   <Capture img="authentik/ak17" alt="Mot de passe de l'utilisateur" clic={[73.3, 59.9]} />
+
+8. Onglet **Groupes**, puis **Ajouter à un groupe existant**.
+
+   <Capture img="authentik/ak18" alt="Groupes de l'utilisateur" clic={[51, 32.9]} />
+
+9. Le **+** ouvre la liste. Pour votre propre compte, cochez `admins-lab` **et** `authentik Admins`, le groupe qui administre Authentik. Pour les autres, seulement `famille`.
+
+   <Capture img="authentik/ak19" alt="Choix des groupes" clic={[87.8, 82.8]} />
+
+10. **Confirmer**, puis **Ajouter Group**.
+
+    <Capture img="authentik/ak20" alt="Groupes à ajouter" clic={[86.6, 59.3]} />
+
+11. Votre compte est maintenant administrateur.
+
+    <Capture img="authentik/ak21" alt="Le compte adminlab dans ses deux groupes" />
+</Etapes>
+
+Déconnectez-vous d'`akadmin` et continuez avec votre compte.
+
+## 5. La double authentification
+
+En plus du mot de passe, un code à six chiffres donné par le téléphone. Il faut une application comme Aegis, 2FAS ou Google Authenticator.
+
+<Etapes>
+1. Avec votre compte, ouvrez la roue dentée, puis **Identifiants**. Cliquez sur **S'inscrire → TOTP Device**.
+
+   <Capture img="authentik/ak23" alt="Ajout d'un appareil TOTP" clic={[23.6, 36]} />
+
+2. Scannez l'image avec l'application du téléphone.
+
+   <Capture img="authentik/ak24" alt="Code QR à scanner" />
+
+3. Tapez le code affiché par le téléphone, puis **Continuer**.
+
+   <Capture img="authentik/ak25" alt="Vérification du premier code" clic={[50, 82.8]} />
+
+4. Recommencez avec **S'inscrire → Static tokens**. Ces codes servent une seule fois chacun, si le téléphone est perdu. Copiez-les dans votre coffre ou sur papier.
+
+   <Capture img="authentik/ak26" alt="Codes de récupération" clic={[50, 81.6]} />
+
+5. Déconnectez-vous, puis reconnectez-vous. Authentik demande la méthode.
+
+   <Capture img="authentik/ak28" alt="Choix de la méthode" clic={[50, 71.6]} />
+
+6. Tapez le code du moment.
+
+   <Capture img="authentik/ak29" alt="Code demandé à la connexion" clic={[50, 68]} />
+</Etapes>
+
+Nous avons testé les deux : le code du téléphone et un code de récupération.
+
+### L'imposer à tout le monde
+
+Sans ce réglage, chacun est libre de l'activer ou non.
+
+<Etapes>
+1. **Flux et Étapes → Étapes**. Sur la ligne `default-authentication-mfa-validation`, cliquez sur le crayon.
+
+   <Capture img="authentik/ak30" alt="Étape de validation" clic={[89.2, 56.8]} />
+
+2. **Action non configurée** : *Obliger l'utilisateur à configurer un authentificateur*. Cherchez `totp` dessous, double-cliquez sur `default-authenticator-totp-setup` pour le passer à droite, puis enregistrez.
+
+   <Capture img="authentik/ak32" alt="Obligation de configurer un code" clic={[82.7, 82.8]} />
+
+3. À sa prochaine connexion, Léa doit scanner son code avant d'entrer.
+
+   <Capture img="authentik/ak33" alt="Inscription imposée à la connexion" />
+</Etapes>
+
+Cela concerne aussi `akadmin`. Connectez-le une fois et gardez ses codes avec son mot de passe.
+
+## 6. Relier une application : Grafana
+
+### Dans Authentik
+
+<Etapes>
+1. **Applications → Applications**, puis **Nouvelle application**.
+
+   <Capture img="authentik/ak34" alt="Liste des applications" clic={[32.3, 32.4]} />
+
+2. Nom : `Grafana`. Le *slug* se remplit tout seul : il servira dans les adresses.
+
+   <Capture img="authentik/ak35" alt="Nom de l'application" clic={[87.7, 83.3]} />
+
+3. Choisissez **OAuth2/OpenID**.
+
+   <Capture img="authentik/ak36" alt="Type de fournisseur" clic={[87.7, 83.3]} />
+
+4. **Flux d'autorisation** : prenez `implicit-consent`. L'autre, `explicit-consent`, demande une confirmation à chaque personne.
+
+   <Capture img="authentik/ak37" alt="Flux d'autorisation" clic={[61.7, 55.2]} />
+
+5. Plus bas, à **URI de redirection**, cliquez sur **Ajouter une entrée** et tapez exactement :
+
+   ```text
+   https://grafana.exemple.fr/login/generic_oauth
+   ```
+
+   <Capture img="authentik/ak39" alt="Adresse de retour vers Grafana" clic={[87.7, 83.3]} />
+
+6. Laissez les liaisons vides pour l'instant : **Suivant**.
+
+   <Capture img="authentik/ak40" alt="Liaisons" clic={[87.7, 83.3]} />
+
+7. **Créer une application**.
+
+   <Capture img="authentik/ak41" alt="Résumé de l'application" clic={[84.7, 83.3]} />
+
+8. Cliquez sur **View Provider**. Copiez l'**ID client** affiché sur cette page.
+
+   <Capture img="authentik/ak42" alt="Application enregistrée" clic={[59.8, 57.1]} />
+</Etapes>
+
+<Aside type="caution" title="Ne copiez pas l'ID dans l'assistant">Chez nous, l'ID et le secret montrés pendant la création changeaient à chaque clic : ceux copiés trop tôt donnaient « Client ID Error ». Prenez l'ID **après** l'enregistrement. Le secret, lui, n'est plus affiché ensuite : vous allez mettre le vôtre.</Aside>
+
+Fabriquez un secret sur le serveur :
+
+```bash
+openssl rand -hex 24
+```
+
+<Etapes>
+1. Sur la page du fournisseur, cliquez sur **Éditer**.
+
+   <Capture img="authentik/ak46a" alt="Page du fournisseur" clic={[36.3, 59.8]} />
+
+2. À **Secret du client**, cliquez sur **Modifier**.
+
+   <Capture img="authentik/ak46" alt="Secret masqué" clic={[87, 31.8]} />
+
+3. Collez votre secret, puis enregistrez.
+
+   <Capture img="authentik/ak47" alt="Nouveau secret" clic={[82.7, 82.8]} />
+</Etapes>
+
+### Dans Grafana
+
+<Aside type="caution" title="Grafana est déjà installé ?">Si vous avez suivi la fiche [Grafana et Prometheus](/services/grafana/), gardez votre `compose.yaml` : ajoutez-y seulement `GF_SERVER_ROOT_URL`, les lignes `GF_AUTH_…` et le réseau `proxy`. Pour `.env`, ajoutez `OIDC_ID` et `OIDC_SECRET` à la fin, sans toucher au reste. Ce mélange des deux fiches n'a pas été testé.</Aside>
+
+Sinon, voici un Grafana seul :
+
+```bash
+sudo mkdir -p /opt/grafana && cd /opt/grafana
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/grafana/compose.yaml"
+services:
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.exemple.fr
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_MDP}
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Authentik
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: ${OIDC_ID}
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${OIDC_SECRET}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: https://auth.exemple.fr/application/o/authorize/
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://authentik-server-1:9000/application/o/token/
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://authentik-server-1:9000/application/o/userinfo/
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: contains(groups[*], 'admins-lab') && 'Admin' || 'Viewer'
+      GF_AUTH_SIGNOUT_REDIRECT_URL: https://auth.exemple.fr/application/o/grafana/end-session/
+    volumes:
+      - donnees:/var/lib/grafana
+    networks: [proxy]
+
+volumes:
+  donnees:
+
+networks:
+  proxy:
+    external: true
+```
+
+- `AUTH_URL` est ouverte par **votre navigateur** : elle porte le vrai nom.
+- `TOKEN_URL` et `API_URL` sont appelées par **Grafana**. En passant par le réseau Docker, il n'a besoin ni du DNS ni de connaître un certificat fait maison.
+- `ROLE_ATTRIBUTE_PATH` : le groupe `admins-lab` devient administrateur, les autres sont lecteurs.
+
+```bash title="Remplacez les deux premières valeurs"
+sudo tee .env > /dev/null <<EOF
+OIDC_ID=COLLEZ_ICI_L_ID_CLIENT
+OIDC_SECRET=COLLEZ_ICI_VOTRE_SECRET
+GRAFANA_MDP=$(openssl rand -hex 16)
+EOF
+sudo chmod 600 .env
+sudo docker compose up -d
+```
+
+<Capture img="authentik/ak43" alt="Grafana démarré" />
+
+<Etapes>
+1. Dans Nginx Proxy Manager, ajoutez `grafana.exemple.fr` vers `http`, `grafana-grafana-1`, port `3000`, avec le certificat et **Forcer SSL**.
+
+   <Capture img="authentik/ak44-npm" alt="Hôte proxy pour Grafana" clic={[52.2, 14.2]} />
+
+2. Ouvrez `https://grafana.exemple.fr` et cliquez sur **Sign in with Authentik**.
+
+   <Capture img="authentik/ak45" alt="Bouton Authentik dans Grafana" clic={[50, 75.5]} />
+
+3. Authentik prend le relais et nomme l'application demandée.
+
+   <Capture img="authentik/ak48" alt="Connexion pour continuer vers Grafana" />
+
+4. Vous voilà dans Grafana, avec le menu **Administration** : le rôle est venu du groupe.
+
+   <Capture img="authentik/ak49" alt="Grafana ouvert en administrateur" />
+</Etapes>
+
+Léa, elle, entre comme lectrice : le menu **Administration** n'existe pas.
+
+<Capture img="authentik/ak51" alt="Le profil de Léa dans Grafana" />
+
+Le compte local `admin` de Grafana reste votre porte de secours. Son mot de passe est `GRAFANA_MDP`, dans `.env`.
+
+## 7. Choisir qui entre
+
+**Sans liaison, tout le monde entre.** C'est le réglage de départ de chaque application. Réservons Grafana aux administrateurs.
+
+<Etapes>
+1. **Applications → Applications → Grafana**, onglet **Politique / Groupe / Liaisons utilisateur**, puis **Créer ou lier…**
+
+   <Capture img="authentik/ak52" alt="Aucune liaison au départ" clic={[30.9, 46.9]} />
+
+2. Choisissez **Lier un groupe**.
+
+   <Capture img="authentik/ak53" alt="Type de liaison" clic={[39.5, 44.4]} />
+
+3. Choisissez `admins-lab`, puis **Créer**.
+
+   <Capture img="authentik/ak54" alt="Groupe autorisé" clic={[88.1, 83.3]} />
+
+4. La règle est active.
+
+   <Capture img="authentik/ak55" alt="Liaison en place" />
+
+5. Léa est maintenant refusée.
+
+   <Capture img="authentik/ak56" alt="Permission refusée pour Léa" />
+</Etapes>
+
+Pour autoriser plusieurs groupes, ajoutez une liaison par groupe : en mode **ANY**, il suffit d'appartenir à l'un d'eux.
+
+## 8. Protéger une application sans connexion
+
+Exemple avec IT-Tools, une boîte à outils que n'importe qui pourrait ouvrir. Elle n'a **pas** de `ports:` : c'est ce qui empêche de contourner Authentik.
+
+```bash
+sudo mkdir -p /opt/outils && cd /opt/outils
+sudo nano compose.yaml
+```
+
+```yaml title="/opt/outils/compose.yaml"
+services:
+  outils:
+    image: corentinth/it-tools:2024.10.22-7ca5933
+    restart: unless-stopped
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+```
+
+```bash
+sudo docker compose up -d
+```
+
+<Capture img="authentik/ak60" alt="Application démarrée" />
+
+<Etapes>
+1. Dans Authentik, créez une application `Outils`. Type : **Fournisseur Proxy**.
+
+   <Capture img="authentik/ak63" alt="Fournisseur Proxy" clic={[87.7, 83.3]} />
+
+2. Même flux d'autorisation que tout à l'heure. Restez sur l'onglet **Proxy**. **Hôte externe** : le nom public. **Hôte interne** : le conteneur.
+
+   <Capture img="authentik/ak64" alt="Adresse externe et adresse interne" clic={[87.7, 83.3]} />
+
+3. Cette fois, ajoutez les groupes tout de suite : **Lier une politique…**
+
+   <Capture img="authentik/ak65" alt="Ajout d'une liaison" clic={[43.9, 47.8]} />
+
+4. Onglet **Group**, choisissez `famille`, puis **Sauvegarder la liaison**.
+
+   <Capture img="authentik/ak66" alt="Groupe famille autorisé" clic={[84.6, 83.3]} />
+
+5. Recommencez avec `admins-lab`, puis **Suivant** et **Créer une application**.
+
+   <Capture img="authentik/ak67" alt="Deux groupes autorisés" clic={[87.7, 83.3]} />
+
+6. Il reste une étape, que l'assistant rappelle : cliquez sur **Go to Outposts**.
+
+   <Capture img="authentik/ak68" alt="Application à confier à un avant-poste" clic={[64.4, 65.2]} />
+
+7. L'**avant-poste** est la partie d'Authentik qui laisse passer ou non. Il y en a déjà un : cliquez sur son crayon.
+
+   <Capture img="authentik/ak69" alt="Avant-poste intégré" clic={[94.2, 35.6]} />
+
+8. Double-cliquez sur `Outils` pour le passer à droite, puis enregistrez.
+
+   <Capture img="authentik/ak70" alt="Application confiée à l'avant-poste" clic={[82.7, 82.8]} />
+
+9. Dans Nginx Proxy Manager, ajoutez `outils.exemple.fr` vers `http`, **`authentik-server-1`**, port **`9000`**, avec le certificat et **Forcer SSL**. On vise Authentik, pas l'application : c'est lui qui transmettra.
+
+   <Capture img="authentik/ak71" alt="Le proxy envoie vers Authentik" clic={[52.2, 14.2]} />
+</Etapes>
+
+### Vérifier
+
+<Etapes>
+1. Ouvrez `https://outils.exemple.fr` dans une fenêtre privée : Authentik demande qui vous êtes.
+
+   <Capture img="authentik/ak72" alt="Connexion demandée avant Outils" />
+
+2. Avec Léa, du groupe `famille`, l'application s'ouvre.
+
+   <Capture img="authentik/ak73" alt="Outils ouvert pour Léa" />
+
+3. Avec Paul, qui n'est dans aucun groupe, l'accès est refusé.
+
+   <Capture img="authentik/ak75" alt="Permission refusée pour Paul" />
+
+4. La page `https://auth.exemple.fr` de Léa ne montre que ce qu'elle peut ouvrir.
+
+   <Capture img="authentik/ak74" alt="Page d'accueil de Léa" />
+</Etapes>
+
+<Aside type="note">L'autre méthode, **Transférer l'authentification**, laisse le reverse proxy parler à l'application et ne demande à Authentik que son accord. Elle demande de coller une longue configuration : suivez la [page officielle](https://docs.goauthentik.io/add-secure-apps/providers/proxy/server_nginx/). Elle n'a pas été testée ici.</Aside>
+
+## 9. Ne pas s'enfermer dehors
+
+Trois portes de secours, de la plus simple à la dernière :
+
+1. Vos **codes de récupération**, si le téléphone est perdu.
+2. Le compte **`akadmin`**, avec son mot de passe dans le coffre.
+3. Un **lien d'urgence** créé depuis le serveur, si plus rien ne marche.
+
+```bash
+cd /opt/authentik
+sudo docker compose exec -T worker ak create_recovery_key 10 akadmin 2>/dev/null | tail -n 3
+```
+
+<Capture img="authentik/ak80" alt="Lien d'urgence valable dix minutes" />
+
+Ajoutez ce chemin après `https://auth.exemple.fr`. Le lien ouvre une session `akadmin` sans mot de passe ni code. Il sert **une seule fois** et expire au bout de dix minutes.
+
+<Capture img="authentik/ak81" alt="Session ouverte avec le lien d'urgence" />
+
+Pour une autre personne qui a perdu son téléphone : sa page, **Identifiants / Jetons → Authentificateurs MFA**, cochez l'appareil, puis **Supprimer**.
+
+<Capture img="authentik/ak88" alt="Appareils d'un utilisateur" />
+
+## 10. Sauvegarder
+
+Il faut la base **et** les fichiers : `.env` contient les clés qui vont avec.
+
+```bash
+cd /opt/authentik
+sudo install -d -m 700 /var/backups/authentik
+sudo docker compose exec -T postgresql pg_dump -U authentik -Fc authentik | sudo tee /var/backups/authentik/base-$(date +%F).dump > /dev/null
+sudo tar czf /var/backups/authentik/fichiers-$(date +%F).tar.gz .env compose.yml compose.override.yml data certs custom-templates
+sudo ls -lh /var/backups/authentik
+```
+
+<Capture img="authentik/ak82" alt="Base et fichiers sauvegardés" />
+
+Ces fichiers contiennent toutes vos clés. Copiez-les sur une autre machine, dans un endroit protégé.
+
+### Restaurer
+
+Nous avons tout effacé pour de vrai : les conteneurs, la base et le dossier.
+
+<Capture img="authentik/ak83" alt="Authentik entièrement supprimé" />
+
+Remettez les fichiers, démarrez la base **seule**, remplissez-la, puis lancez le reste. Changez la date :
+
+```bash
+sudo mkdir -p /opt/authentik && cd /opt/authentik
+sudo tar xzpf /var/backups/authentik/fichiers-2026-12-25.tar.gz
+sudo docker compose up -d --wait postgresql
+sudo cat /var/backups/authentik/base-2026-12-25.dump | sudo docker compose exec -T postgresql pg_restore -U authentik -d authentik --clean --if-exists
+sudo docker compose up -d
+```
+
+<Capture img="authentik/ak84" alt="Restauration terminée" />
+
+Les comptes, les groupes et les codes à six chiffres sont revenus. Grafana et Outils s'ouvrent sans rien changer.
+
+<Capture img="authentik/ak85" alt="Les utilisateurs sont revenus" />
+
+Sur un serveur neuf, installez d'abord [Docker](/services/docker/) et créez le réseau `proxy`.
+
+## 11. Mettre à jour
+
+Un bandeau orange annonce les nouvelles versions. Lisez les [notes de version](https://docs.goauthentik.io/releases/), puis faites une **sauvegarde** : Authentik ne sait pas revenir en arrière.
+
+```bash
+cd /opt/authentik
+sudo curl -fsSLo compose.yml https://docs.goauthentik.io/compose.yml
+sudo docker compose pull
+sudo docker compose up -d
+```
+
+<Capture img="authentik/ak86" alt="Mise à jour vers 2026.11.1" />
+
+**Tableaux de bord → Vue d'ensemble** affiche la version et *À jour !*
+
+<Capture img="authentik/ak87" alt="Version à jour" />
+
+Ici, nous sommes passés de 2026.11.0 à 2026.11.1. Pour un grand saut, n'enjambez aucune version : de 2026.5 à 2026.8, puis à 2026.11. Ce cas n'a pas été testé ici.
+
+## Si ça ne marche pas
+
+- **« Client ID Error ».** L'ID dans `.env` n'est pas celui du fournisseur. Recopiez-le depuis sa page, puis `sudo docker compose up -d`.
+
+  <Capture img="authentik/ak-err" alt="Erreur d'identifiant client" />
+
+- **« Redirect URI Error ».** L'adresse de retour doit être identique à la lettre près : `https`, le nom, et `/login/generic_oauth`.
+- **Grafana revient à sa page de connexion avec une erreur.** Le secret diffère, ou Grafana ne joint pas `authentik-server-1`. Lisez `sudo docker compose logs grafana`.
+- **« Permission refusée ».** La personne n'est dans aucun groupe lié à l'application.
+- **L'application protégée s'ouvre sans rien demander.** Le proxy vise encore l'application au lieu d'`authentik-server-1:9000`. Testez dans une fenêtre privée : vous êtes peut-être déjà connecté.
+- **Le nom protégé affiche Authentik au lieu de l'application.** Elle n'a pas été confiée à l'avant-poste.
+- **Le code à six chiffres est toujours refusé.** L'heure du serveur ou du téléphone est fausse. Vérifiez avec `timedatectl`.
+- **502 Bad Gateway.** Authentik démarre encore, ou n'est pas sur le réseau `proxy`. Regardez `sudo docker compose ps`.
