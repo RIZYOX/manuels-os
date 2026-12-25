@@ -1,0 +1,381 @@
+---
+title: Ubuntu Desktop 26.04, disque chiffré et GNOME
+description: Installer Ubuntu Desktop 26.04.1 avec un disque chiffré, comprendre GNOME et Snap, revenir en arrière et ouvrir le bureau à distance intégré.
+---
+import { Fiche, Capture, Etapes, Aside } from '@c';
+
+<Fiche hote="bureau01" ip="DHCP" version="Ubuntu Desktop 26.04.1 LTS" niveau={1} vm="2 cœurs, 6 Go, 30 Go"
+  prerequis={[['Préparer une clé USB','/commencer/cle-usb/']]}
+  sources={[['Télécharger','https://ubuntu.com/download/desktop'],['Notes de version','https://documentation.ubuntu.com/release-notes/26.04/']]} />
+
+Ubuntu et [Linux Mint](/linux/linux-mint/) partagent la même base. Cette fiche montre surtout **ce qui change**.
+
+| | Linux Mint 27 | Ubuntu Desktop 26.04 |
+|---|---|---|
+| Bureau | Cinnamon, proche de Windows | GNOME, dock à gauche |
+| Mémoire | 2 Go, 4 conseillés | 6 Go |
+| Logiciels | paquets système et Flatpak | Snap d'abord, paquets Debian ensuite |
+| LibreOffice | installé | à ajouter |
+| Retour en arrière | Timeshift installé | Timeshift à ajouter |
+| Bureau à distance | xrdp à ajouter | intégré |
+| Corrections | avril 2031 | avril 2031 |
+
+**Prenez Mint** si vous quittez Windows ou si le PC est ancien. **Prenez Ubuntu** pour un PC récent, un disque chiffré ou le bureau à distance sans rien installer.
+
+Ce guide a été testé avec 4 Go : cela marche, mais Ubuntu en demande 6.
+
+## 1. Démarrer et essayer
+
+<Etapes>
+1. Démarrez sur la clé et validez **Try or Install Ubuntu**.
+
+   <Capture img="ubuntu-bureau/01-menu" alt="Menu de démarrage" clic={[8.0, 10.9]} />
+
+2. Choisissez **Français**.
+
+   <Capture img="ubuntu-bureau/02-langue" alt="Français sélectionné" clic={[80.8, 89.5]} />
+
+3. Passez l'accessibilité si vous n'en avez pas besoin.
+
+   <Capture img="ubuntu-bureau/03-accessibilite" alt="Page d'accessibilité" clic={[80.8, 89.5]} />
+
+4. Vérifiez le clavier dans le champ du bas.
+
+   <Capture img="ubuntu-bureau/04-clavier" alt="Clavier français" clic={[80.8, 89.5]} />
+
+5. Connectez-vous à Internet : les corrections s'installeront tout de suite.
+
+   <Capture img="ubuntu-bureau/05-reseau" alt="Connexion câblée" clic={[80.8, 89.5]} />
+
+6. Si l'installateur propose sa propre mise à jour, **Ignorer** convient. Prenez-la si vous rencontrez un problème.
+
+   <Capture img="ubuntu-bureau/06-installateur" alt="Mise à jour de l'installateur" clic={[80.8, 89.5]} />
+
+7. **Essayer Ubuntu** ouvre un bureau sans toucher au disque. Pour continuer ici, gardez **Installer Ubuntu**.
+
+   <Capture img="ubuntu-bureau/07-essayer" alt="Essayer ou installer" clic={[80.8, 89.5]} />
+</Etapes>
+
+## 2. Installer avec un disque chiffré
+
+<Aside type="danger" title="Tout le disque est effacé">
+Copiez d'abord vos fichiers sur un autre disque, puis débranchez-le.
+</Aside>
+
+<Etapes>
+1. Gardez **Installation interactive**.
+
+   <Capture img="ubuntu-bureau/08-interactif" alt="Installation interactive" clic={[80.8, 89.5]} />
+
+2. **Installation par défaut** : un navigateur et l'essentiel. **Complète** ajoute la bureautique.
+
+   <Capture img="ubuntu-bureau/09-applications" alt="Choix des applications" clic={[80.8, 89.5]} />
+
+3. Cochez la première case si vous avez une carte NVIDIA ou un Wi-Fi mal reconnu, la seconde pour les vidéos MP4. Rien n'est coché ici.
+
+   <Capture img="ubuntu-bureau/10-proprietaire" alt="Logiciels propriétaires" clic={[80.8, 89.5]} />
+
+4. Gardez **Effacer le disque et installer Ubuntu**.
+
+   <Capture img="ubuntu-bureau/11-disque" alt="Effacer le disque" clic={[80.8, 89.5]} />
+
+5. Choisissez **Chiffrer avec une phrase de passe**. Un PC volé reste illisible.
+
+   <Capture img="ubuntu-bureau/12-chiffrement" alt="Choix du chiffrement" clic={[48.3, 49.4]} />
+
+6. Entrez une longue phrase, différente du mot de passe de session. Notez-la **hors de ce PC** : sans elle, tout est perdu.
+
+   <Capture img="ubuntu-bureau/13-phrase" alt="Phrase de chiffrement" clic={[80.8, 89.5]} />
+
+7. Créez votre compte. Il reste sur ce PC, aucun compte en ligne n'est demandé.
+
+   <Capture img="ubuntu-bureau/14-compte" alt="Compte alice sur bureau01" clic={[80.8, 89.5]} />
+
+8. Cliquez sur votre pays : **Paris** doit s'afficher.
+
+   <Capture img="ubuntu-bureau/15-fuseau" alt="Fuseau de Paris" clic={[80.8, 89.5]} />
+
+9. Vérifiez le disque et la ligne **LUKS**, puis **Installer**. L'effacement commence ici.
+
+   <Capture img="ubuntu-bureau/16-resume" alt="Résumé avec chiffrement LUKS" clic={[80.8, 89.5]} />
+
+10. Patientez. « Configuration du système » a duré dix minutes ici : Ubuntu télécharge les corrections.
+
+    <Capture img="ubuntu-bureau/17-copie" alt="Installation en cours" />
+
+11. **Redémarrer maintenant**.
+
+    <Capture img="ubuntu-bureau/18-termine" alt="Installation terminée" clic={[58.1, 80.1]} />
+
+12. Retirez la clé, puis <kbd>Entrée</kbd>.
+
+    <Capture img="ubuntu-bureau/19-retirer-cle" alt="Demande de retirer la clé" />
+
+13. À chaque démarrage, tapez d'abord la phrase du disque.
+
+    <Capture img="ubuntu-bureau/20-deverrouiller" alt="Déverrouillage du disque" />
+
+14. Puis choisissez votre compte et tapez son mot de passe.
+
+    <Capture img="ubuntu-bureau/21-connexion" alt="Choix du compte" clic={[50.0, 43.7]} />
+</Etapes>
+
+**Chiffrement par matériel :** la puce TPM du PC ouvre le disque sans rien demander. C'est plus pratique, mais il faut garder la clé de récupération. Non testé ici.
+
+**À côté de Windows :** non testé non plus. Les précautions sont les mêmes que pour [Mint](/linux/linux-mint/#garder-windows-à-côté). N'utilisez jamais **Effacer le disque** dans ce cas.
+
+### Ajouter une phrase de secours
+
+Une seconde phrase vous sauve si vous oubliez la première. Repérez la ligne `crypto_LUKS` :
+
+```bash
+lsblk -o NAME,FSTYPE,SIZE,MOUNTPOINTS
+```
+
+Puis ajoutez la phrase à cette partition, ici `sda3`. Sur un SSD NVMe, ce sera plutôt `nvme0n1p3` :
+
+```bash
+sudo cryptsetup luksAddKey /dev/sda3
+```
+
+<Capture img="ubuntu-bureau/22-phrase-secours" alt="Seconde phrase ajoutée à sda3" />
+
+Redémarrez et essayez-la **avant** de la ranger.
+
+## 3. Le premier démarrage
+
+<Etapes>
+1. Un assistant s'ouvre. **Suivant**.
+
+   <Capture img="ubuntu-bureau/30-bienvenue" alt="Bienvenue dans Ubuntu" clic={[88.7, 6.9]} />
+
+2. **Ubuntu Pro** demande un compte et prolonge les corrections. **Passer** : ce n'est pas nécessaire.
+
+   <Capture img="ubuntu-bureau/31-pro" alt="Ubuntu Pro ignoré" clic={[88.7, 6.9]} />
+
+3. Laissez la localisation éteinte.
+
+   <Capture img="ubuntu-bureau/32-localisation" alt="Localisation désactivée" clic={[88.7, 6.9]} />
+
+4. Laissez aussi éteint l'envoi de données et de rapports.
+
+   <Capture img="ubuntu-bureau/33-statistiques" alt="Partage de données désactivé" clic={[88.7, 6.9]} />
+
+5. Choisissez le thème et la couleur.
+
+   <Capture img="ubuntu-bureau/34-apparence" alt="Thème clair ou sombre" clic={[88.7, 6.9]} />
+
+6. **Terminer**.
+
+   <Capture img="ubuntu-bureau/35-fin" alt="Fin de l'assistant" clic={[88.2, 6.9]} />
+</Etapes>
+
+## 4. S'y retrouver dans GNOME
+
+<Etapes>
+1. Il n'y a pas de menu Démarrer. Le **dock** à gauche garde vos favoris : clic droit sur une icône pour l'y épingler.
+
+   <Capture img="ubuntu-bureau/40-bureau" alt="Bureau d'Ubuntu" />
+
+2. La touche <kbd>Windows</kbd> montre vos fenêtres. Tapez un nom pour ouvrir un logiciel.
+
+   <Capture img="ubuntu-bureau/41-activites" alt="Vue Activités" clic={[52.5, 7.8]} />
+
+3. Le logo en bas à gauche affiche toutes les applications.
+
+   <Capture img="ubuntu-bureau/42-applications" alt="Grille des applications" clic={[2.5, 95.8]} />
+
+4. En haut à droite : son, réseau, arrêt. La roue dentée ouvre les **Paramètres**.
+
+   <Capture img="ubuntu-bureau/43-menu-rapide" alt="Menu rapide" clic={[74.8, 9.4]} />
+
+5. **Système** regroupe les comptes, le bureau distant et SSH.
+
+   <Capture img="ubuntu-bureau/44-systeme" alt="Page Système des Paramètres" clic={[61.0, 37.8]} />
+
+6. Un compte par personne : **Déverrouiller**, puis **Ajouter un utilisateur**. Ne cochez **Administrateur** que pour vous.
+
+   <Capture img="ubuntu-bureau/45-utilisateurs" alt="Page Utilisateurs" clic={[84.8, 20.6]} />
+</Etapes>
+
+**Comptes en ligne** relie Google, Microsoft ou Nextcloud. C'est facultatif.
+
+## 5. Mettre à jour
+
+Il y a deux circuits : le système et les snaps.
+
+<Etapes>
+1. Ouvrez **Gestionnaire de mises à jour**, puis **Installer maintenant**.
+
+   <Capture img="ubuntu-bureau/50-maj" alt="Mises à jour proposées" clic={[66.9, 67.6]} />
+
+2. Entrez votre mot de passe et patientez.
+
+   <Capture img="ubuntu-bureau/51-maj-en-cours" alt="Installation des mises à jour" />
+
+3. C'est à jour. Redémarrez après un nouveau noyau, même si rien ne le demande.
+
+   <Capture img="ubuntu-bureau/52-maj-finie" alt="Logiciels à jour" clic={[71.5, 58.4]} />
+
+4. Les snaps se mettent à jour seuls. Pour ne pas attendre : **Centre d'applications**, **Gérer**, **Tout mettre à jour**.
+
+   <Capture img="ubuntu-bureau/53-snaps" alt="Mises à jour des snaps" clic={[86.9, 25.0]} />
+</Etapes>
+
+**Carte NVIDIA :** Ubuntu 26.04 n'installe pas de fenêtre « Pilotes ». Utilisez le terminal, puis redémarrez. Non testé ici, faute de carte :
+
+```bash
+ubuntu-drivers devices
+sudo ubuntu-drivers install
+```
+
+## 6. Snap ou paquet Debian ?
+
+Un **snap** contient tout ce dont le logiciel a besoin et tourne souvent isolé du reste. Il est plus gros et met parfois plus de temps à s'ouvrir. Firefox en est un.
+
+<Etapes>
+1. Ouvrez le **Centre d'applications**.
+
+   <Capture img="ubuntu-bureau/60-centre" alt="Centre d'applications" clic={[60.0, 7.0]} />
+
+2. Cherchez `libreoffice`. La coche verte signale un éditeur vérifié : préférez-la.
+
+   <Capture img="ubuntu-bureau/61-libreoffice" alt="Résultats en snap" clic={[32.0, 36.0]} />
+
+3. Regardez la taille, puis **Installer**.
+
+   <Capture img="ubuntu-bureau/62-installer" alt="LibreOffice, 1,22 Go" clic={[31.0, 33.0]} />
+
+4. **Ouvrir** apparaît.
+
+   <Capture img="ubuntu-bureau/63-installe" alt="LibreOffice installé" clic={[30.3, 33.0]} />
+
+5. Pour le paquet classique, passez le filtre sur **Paquets Debian**.
+
+   <Capture img="ubuntu-bureau/64-debian" alt="Résultats en paquets Debian" clic={[61.0, 20.1]} />
+
+6. Il est plus léger, mais « Sans restriction » : il a accès à tous vos fichiers.
+
+   <Capture img="ubuntu-bureau/65-vlc" alt="VLC en paquet Debian" clic={[31.0, 33.0]} />
+</Etapes>
+
+Le **Centre de sécurité** règle ce que les snaps ont le droit de faire, dans **Permissions d'app**.
+
+<Capture img="ubuntu-bureau/66-securite" alt="Centre de sécurité" clic={[28.2, 26.6]} />
+
+Le tableau des équivalents Windows est dans la [fiche Mint](/linux/linux-mint/#6-installer-des-logiciels).
+
+## 7. Revenir en arrière
+
+Timeshift fonctionne aussi ici, mais il faut l'ajouter :
+
+```bash
+sudo apt install -y timeshift
+```
+
+<Etapes>
+1. **Le piège :** sur un disque chiffré, Timeshift coche `sda2`, une partition de 2 Go **trop petite et non chiffrée**. Choisissez la grande, sous `luks` : ici `dm-1`.
+
+   <Capture img="ubuntu-bureau/70-timeshift-disque" alt="Partition dm-1 choisie" clic={[36.6, 42.4]} />
+
+2. Terminez l'assistant, puis **Créer**. Le premier instantané prend presque autant de place que le système : 12 Go ici.
+
+   <Capture img="ubuntu-bureau/71-timeshift-fait" alt="Premier instantané" clic={[24.4, 20.6]} />
+
+3. Pour revenir en arrière : choisissez l'instantané, **Restaurer**, puis vérifiez que `/` est bien sur `dm-1` et `/boot` sur `sda2`.
+
+   <Capture img="ubuntu-bureau/72-cible" alt="Partitions de destination" clic={[52.5, 89.9]} />
+
+4. N'éteignez rien. Le PC redémarre et redemande la phrase du disque.
+
+   <Capture img="ubuntu-bureau/73-restauration" alt="Restauration sur disque chiffré" />
+
+5. VLC, installé après l'instantané, a disparu. Le Centre d'applications propose seulement de l'installer. Les documents sont intacts.
+
+   <Capture img="ubuntu-bureau/74-vlc-parti" alt="VLC n'est plus installé" />
+</Etapes>
+
+## 8. Imprimer et partager
+
+- **Imprimante :** **Paramètres**, puis **Imprimantes**. Les modèles réseau récents apparaissent seuls.
+- **Ouvrir un partage :** dans **Fichiers**, <kbd>Ctrl</kbd> + <kbd>L</kbd>, puis `smb://nom-du-serveur/`.
+- **Partager un dossier :** rien n'est prévu par défaut. Suivez [Samba](/linux/samba/), ou utilisez un [NAS](/services/truenas/).
+
+Ces trois points n'ont pas été refaits sur Ubuntu.
+
+## 9. Le bureau à distance intégré
+
+Il y a deux modes. **Partage du bureau** montre la session déjà ouverte : utile pour dépanner quelqu'un.
+
+<Capture img="ubuntu-bureau/80-partage" alt="Mode Partage du bureau" clic={[69.8, 14.8]} />
+
+**Connexion à distance** ouvre votre session alors que personne n'est devant l'écran. C'est celui-ci :
+
+<Etapes>
+1. **Paramètres**, **Système**, **Bureau distant**, onglet **Connexion à distance**, puis **Déverrouiller**.
+
+   <Capture img="ubuntu-bureau/81-distance" alt="Connexion à distance déverrouillée" clic={[78.3, 75.1]} />
+
+2. Avec les crayons, choisissez un nom et un mot de passe **réservés à cet accès**. Puis activez.
+
+   <Capture img="ubuntu-bureau/82-actif" alt="Connexion à distance active, port 3389" clic={[80.9, 31.5]} />
+
+3. Le pare-feu est éteint par défaut. Autorisez votre réseau, puis allumez-le :
+
+   ```bash
+   sudo ufw allow from 10.10.10.0/24 to any port 3389 proto tcp
+   sudo ufw enable
+   sudo ufw status
+   ```
+
+   <Capture img="ubuntu-bureau/83-pare-feu" alt="Pare-feu actif, port 3389 autorisé" />
+
+4. **Fermez votre session** sur Ubuntu. Depuis un autre poste, ouvrez `bureau01.local` en RDP.
+
+   <Capture img="ubuntu-bureau/84-remmina" alt="Adresse dans Remmina" />
+
+5. Acceptez le certificat de votre machine.
+
+   <Capture img="ubuntu-bureau/85-certificat" alt="Certificat de bureau01" clic={[35.9, 54.5]} />
+
+6. Entrez d'abord le compte **d'accès**, ici `distance`.
+
+   <Capture img="ubuntu-bureau/86-identifiants" alt="Compte d'accès distance" clic={[44.5, 70.4]} />
+
+7. Choisissez ensuite votre compte Ubuntu et tapez son mot de passe.
+
+   <Capture img="ubuntu-bureau/87-session" alt="Ouverture de la session d'Alice" />
+
+8. Votre bureau est là.
+
+   <Capture img="ubuntu-bureau/88-bureau-distant" alt="Bureau GNOME à distance" />
+</Etapes>
+
+<Aside type="caution" title="Avec un disque chiffré">
+Après un redémarrage, quelqu'un doit taper la phrase du disque **devant le PC**. Avant cela, le bureau à distance ne répond pas.
+</Aside>
+
+N'ouvrez jamais le port 3389 sur Internet : passez par [WireGuard](/pare-feu/wireguard/).
+
+## 10. Votre propre nom (FQDN)
+
+Dans `/etc/hosts`, **remplacez** la ligne `127.0.1.1` :
+
+```text title="/etc/hosts"
+127.0.1.1    bureau01.exemple.fr bureau01
+```
+
+<Capture img="ubuntu-bureau/90-fqdn" alt="hostname -f répond bureau01.exemple.fr" />
+
+Le nom court se change dans **Paramètres**, **Système**, **À propos**. Pour que le reste du réseau connaisse le nom complet : [Votre propre nom de domaine](/commencer/fqdn/).
+
+## Si ça ne marche pas
+
+- **La phrase du disque est refusée.** Regardez le clavier affiché sous le champ. S'il indique `us`, les lettres A, Q, Z, W, M et les chiffres changent de place.
+- **« Configuration du système » n'avance plus.** Cliquez sur l'icône de terminal en bas à droite : si les lignes défilent encore de temps en temps, attendez.
+- **Écran noir au démarrage de la clé.** Prenez **Ubuntu (safe graphics)**.
+- **Un snap ne voit pas la clé USB.** Dans **Paramètres**, **Applications**, ouvrez le logiciel et autorisez les supports amovibles.
+- **Windows n'apparaît pas au démarrage.** Mettez `GRUB_DISABLE_OS_PROBER=false` dans `/etc/default/grub`, puis lancez `sudo update-grub`.
+- **Le bureau à distance refuse le mot de passe.** Il y en a deux : celui de l'accès, puis celui du compte.
+- **Disque plein après Timeshift.** Supprimez des instantanés ou gardez-en moins.
+- **Ubuntu rame.** Vérifiez la mémoire : sous 6 Go, choisissez plutôt [Linux Mint](/linux/linux-mint/).
