@@ -186,6 +186,21 @@ sudo ls -lh /var/backups/jellyfin
 
 <Capture img="services2/jf22" alt="Configuration sauvegardée" />
 
+### Restaurer
+
+Remplacez la date par celle de votre archive.
+
+```bash
+sudo mkdir -p /opt/jellyfin && cd /opt/jellyfin
+sudo tar xzf /var/backups/jellyfin/config-2026-12-25.tar.gz
+sudo install -d -o 1000 -g 1000 cache
+sudo docker compose up -d
+```
+
+Si l'application tourne encore, arrêtez-la avant avec `sudo docker compose down` et mettez l'ancien dossier `config` de côté. Testé sur un serveur vide : comptes, médiathèque et lecture en cours sont revenus. Pour remettre tout le serveur en route, suivez [Tout restaurer](/services/tout-restaurer/).
+
+Les vidéos doivent être de retour dans `/srv/medias`, au même endroit. Si vous utilisez le réseau `proxy`, créez-le d'abord : `sudo docker network create proxy`.
+
 ## Si ça ne marche pas
 
 - **La médiathèque est vide.** Vérifiez le chemin : `/media/films` et non `/srv/medias/films`. Puis les droits : `sudo docker compose exec jellyfin ls /media/films`.

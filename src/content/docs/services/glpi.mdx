@@ -270,6 +270,7 @@ Une fois le nom en service, retirez les deux lignes `ports:` du service `glpi`, 
 ```bash
 sudo install -d -m 700 /var/backups/glpi
 cd /opt/glpi
+sudo tar czf /var/backups/glpi/compose-$(date +%F).tar.gz compose.yaml .env
 sudo docker compose exec -T db sh -c 'exec mariadb-dump -uglpi -p"$MARIADB_PASSWORD" glpi' | gzip | sudo tee /var/backups/glpi/base-$(date +%F).sql.gz > /dev/null
 sudo docker run --rm -v glpi_glpi:/s:ro -v /var/backups/glpi:/d debian:13-slim tar czf /d/fichiers-$(date +%F).tar.gz -C /s .
 sudo ls -lh /var/backups/glpi
@@ -277,11 +278,24 @@ sudo ls -lh /var/backups/glpi
 
 <Capture img="services2/gl30" alt="Base et fichiers sauvegardés" />
 
-Le second fichier contient aussi la clé qui déchiffre les mots de passe enregistrés dans GLPI : gardez les deux ensemble. Pour restaurer la base :
+Gardez les **trois** fichiers ensemble. `fichiers` contient la clé qui déchiffre les mots de passe enregistrés dans GLPI. `compose` contient `.env` : sans le même mot de passe de base, GLPI ne se connecte plus.
+
+### Restaurer
+
+Sur un serveur neuf, ou après `sudo docker compose down -v`, qui **efface** les données actuelles. Remplacez la date par celle de votre archive.
 
 ```bash
-sudo zcat /var/backups/glpi/base-2026-12-24.sql.gz | sudo docker compose exec -T db sh -c 'exec mariadb -uglpi -p"$MARIADB_PASSWORD" glpi'
+D=2026-12-25
+sudo mkdir -p /opt/glpi && cd /opt/glpi
+sudo tar xzf /var/backups/glpi/compose-$D.tar.gz
+sudo docker compose up -d --wait db
+sudo zcat /var/backups/glpi/base-$D.sql.gz | sudo docker compose exec -T db sh -c 'exec mariadb -uglpi -p"$MARIADB_PASSWORD" glpi'
+sudo docker compose create glpi
+sudo docker run --rm -v glpi_glpi:/s -v /var/backups/glpi:/d:ro debian:13-slim tar xzf /d/fichiers-$D.tar.gz -C /s
+sudo docker compose up -d
 ```
+
+Des lignes *time stamp … in the future* peuvent s'afficher : elles concernent le cache et sont sans gravité. Si vous utilisez le réseau `proxy`, créez-le d'abord. Testé sur un serveur vide : compte, ticket et fichier joint sont revenus. Pour remettre tout le serveur en route, suivez [Tout restaurer](/services/tout-restaurer/).
 
 ## Si ça ne marche pas
 

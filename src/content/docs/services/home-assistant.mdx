@@ -214,7 +214,21 @@ sudo ls -lh /var/backups/homeassistant
 
 L'archive contient vos mots de passe d'appareils : gardez-la en lieu sûr.
 
-Pour mettre à jour, sauvegardez, changez le numéro de version dans `compose.yaml`, puis `sudo docker compose up -d`. Lisez avant les [changements du mois](https://www.home-assistant.io/blog/categories/release-notes/).
+### Restaurer
+
+Remplacez la date par celle de votre archive.
+
+```bash
+sudo mkdir -p /opt/homeassistant && cd /opt/homeassistant
+sudo tar xzf /var/backups/homeassistant/config-2026-12-25.tar.gz
+sudo docker compose up -d
+```
+
+Si l'application tourne encore, arrêtez-la avant avec `sudo docker compose down` et mettez l'ancien dossier `config` de côté. Testé sur un serveur vide : compte, automatisation et proxy de confiance sont revenus. Pour remettre tout le serveur en route, suivez [Tout restaurer](/services/tout-restaurer/).
+
+### Mettre à jour
+
+Sauvegardez, changez le numéro de version dans `compose.yaml`, puis `sudo docker compose up -d`. Lisez avant les [changements du mois](https://www.home-assistant.io/blog/categories/release-notes/).
 
 ## Si ça ne marche pas
 

@@ -248,7 +248,11 @@ sudo ls -lh /var/backups/zabbix
 
 <Capture img="services2/za22" alt="Base sauvegardée" />
 
-Tout est dans la base : machines, modèles, comptes et courbes.
+Machines, modèles, comptes et courbes sont dans la base. Copiez aussi `compose.yaml` et `.env`, qui n'y sont pas :
+
+```bash
+sudo tar czf /var/backups/zabbix/compose-$(date +%F).tar.gz compose.yaml .env
+```
 
 ## Si ça ne marche pas
 

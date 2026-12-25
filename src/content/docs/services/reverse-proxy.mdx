@@ -151,6 +151,29 @@ Pour un service purement interne, demandez un certificat par **validation DNS** 
 
 <Aside type="tip" title="Tout n'a pas à être public">N'exposez que ce que d'autres utilisent. Pour vos propres interfaces d'administration, le [VPN](/pare-feu/wireguard/) est plus sûr et plus simple.</Aside>
 
+## Sauvegarder
+
+Les hôtes, les comptes et les certificats tiennent dans deux dossiers. Les sites sont coupés quelques secondes.
+
+```bash
+cd /opt/npm
+sudo install -d -m 700 /var/backups/npm
+sudo docker compose stop
+sudo tar czf /var/backups/npm/npm-$(date +%F).tar.gz compose.yaml data letsencrypt
+sudo docker compose start
+```
+
+L'archive contient les clés privées de vos certificats : gardez-la en lieu sûr. Pour restaurer sur un serveur neuf :
+
+```bash
+sudo docker network create proxy
+sudo mkdir -p /opt/npm && cd /opt/npm
+sudo tar xzf /var/backups/npm/npm-2026-12-25.tar.gz
+sudo docker compose up -d
+```
+
+Testé sur un serveur vide : compte, hôtes et certificat maison sont revenus. Pour remettre tout le serveur en route, suivez [Tout restaurer](/services/tout-restaurer/). Avec Caddy, sauvegardez de même `compose.yaml`, `Caddyfile`, `data` et `config` ; cette variante n'a pas été testée.
+
 ## Si ça ne marche pas
 
 - **Certificat refusé.** Testez depuis la 4G : `http://etat.exemple.fr` doit atteindre le proxy. Let's Encrypt limite le nombre d'essais, donc corrigez avant de recommencer.

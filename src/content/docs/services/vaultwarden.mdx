@@ -132,13 +132,30 @@ C'est la sauvegarde la plus importante du lab.
 
 ```bash
 sudo apt install -y sqlite3
-sudo mkdir -p /var/backups/vaultwarden
+sudo install -d -m 700 /var/backups/vaultwarden
 cd /opt/vaultwarden
 sudo sqlite3 data/db.sqlite3 ".backup '/var/backups/vaultwarden/db-$(date +%F).sqlite3'"
 sudo tar czf "/var/backups/vaultwarden/fichiers-$(date +%F).tar.gz" --exclude='data/db.sqlite3*' data .env compose.yaml
 ```
 
 `.backup` copie la base sans arrêter le service. Une fois par mois, exportez aussi votre coffre en format **chiffré** depuis l'application, et gardez ce fichier ailleurs.
+
+`install -d -m 700` réserve le dossier à root : l'archive contient `.env`. Si le dossier existe déjà, la commande corrige ses droits.
+
+### Restaurer
+
+Remplacez la date par celle de votre archive.
+
+```bash
+sudo mkdir -p /opt/vaultwarden && cd /opt/vaultwarden
+sudo docker compose down
+sudo tar xzf /var/backups/vaultwarden/fichiers-2026-12-25.tar.gz
+sudo rm -f data/db.sqlite3-wal data/db.sqlite3-shm
+sudo cp /var/backups/vaultwarden/db-2026-12-25.sqlite3 data/db.sqlite3
+sudo docker compose up -d
+```
+
+Sur un serveur neuf, sautez `docker compose down` et créez d'abord le réseau : `sudo docker network create proxy`. Testé sur un serveur vide : compte, mots de passe et pièces jointes sont revenus. Pour remettre tout le serveur en route, suivez [Tout restaurer](/services/tout-restaurer/).
 
 <Aside type="tip" title="Et si le serveur tombe ?">Les applications gardent une copie locale : vous pourrez lire vos mots de passe, mais pas en ajouter. Vérifiez-le une fois en mode avion.</Aside>
 
