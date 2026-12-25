@@ -479,6 +479,8 @@ Vos photos sont là, et le numéro a changé.
 
 ## Si ça ne marche pas
 
+L'erreur 413 et le mot de passe perdu ont été vérifiés dans notre labo. Les conseils sur les redémarrages en boucle, le manque de mémoire et « Serveur hors ligne » n'ont pas été rejoués. L'envoi de vidéos n'a pas été testé non plus.
+
 - **Un conteneur redémarre en boucle.** Lisez `sudo docker compose logs --tail 50`. Si c'est `immich-machine-learning`, vérifiez que le processeur de la VM est bien `host`.
 - **Le serveur rame après un gros envoi.** C'est l'analyse. Suivez-la dans **Files d'attente des tâches**, et laissez-la finir la nuit.
 - **Pas assez de mémoire.** Dans **Paramètres → Paramètres d'apprentissage automatique**, coupez l'analyse. Vous perdez la recherche par mots et les visages.
