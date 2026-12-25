@@ -1,0 +1,402 @@
+---
+title: Linux Mint 27, remplacer Windows
+description: Essayer Linux Mint 27 Cinnamon sans rien effacer, l'installer, le mettre à jour, revenir en arrière avec Timeshift, partager des fichiers et ouvrir le bureau à distance.
+---
+import { Fiche, Capture, Etapes, Aside } from '@c';
+
+<Fiche hote="mint01" ip="DHCP" version="Linux Mint 27 Cinnamon" niveau={1} vm="2 cœurs, 4 Go, 30 Go"
+  prerequis={[['Préparer une clé USB','/commencer/cle-usb/']]}
+  sources={[['Télécharger','https://www.linuxmint.com/download.php'],['Versions suivies','https://www.linuxmint.com/download_all.php'],['Guide officiel','https://linuxmint-installation-guide.readthedocs.io/fr/latest/']]} />
+
+**Pour qui ?** Vous venez de Windows et voulez un bureau familier : menu en bas à gauche, barre des tâches, icônes. Linux Mint est gratuit, ne demande aucun compte en ligne et reçoit des mises à jour jusqu'en avril 2031.
+
+Il faut 2 Go de mémoire (4 Go conseillés) et 20 Go de disque (100 Go conseillés).
+
+**Pas pour vous** si vous dépendez de Microsoft Office installé, d'Adobe ou d'un jeu en ligne avec anti-triche. Vérifiez vos logiciels avant de changer.
+
+## 1. Essayer sans installer
+
+La clé USB démarre un vrai bureau. Rien n'est écrit sur votre disque.
+
+<Etapes>
+1. Démarrez sur la clé et validez la première ligne.
+
+   <Capture img="mint/01-menu" alt="Menu de démarrage de la clé" clic={[13.0, 10.9]} />
+
+2. Testez le Wi-Fi, le son, l'écran et la mise en veille. Le bureau est en anglais, c'est normal.
+
+   <Capture img="mint/02-essai" alt="Bureau d'essai de Linux Mint" clic={[9.3, 7.9]} />
+</Etapes>
+
+Ça ne vous plaît pas ? Éteignez et retirez la clé : votre ordinateur est comme avant.
+
+## 2. Installer sur tout le disque
+
+<Aside type="danger" title="Tout le disque est effacé">
+Copiez d'abord vos documents, photos et mots de passe sur un autre disque. Débranchez ce disque avant de continuer.
+</Aside>
+
+<Etapes>
+1. Double-cliquez sur **Install Linux Mint**, puis sur **Let's go!**
+
+   <Capture img="mint/03-installateur" alt="Accueil de l'installateur" clic={[49.8, 68.9]} />
+
+2. Choisissez **Français**. Le reste passe aussitôt en français.
+
+   <Capture img="mint/04-langue" alt="Français sélectionné" clic={[76.0, 89.4]} />
+
+3. Cliquez sur votre pays : la ville affichée doit être **Paris**.
+
+   <Capture img="mint/05-fuseau" alt="Fuseau horaire de Paris" clic={[76.0, 87.8]} />
+
+4. Testez votre clavier dans le champ du bas, surtout les lettres et chiffres de votre mot de passe.
+
+   <Capture img="mint/06-clavier" alt="Essai du clavier français" clic={[76.0, 87.8]} />
+
+5. Entrez votre nom, `mint01`, un nom d'utilisateur en minuscules et un mot de passe. Laissez la demande de mot de passe activée.
+
+   <Capture img="mint/07-compte" alt="Compte alice sur mint01" clic={[76.0, 87.8]} />
+
+6. Gardez **Installation automatisée** et vérifiez le nom et la taille du disque.
+
+   <Capture img="mint/08-type" alt="Disque choisi pour l'installation" clic={[76.0, 87.8]} />
+
+7. **Oui** confirme que ce disque peut être effacé.
+
+   <Capture img="mint/09-effacer" alt="Confirmation d'effacement" clic={[69.1, 53.1]} />
+
+8. Gardez ces réglages. Sur un portable, activez **Chiffrer la partition système** : sans la phrase de passe, un voleur ne lit rien. Si vous la perdez, vous non plus.
+
+   <Capture img="mint/10-options" alt="GRUB, fichier d'échange et chiffrement" clic={[76.0, 87.8]} />
+
+9. Relisez, puis **Installer**. L'effacement commence ici.
+
+   <Capture img="mint/11-resume" alt="Résumé avant installation" clic={[76.0, 87.8]} />
+
+10. Patientez quelques minutes.
+
+    <Capture img="mint/12-copie" alt="Copie des fichiers" />
+
+11. **Oui** pour redémarrer.
+
+    <Capture img="mint/13-termine" alt="Installation terminée" clic={[68.1, 53.1]} />
+
+12. Retirez la clé, puis appuyez sur <kbd>Entrée</kbd>.
+
+    <Capture img="mint/14-retirer-cle" alt="Demande de retirer la clé" />
+
+13. Entrez votre mot de passe.
+
+    <Capture img="mint/15-connexion" alt="Écran de connexion" clic={[20.3, 51.1]} />
+</Etapes>
+
+### Garder Windows à côté
+
+<Aside type="caution" title="Non testé ici">
+Ce double démarrage n'a pas été essayé pour ce guide. Une erreur de partition peut effacer Windows. Faites une sauvegarde complète sur un disque **débranché** ensuite.
+</Aside>
+
+L'installateur de Mint 27 n'a pas de bouton « installer à côté de Windows » : il efface tout, ou il vous laisse choisir les partitions. Le plus sûr est un **second disque**, réservé à Mint. Sur un seul disque :
+
+1. Dans Windows, notez votre [clé de récupération BitLocker](/windows/client-windows-11/#5-activer-bitlocker) et suspendez BitLocker.
+2. Désactivez le **démarrage rapide** dans les options d'alimentation, puis éteignez complètement.
+3. Dans **Gestion des disques**, réduisez `C:` d'au moins 50 Go. Laissez cet espace **non alloué**.
+4. Dans l'installateur, prenez **Partitionnement manuel**, puis **Lancer GParted** pour créer une partition `ext4` dans l'espace vide, et seulement là.
+5. Avec **Modifier**, donnez à cette partition le point de montage `/` et le format `ext4`.
+6. Donnez à la partition **EFI** existante le point de montage `/boot/efi`, **sans la formater** : elle sert aussi à démarrer Windows.
+
+<Capture img="mint/16-manuel" alt="Page de partitionnement manuel, ici avec un disque vide" clic={[74.2, 80.9]} />
+
+Au démarrage, un menu doit proposer les deux systèmes.
+
+## 3. Premiers réglages
+
+<Etapes>
+1. Au premier démarrage, une fenêtre vous guide. Cliquez sur **C'est parti !**
+
+   <Capture img="mint/20-bienvenue" alt="Fenêtre de bienvenue" clic={[55.1, 53.8]} />
+
+2. Suivez la liste **Premiers pas** de haut en bas. Décochez la case du bas quand vous aurez fini.
+
+   <Capture img="mint/21-premiers-pas" alt="Liste des premiers pas" clic={[57.9, 31.4]} />
+
+3. Choisissez un thème clair, sombre ou mixte.
+
+   <Capture img="mint/22-couleurs" alt="Choix du thème" />
+
+4. La touche <kbd>Windows</kbd> ouvre le menu. Tapez le début d'un nom pour trouver un logiciel.
+
+   <Capture img="mint/23-menu" alt="Menu de Linux Mint" clic={[1.7, 97.4]} />
+
+5. **Paramètres du système** remplace le Panneau de configuration.
+
+   <Capture img="mint/24-parametres" alt="Paramètres du système" />
+</Etapes>
+
+## 4. Préparer un retour en arrière
+
+Timeshift photographie le système. Faites-le **avant** les premières mises à jour.
+
+<Etapes>
+1. Dans **Premiers pas**, lancez **Instantanés du système**. Gardez **RSYNC**.
+
+   <Capture img="mint/30-timeshift-type" alt="Type RSYNC" clic={[49.8, 88.9]} />
+
+2. Choisissez le disque. Un second disque est préférable : il survit à la panne du premier. Il doit être au format Linux.
+
+   <Capture img="mint/31-timeshift-disque" alt="Emplacement des instantanés" clic={[49.8, 88.9]} />
+
+3. Un instantané par jour, cinq gardés : c'est bien. Baissez à deux ou trois sur un petit disque.
+
+   <Capture img="mint/32-timeshift-niveaux" alt="Fréquence des instantanés" clic={[49.8, 88.9]} />
+
+4. Laissez vos dossiers **exclus** : une restauration ne touchera pas à vos documents.
+
+   <Capture img="mint/33-timeshift-dossiers" alt="Dossiers personnels exclus" clic={[49.8, 88.9]} />
+
+5. **Terminer**, puis **Créer** pour le premier instantané.
+
+   <Capture img="mint/34-timeshift-pret" alt="Timeshift prêt" clic={[21.0, 17.8]} />
+
+6. Double-cliquez dans la colonne **Commentaires** pour lui donner un nom.
+
+   <Capture img="mint/35-timeshift-fait" alt="Instantané Avant les mises à jour" />
+</Etapes>
+
+<Aside type="caution" title="Timeshift n'est pas une sauvegarde">
+Vos documents n'y sont pas. Copiez-les ailleurs : disque externe ou [NAS](/services/truenas/).
+</Aside>
+
+## 5. Mettre à jour et vérifier les pilotes
+
+<Etapes>
+1. Cliquez sur le bouclier, en bas à droite, puis **Valider**.
+
+   <Capture img="mint/40-maj-bienvenue" alt="Gestionnaire de mise à jour" clic={[52.3, 79.8]} />
+
+2. Si un bandeau propose un miroir local, **Oui** mesure leur vitesse. Prenez le plus rapide. Ici, le serveur officiel gagne : **Annuler**.
+
+   <Capture img="mint/41-miroirs" alt="Vitesse des miroirs" clic={[59.5, 73.4]} />
+
+3. Le gestionnaire se met d'abord à jour lui-même : **Appliquer la mise à jour**.
+
+   <Capture img="mint/42-maj-outil" alt="Mise à jour du gestionnaire" clic={[49.8, 67.6]} />
+
+4. Puis **Installer les mises à jour**.
+
+   <Capture img="mint/43-maj-liste" alt="31 mises à jour" clic={[48.0, 22.5]} />
+
+5. **Continuer** accepte les paquets ajoutés, dont le nouveau noyau.
+
+   <Capture img="mint/44-maj-confirmer" alt="Paquets supplémentaires" clic={[63.8, 75.5]} />
+
+6. **Redémarrer** si le bandeau orange le demande.
+
+   <Capture img="mint/45-maj-finie" alt="Système à jour, redémarrage demandé" clic={[76.2, 30.3]} />
+
+7. Ouvrez **Gestionnaire de pilotes**. Avec une carte NVIDIA, prenez le pilote marqué « recommandé ». Dans une VM, il n'y a rien à installer.
+
+   <Capture img="mint/46-pilotes" alt="Aucun pilote nécessaire" />
+</Etapes>
+
+## 6. Installer des logiciels
+
+N'allez pas chercher un `.exe` sur un site : passez par la **Logithèque**.
+
+<Etapes>
+1. Ouvrez **Logithèque** dans le menu.
+
+   <Capture img="mint/50-logitheque" alt="Accueil de la Logithèque" clic={[29.0, 5.8]} />
+
+2. Cherchez `vlc`, puis ouvrez **VLC**.
+
+   <Capture img="mint/51-recherche" alt="Résultats pour VLC" clic={[26.6, 16.3]} />
+
+3. **Installer**.
+
+   <Capture img="mint/52-installer" alt="Fiche de VLC" clic={[77.7, 11.6]} />
+
+4. **Continuer**, puis votre mot de passe.
+
+   <Capture img="mint/53-continuer" alt="Paquets ajoutés avec VLC" clic={[64.7, 73.0]} />
+
+5. **Lancer** apparaît : c'est installé. **Supprimer** le désinstalle.
+
+   <Capture img="mint/54-installe" alt="VLC installé" clic={[73.3, 11.6]} />
+</Etapes>
+
+| Sous Windows | Sous Mint | Déjà installé |
+|---|---|---|
+| Edge, Chrome | Firefox | oui |
+| Word, Excel, PowerPoint | LibreOffice | oui |
+| Outlook | Thunderbird | oui |
+| Lecteur multimédia | Celluloid, ou VLC | oui, sauf VLC |
+| Partage de proximité | Warpinator | oui |
+| Restauration du système | Timeshift | oui |
+| Pare-feu Windows | Pare-feu (Gufw) | oui, mais éteint |
+| Photoshop | GIMP ou Krita | non |
+| Bureau à distance | Remmina | non |
+| Jeux | Steam | non |
+
+LibreOffice ouvre les fichiers Word et Excel, mais la mise en page peut bouger. Contrôlez vos documents importants.
+
+## 7. Revenir en arrière pour de vrai
+
+Essai complet : un instantané, puis VLC installé, puis retour à l'instantané.
+
+<Etapes>
+1. Dans Timeshift, choisissez l'instantané, puis **Restaurer**.
+
+   <Capture img="mint/60-choisir" alt="Instantané Avant VLC sélectionné" clic={[26.4, 17.8]} />
+
+2. Les disques sont déjà bons. **Suivant**.
+
+   <Capture img="mint/61-cible" alt="Disques de destination" clic={[49.8, 82.3]} />
+
+3. Voici les fichiers qui vont changer. **Suivant**.
+
+   <Capture img="mint/62-fichiers" alt="Fichiers à restaurer" clic={[49.8, 85.1]} />
+
+4. Enregistrez votre travail : l'ordinateur va redémarrer. **Suivant**.
+
+   <Capture img="mint/63-avertissement" alt="Avertissement avant restauration" clic={[49.8, 85.1]} />
+
+5. N'éteignez rien pendant le défilement.
+
+   <Capture img="mint/64-restauration" alt="Restauration en cours" />
+
+6. Au retour, VLC n'existe plus…
+
+   <Capture img="mint/65-vlc-parti" alt="Aucun résultat pour VLC" />
+
+7. … et votre document est toujours là.
+
+   <Capture img="mint/66-documents" alt="Document essai.txt conservé" />
+</Etapes>
+
+**Mint ne démarre plus ?** Démarrez sur la clé d'installation, ouvrez Timeshift, choisissez le disque de Mint, puis **Restaurer**. Ce cas n'a pas été testé ici.
+
+## 8. Imprimer et partager
+
+### Imprimante
+
+Une imprimante réseau récente s'ajoute souvent toute seule. Sinon, ouvrez **Imprimantes** et cliquez sur **Ajouter**.
+
+<Capture img="mint/70-imprimantes" alt="Fenêtre Imprimantes" clic={[49.9, 52.6]} />
+
+### Ouvrir un partage du réseau
+
+Dans **Fichiers**, faites <kbd>Ctrl</kbd> + <kbd>L</kbd>, puis tapez `smb://` suivi du nom du serveur ou du NAS.
+
+<Capture img="mint/77-connexion-smb" alt="Connexion à un partage SMB" clic={[64.1, 71.6]} />
+
+<Capture img="mint/78-partages" alt="Partages du serveur" />
+
+### Partager un dossier de Mint
+
+<Etapes>
+1. Clic droit sur le dossier, puis **Options de partage**.
+
+   <Capture img="mint/71-options-partage" alt="Menu du dossier Public" clic={[43.6, 84.8]} />
+
+2. La première fois, **Installer** ajoute Samba.
+
+   <Capture img="mint/72-samba" alt="Samba à installer" clic={[68.6, 70.3]} />
+
+3. Redémarrez.
+
+   <Capture img="mint/73-redemarrer" alt="Redémarrage demandé" />
+
+4. Rouvrez la fenêtre, activez le partage, puis **Créer un partage**. Laissez **Accès invité** décoché. L'avertissement vous convient : seul votre compte pourra entrer.
+
+   <Capture img="mint/74-creer-partage" alt="Partage du dossier Public" clic={[67.4, 69.4]} />
+
+5. Acceptez les droits demandés.
+
+   <Capture img="mint/75-droits" alt="Ajout des droits" clic={[62.9, 59.1]} />
+
+6. Le partage a son propre mot de passe. Créez-le :
+
+   ```bash
+   sudo smbpasswd -a alice
+   ```
+
+   <Capture img="mint/76-smbpasswd" alt="Mot de passe Samba créé" />
+</Etapes>
+
+Depuis Windows, ouvrez `\\mint01.local\Public`.
+
+## 9. Pare-feu et bureau à distance
+
+<Etapes>
+1. Ouvrez **Configuration du pare-feu** et activez **État**. Les règles du partage sont déjà là.
+
+   <Capture img="mint/80-pare-feu" alt="Pare-feu activé" clic={[43.6, 25.6]} />
+
+2. Pour voir le bureau depuis un autre PC, installez xrdp et indiquez-lui Cinnamon :
+
+   ```bash
+   sudo apt install -y xrdp
+   echo cinnamon-session > ~/.xsession
+   systemctl is-active xrdp
+   ```
+
+   <Capture img="mint/81-xrdp" alt="xrdp actif" />
+
+3. Ouvrez le port **à votre réseau seulement** :
+
+   ```bash
+   sudo ufw allow from 10.10.10.0/24 to any port 3389 proto tcp
+   sudo ufw status
+   ```
+
+   <Capture img="mint/82-regle-rdp" alt="Port 3389 ouvert au réseau 10.10.10.0" />
+
+4. **Fermez votre session** sur Mint. Depuis l'autre poste, ouvrez **Connexion Bureau à distance** (Windows) ou Remmina (Linux) et entrez `mint01.local`.
+
+   <Capture img="mint/83-remmina" alt="Adresse dans Remmina" />
+
+5. Entrez votre compte Mint. Acceptez le certificat s'il s'agit bien de votre machine.
+
+   <Capture img="mint/84-identifiants" alt="Compte alice" clic={[36.1, 61.4]} />
+
+6. Votre bureau s'affiche.
+
+   <Capture img="mint/85-bureau-distant" alt="Bureau Mint dans Remmina" />
+</Etapes>
+
+<Aside type="danger" title="Jamais ouvert sur Internet">
+Ne redirigez pas le port 3389 sur votre box. De l'extérieur, passez par [WireGuard](/pare-feu/wireguard/).
+</Aside>
+
+## 10. Votre propre nom (FQDN)
+
+Un poste de bureau n'a pas besoin d'un nom public. Un nom complet aide quand même à le retrouver chez vous. Ouvrez le fichier des noms :
+
+```bash
+sudo nano /etc/hosts
+```
+
+**Remplacez** la ligne `127.0.1.1` :
+
+```text title="/etc/hosts"
+127.0.1.1    mint01.exemple.fr mint01
+```
+
+`hostname -f` doit répondre le nom complet :
+
+<Capture img="mint/90-fqdn" alt="hostname -f répond mint01.exemple.fr" />
+
+Pour que les autres machines le connaissent, ajoutez-le à votre DNS : [Votre propre nom de domaine](/commencer/fqdn/). Pour renommer le poste plus tard : `sudo hostnamectl set-hostname nouveau-nom`.
+
+## Si ça ne marche pas
+
+- **La clé ne démarre pas.** Ouvrez le menu de démarrage du PC (<kbd>F12</kbd>, <kbd>F11</kbd> ou <kbd>Échap</kbd> selon la marque) et choisissez la ligne **UEFI** de la clé. Voir [Préparer une clé USB](/commencer/cle-usb/).
+- **Écran noir au démarrage de la clé.** Prenez la ligne **compatibility mode**, puis installez le pilote NVIDIA une fois Mint en place.
+- **La liste des disques est vide.** Dans le BIOS, passez le contrôleur de **RAID / Intel RST** à **AHCI**. Si Windows est installé, il peut ne plus démarrer après ce changement : sauvegardez d'abord.
+- **Pas de Wi-Fi.** Branchez un câble, ou partagez la connexion de votre téléphone en USB, puis ouvrez le **Gestionnaire de pilotes**.
+- **« Vérifiez vos pilotes vidéo » à chaque connexion.** Normal dans une VM sans carte graphique : fermez le message.
+- **`smb://` refuse le mot de passe.** Le mot de passe du partage est celui de `smbpasswd`, pas forcément celui de la session.
+- **Bureau à distance noir ou fermé aussitôt.** Votre compte est sans doute encore ouvert sur Mint : fermez la session. Vérifiez aussi que `~/.xsession` contient `cinnamon-session`.
+- **Disque plein.** Supprimez les vieux instantanés dans Timeshift.
+- **Dans une VM Proxmox.** Installez l'agent : `sudo apt install -y qemu-guest-agent`, puis redémarrez.
