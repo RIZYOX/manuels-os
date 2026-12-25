@@ -1,0 +1,583 @@
+---
+title: Fedora Workstation 45
+description: Installer Fedora Workstation 45, ajouter les codecs et les Flatpak, comprendre SELinux et firewalld, et annuler une mise à jour ratée.
+---
+import { Fiche, Capture, Etapes, Aside } from '@c';
+
+<Fiche hote="fedora01" ip="DHCP" version="Fedora Workstation 45, GNOME 51" niveau={2} vm="2 à 4 cœurs, 4 Go, 30 Go"
+  prerequis={[['Préparer une clé USB','/commencer/cle-usb/']]}
+  sources={[['Télécharger','https://fedoraproject.org/workstation/download'],['Documentation','https://docs.fedoraproject.org/fr/'],['Changer de version','https://docs.fedoraproject.org/en-US/quick-docs/upgrading-fedora-offline/'],['RPM Fusion','https://rpmfusion.org/Configuration']]} />
+
+**Pour qui ?** Vous voulez des logiciels très récents, vous développez, ou vous administrez des serveurs [AlmaLinux ou Rocky](/linux/alma-rocky/) : les commandes sont les mêmes.
+
+**Pas pour vous** si vous voulez un PC qui ne change pas pendant des années. Une version sort environ tous les six mois et n'est suivie que 13 mois environ. Pour un premier Linux, [Linux Mint](/linux/linux-mint/) est plus tranquille.
+
+| | Mint et Ubuntu | Fedora |
+|---|---|---|
+| Paquets | `apt`, fichiers `.deb` | `dnf`, fichiers `.rpm` |
+| Applications isolées | Flatpak (Mint), Snap (Ubuntu) | Flatpak |
+| Protection en plus des droits | AppArmor | SELinux |
+| Pare-feu | `ufw` | `firewalld`, déjà actif |
+| Disque | ext4 | Btrfs, compressé |
+| Codecs vidéo | Une case ou un paquet | Un dépôt à ajouter |
+
+Toutes les images viennent d'une vraie installation dans une VM Proxmox. Le **cercle rouge** montre où cliquer.
+
+## 1. Essayer sans installer
+
+<Etapes>
+1. Démarrez sur la clé et choisissez **Start Fedora-Workstation-Live**. La deuxième ligne contrôle d'abord la clé : utile si vous avez un doute.
+
+   <Capture img="fedora/01-menu" alt="Menu de démarrage de la clé Fedora" clic={[12, 10.9]} />
+
+2. Cliquez sur **Not Now** pour essayer. Rien n'est écrit sur votre disque.
+
+   <Capture img="fedora/02-bienvenue" alt="Fenêtre Welcome to Fedora Linux" clic={[59.4, 69.8]} />
+
+3. Testez le Wi-Fi, le son et la mise en veille. La touche <kbd>Windows</kbd> affiche les applications.
+
+   <Capture img="fedora/03-essai" alt="Bureau d'essai de Fedora" />
+</Etapes>
+
+## 2. Installer
+
+<Aside type="danger" title="Tout le disque est effacé">
+Copiez d'abord vos documents sur un autre disque, puis débranchez-le. Le double démarrage avec Windows n'a pas été testé ici.
+</Aside>
+
+<Etapes>
+1. Touche <kbd>Windows</kbd>, puis l'icône **Install to Hard Drive**. Patientez : la page met du temps à s'ouvrir. Choisissez **Français**. Si le clavier affiché est `us`, cliquez sur **Changer de disposition de clavier système**.
+
+   <Capture img="fedora/05-langue" alt="Français choisi, clavier us à changer" clic={[47.4, 56.4]} />
+
+2. Cliquez sur **Add Input Source**, tapez `french`, puis ouvrez **French (France)**.
+
+   <Capture img="fedora/06-clavier" alt="Recherche de la disposition française" clic={[50, 49.3]} />
+
+3. Choisissez **French**…
+
+   <Capture img="fedora/07-francais" alt="Liste des claviers français" clic={[38.1, 50.1]} />
+
+4. … puis **Add**.
+
+   <Capture img="fedora/08-ajouter" alt="Clavier French sélectionné" clic={[63.4, 26.8]} />
+
+5. Retirez l'anglais : **⋮** à droite de **English (US)**, puis **Remove**. Fermez la fenêtre.
+
+   <Capture img="fedora/09-retirer" alt="Menu de la disposition anglaise" clic={[75, 52.8]} />
+
+6. Attendez que `fr` s'affiche, puis **Suivant**. Vous éviterez un mot de passe tapé sur le mauvais clavier.
+
+   <Capture img="fedora/10-clavier-ok" alt="Clavier fr affiché" clic={[33.4, 94.6]} />
+
+7. Vérifiez le nom et la taille du disque, puis **Suivant**.
+
+   <Capture img="fedora/11-disque" alt="Utiliser le disque tout entier" clic={[33.4, 94.6]} />
+
+8. Sur un portable, cochez **Chiffrer mes données** : un voleur ne lira rien. La phrase de passe sera demandée à chaque démarrage, et sans elle tout est perdu. Notre test est fait sans chiffrement.
+
+   <Capture img="fedora/12-chiffrement" alt="Option de chiffrement du disque" clic={[33.4, 94.6]} />
+
+9. À côté de **Nom d'hôte**, cliquez sur **modifier** et donnez un nom : `fedora01`.
+
+   <Capture img="fedora/13-nom" alt="Nom d'hôte fedora01" clic={[34.5, 34.1]} />
+
+10. Relisez, puis **Effacer les données et installer**. C'est le point de non-retour.
+
+    <Capture img="fedora/14-resume" alt="Résumé avant installation" clic={[39.1, 94.6]} />
+
+11. Patientez. Ici : quatre minutes.
+
+    <Capture img="fedora/15-copie" alt="Installation des logiciels en cours" />
+
+12. **Redémarrer**, puis retirez la clé.
+
+    <Capture img="fedora/16-termine" alt="Installation réussie" clic={[42.5, 41.3]} />
+</Etapes>
+
+## 3. Premier démarrage
+
+Le compte se crée maintenant, pas pendant l'installation.
+
+<Etapes>
+1. **Démarrer la configuration**.
+
+   <Capture img="fedora/20-configuration" alt="Assistant de configuration" clic={[49.8, 89]} />
+
+2. Coupez la géolocalisation si vous n'en avez pas besoin.
+
+   <Capture img="fedora/21-confidentialite" alt="Géolocalisation coupée" clic={[85.2, 6.9]} />
+
+3. Tapez votre ville pour régler l'heure.
+
+   <Capture img="fedora/22-fuseau" alt="Fuseau horaire de Paris" clic={[85.2, 6.9]} />
+
+4. **Activer les dépôts de logiciels tiers** donne accès à Flathub, à Chrome, à Steam et au pilote NVIDIA. Rien n'est installé pour autant. La [partie 5](#5-dépôts-et-codecs) explique chacun.
+
+   <Capture img="fedora/23-depots" alt="Page des dépôts tiers" clic={[49.8, 47.4]} />
+
+5. Entrez votre nom. L'identifiant se remplit seul et ne se change plus.
+
+   <Capture img="fedora/24-compte" alt="Compte alice" clic={[85.2, 6.9]} />
+
+6. Choisissez un mot de passe. Il servira aussi pour `sudo`.
+
+   <Capture img="fedora/25-mot-de-passe" alt="Mot de passe saisi deux fois" clic={[85.2, 6.9]} />
+
+7. C'est prêt. Aucun compte en ligne n'est demandé.
+
+   <Capture img="fedora/26-pret" alt="Configuration terminée" clic={[49.9, 71.4]} />
+</Etapes>
+
+### Prendre le bureau en main
+
+Pas de menu en bas à gauche, pas d'icônes sur le bureau : tout passe par la touche <kbd>Windows</kbd>.
+
+<Capture img="fedora/28-activites" alt="Vue d'ensemble de GNOME" clic={[50, 7.9]} />
+
+Tapez le début d'un nom, puis <kbd>Entrée</kbd>.
+
+<Capture img="fedora/29-recherche" alt="Recherche du terminal" clic={[50, 22]} />
+
+**Paramètres → Apparence** règle le thème clair ou sombre et le fond d'écran.
+
+<Capture img="fedora/30-apparence" alt="Réglages d'apparence" clic={[67.3, 36.6]} />
+
+Les fenêtres n'ont qu'un bouton pour fermer. Pour retrouver **réduire** et **agrandir**, ouvrez **Terminal** :
+
+```bash
+gsettings set org.gnome.desktop.wm.preferences button-layout 'appmenu:minimize,maximize,close'
+```
+
+<Capture img="fedora/31-boutons" alt="Les trois boutons de fenêtre sont revenus" />
+
+## 4. Mettre à jour
+
+### Avec la souris
+
+<Etapes>
+1. Ouvrez **Logiciels**, puis **Mises à jour**.
+
+   <Capture img="fedora/40-logiciels" alt="Accueil de Logiciels" clic={[60.8, 17.4]} />
+
+2. Cliquez sur **Télécharger**. La partie **Micrologiciel intégré** concerne le BIOS et les composants du PC : faites-la à part, portable branché. Nous ne l'avons pas appliquée dans la VM.
+
+   <Capture img="fedora/41-maj" alt="Mises à jour système à télécharger" clic={[63.4, 45.6]} />
+
+3. Enregistrez votre travail, puis **Redémarrer et mettre à jour**.
+
+   <Capture img="fedora/42-maj-telechargee" alt="Mises à jour prêtes" clic={[63.4, 45.6]} />
+
+4. Confirmez.
+
+   <Capture img="fedora/43-redemarrer" alt="Confirmation du redémarrage" clic={[57, 57]} />
+
+5. L'installation se fait **pendant le redémarrage**, quand rien d'autre ne tourne. N'éteignez pas. Ici, la première a duré cinq minutes.
+
+   <Capture img="fedora/44-installation" alt="Installation des mises à jour au redémarrage" />
+
+6. Reconnectez-vous.
+
+   <Capture img="fedora/27-connexion" alt="Écran de connexion" clic={[60.8, 54.6]} />
+</Etapes>
+
+### Avec dnf
+
+```bash
+sudo dnf upgrade --refresh
+```
+
+Relisez la liste, puis tapez `o`. S'il y a un nouveau noyau, redémarrez ensuite.
+
+<Capture img="fedora/45-dnf-upgrade" alt="Résumé de dnf avant confirmation" />
+
+| Je veux | Avec `apt` | Avec `dnf` |
+|---|---|---|
+| Tout mettre à jour | `apt update` puis `apt full-upgrade` | `dnf upgrade --refresh` |
+| Chercher | `apt search htop` | `dnf search htop` |
+| Installer | `apt install htop` | `dnf install htop` |
+| Désinstaller | `apt remove htop` | `dnf remove htop` |
+| Voir ce qui a été fait | `/var/log/apt/history.log` | `dnf history list` |
+| Annuler | Pas de commande prévue | `dnf history undo` |
+
+```bash
+dnf search htop
+sudo dnf install -y htop
+```
+
+<Capture img="fedora/46-dnf-search" alt="Résultat de dnf search" />
+
+<Capture img="fedora/47-dnf-install" alt="Installation de htop" />
+
+## 5. Dépôts et codecs
+
+Un **dépôt** est un magasin de logiciels. Pour voir les vôtres : **Logiciels → ☰ → Dépôts de logiciels**, où chacun a son interrupteur.
+
+<Capture img="fedora/50-depots-logiciels" alt="Dépôts de logiciels et leurs interrupteurs" />
+
+Ou dans le terminal :
+
+```bash
+dnf repolist
+```
+
+<Capture img="fedora/51-repolist" alt="Liste des dépôts actifs" />
+
+| Dépôt | Ce qu'il ajoute | Actif |
+|---|---|---|
+| `fedora`, `updates` | Le système et ses mises à jour, en logiciel libre | Toujours |
+| `fedora-cisco-openh264` | Le décodeur vidéo H.264 fourni par Cisco | Toujours |
+| Flathub | Des milliers d'applications Flatpak, libres ou non | Dépôts tiers |
+| `google-chrome` | Chrome, non libre | Dépôts tiers |
+| `rpmfusion-nonfree-nvidia-driver` | Le pilote NVIDIA, non libre | Dépôts tiers |
+| `rpmfusion-nonfree-steam` | Steam, non libre | Dépôts tiers |
+| RPM Fusion **free** | Des logiciels libres que Fedora ne peut pas distribuer, comme les codecs complets | À ajouter |
+| RPM Fusion **nonfree** | D'autres logiciels non libres | À ajouter, rarement utile |
+
+Sur l'image, `updates-archive` vient de la [partie 9](#9-revenir-en-arrière). Chrome, Steam et le pilote NVIDIA ont leur propre contrat : lisez-le avant de les installer. Ils n'ont pas été testés ici.
+
+### Lire toutes les vidéos
+
+Fedora lit le H.264, mais pas le **H.265** (HEVC), que beaucoup de téléphones utilisent :
+
+<Capture img="fedora/54-codec-manquant" alt="Le lecteur réclame le décodeur H.265" />
+
+<Etapes>
+1. Ajoutez RPM Fusion **free**. Fedora connaît déjà sa clé : la troisième commande vérifie le fichier avant de l'installer.
+
+   ```bash
+   sudo rpm --import /usr/share/distribution-gpg-keys/rpmfusion/RPM-GPG-KEY-rpmfusion-free-fedora-45
+   curl -sSLO https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-45.noarch.rpm
+   rpm -K rpmfusion-free-release-45.noarch.rpm
+   sudo dnf install ./rpmfusion-free-release-45.noarch.rpm
+   ```
+
+   Continuez seulement si vous lisez **signatures OK**. Le message « vérifications OpenPGP ignorées » est normal : `dnf` ne recontrôle pas un fichier local.
+
+   <Capture img="fedora/52-rpmfusion" alt="Clé importée, signature vérifiée, dépôt ajouté" />
+
+2. Remplacez la version réduite de FFmpeg par la version complète :
+
+   ```bash
+   sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+   ```
+
+   <Capture img="fedora/55-ffmpeg" alt="Remplacement de ffmpeg-free par ffmpeg" />
+
+3. Relancez la vidéo : elle passe.
+
+   <Capture img="fedora/57-video" alt="La vidéo H.265 est lue" />
+</Etapes>
+
+Certains codecs sont couverts par des brevets dans plusieurs pays. C'est pour cela que Fedora ne les livre pas.
+
+## 6. Installer avec Flatpak
+
+Un Flatpak apporte ses propres bibliothèques et tourne à part du système. C'est le bon choix pour une application de bureau. Gardez `dnf` pour les outils du terminal et les services.
+
+<Etapes>
+1. Dans **Logiciels**, cherchez une application.
+
+   <Capture img="fedora/60-inkscape" alt="Recherche d'Inkscape" clic={[49.9, 34]} />
+
+2. Sous **Installer**, la petite liste montre d'où elle vient. Une même application peut exister en RPM, chez Fedora et sur Flathub.
+
+   <Capture img="fedora/61-sources" alt="Trois sources pour Inkscape" clic={[70.8, 60.5]} />
+
+3. **Vérifié** veut dire que l'éditeur s'occupe lui-même de cette version. **Installer**.
+
+   <Capture img="fedora/62-flathub" alt="Inkscape sur Flathub, éditeur vérifié" clic={[78.3, 35.6]} />
+
+4. **Ouvrir** : c'est installé. La corbeille désinstalle.
+
+   <Capture img="fedora/63-installe" alt="Inkscape installé" clic={[74.9, 35.6]} />
+</Etapes>
+
+La première application est lourde : ici, environ 2 Go de bibliothèques en plus d'Inkscape. Les suivantes les partagent, si elles demandent les mêmes.
+
+```bash
+flatpak list
+flatpak update
+flatpak info --show-permissions org.inkscape.Inkscape
+```
+
+La dernière commande montre ce que l'application a le droit de toucher. `filesystems=host` signifie **tous vos fichiers** : isolée ne veut pas toujours dire enfermée.
+
+## 7. Outils de développement
+
+`git`, `podman` et `toolbox` sont déjà installés.
+
+### Git
+
+```bash
+git config --global user.name "Alice"
+git config --global user.email "alice@exemple.fr"
+git config --global init.defaultBranch main
+git init essai && cd essai
+echo Bonjour > lisez-moi.txt && git add . && git commit -m Debut
+```
+
+<Capture img="fedora/64-git" alt="Premier commit Git" />
+
+### Podman, les conteneurs sans Docker
+
+Les commandes sont presque celles de [Docker](/services/docker/), mais sans `sudo` et sans service permanent. Donnez le nom complet de l'image.
+
+```bash
+podman run -d --name web -p 8080:80 docker.io/library/nginx:alpine
+podman ps
+curl -sI http://localhost:8080 | head -3
+```
+
+<Capture img="fedora/65-podman" alt="Conteneur nginx lancé avec Podman" />
+
+Sans `sudo`, un conteneur ne peut pas prendre un port inférieur à 1024. Pour l'arrêter et le supprimer : `podman rm -f web`.
+
+### Toolbox, un atelier jetable
+
+Installez vos outils de développement dans une « boîte » plutôt que dans le système :
+
+```bash
+toolbox create
+toolbox enter
+sudo dnf install -y nodejs
+node --version
+exit
+```
+
+<Capture img="fedora/66-toolbox" alt="node existe dans la boîte, pas dans le système" />
+
+`node` existe dans la boîte, pas dehors. Vos documents, eux, sont **communs aux deux** : c'est un atelier, pas une protection. Pour tout jeter : `podman stop fedora-toolbox-45`, puis `toolbox rm fedora-toolbox-45`.
+
+## 8. SELinux et pare-feu
+
+### SELinux en deux phrases
+
+Chaque fichier porte une **étiquette**, et chaque service n'ouvre que les étiquettes prévues pour lui. Si un pirate prend la main sur votre serveur web, il ne peut toujours pas lire vos documents.
+
+### Un vrai blocage
+
+Apache est déjà installé. On crée une page dans son dossier personnel, puis on la **déplace** :
+
+<Etapes>
+1. Le serveur répond **403**, alors que les droits du fichier sont bons.
+
+   ```bash
+   sudo systemctl enable --now httpd
+   echo '<h1>Bonjour depuis Fedora</h1>' > index.html
+   sudo mv index.html /var/www/html/
+   curl -sI http://localhost | head -1
+   ```
+
+   <Capture img="fedora/67-refus" alt="Apache répond 403 Forbidden" />
+
+2. Regardez l'étiquette, puis le journal des refus.
+
+   ```bash
+   ls -Z /var/www/html/
+   sudo ausearch -m avc -ts recent
+   ```
+
+   `user_home_t` : le fichier porte encore l'étiquette « document personnel ». Le journal le confirme : `httpd` s'est vu refuser la lecture (`denied { read }`).
+
+   <Capture img="fedora/68-journal" alt="Étiquette user_home_t et refus dans le journal" />
+
+3. Remettez l'étiquette prévue pour ce dossier. La page s'affiche.
+
+   ```bash
+   sudo restorecon -Rv /var/www/html
+   curl http://localhost
+   ```
+
+   <Capture img="fedora/69-corrige" alt="Étiquette corrigée, la page répond" />
+</Etapes>
+
+`mv` garde l'ancienne étiquette, `cp` prend celle du dossier d'arrivée. C'est la cause la plus courante.
+
+<Aside type="caution" title="Ne coupez pas SELinux">
+On lit souvent `setenforce 0` ou `SELINUX=disabled`. Cela retire la protection **de tous les services** pour réparer un seul fichier. Méfiez-vous aussi des outils comme `audit2why` : ici, il proposait d'autoriser Apache à lire les documents de tous les utilisateurs. Cherchez d'abord la mauvaise étiquette.
+</Aside>
+
+Deux autres cas, testés aussi :
+
+| Cas | Correction |
+|---|---|
+| Site rangé ailleurs, dans `/srv/site` | Déclarer l'étiquette, puis l'appliquer |
+| Apache sur un port inhabituel, comme 8090 | Déclarer le port |
+
+```bash
+sudo semanage fcontext -a -t httpd_sys_content_t '/srv/site(/.*)?'
+sudo restorecon -Rv /srv/site
+sudo semanage port -a -t http_port_t -p tcp 8090
+```
+
+### Le pare-feu firewalld
+
+Il range chaque connexion dans une **zone**. Regardez la vôtre :
+
+```bash
+sudo firewall-cmd --list-all
+```
+
+<Capture img="fedora/70-pare-feu" alt="Zone FedoraWorkstation, ports 1025 à 65535 ouverts" />
+
+<Aside type="caution" title="Tous les ports au-dessus de 1024 sont ouverts">
+La zone `FedoraWorkstation` laisse passer les ports 1025 à 65535, pour simplifier la vie sur un réseau de confiance. Vérifié ici : le conteneur sur le port 8080 répondait à un autre PC sans aucun réglage.
+</Aside>
+
+**Ouvrir un service** sous 1024, ici le web :
+
+```bash
+sudo firewall-cmd --add-service=http --permanent
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-services
+```
+
+<Capture img="fedora/71-http" alt="Service http ajouté" />
+
+Avec `--remove-service=http` à la place, vous le refermez.
+
+**Sur un réseau que vous ne maîtrisez pas** (café, hôtel, école), passez la connexion dans la zone `public`. Prenez son nom dans la première commande :
+
+```bash
+nmcli connection show
+sudo nmcli connection modify 'Connexion filaire 1' connection.zone public
+sudo firewall-cmd --get-active-zones
+```
+
+<Capture img="fedora/72-zone" alt="La connexion est dans la zone public" />
+
+Après ce changement, ni le port 80 ni le port 8080 ne répondaient plus de l'extérieur. Pour revenir : même commande avec `connection.zone ""`.
+
+## 9. Revenir en arrière
+
+Fedora utilise Btrfs, mais ne prend **aucun instantané** tout seul. Vous avez deux autres filets.
+
+### Annuler avec dnf
+
+Une installation regrettée s'annule en une ligne :
+
+```bash
+sudo dnf history undo last
+```
+
+<Capture img="fedora/75-undo-install" alt="htop et sa dépendance retirés" />
+
+Pour une **mise à jour**, il y a un piège : les dépôts ne gardent que la dernière version. Faites ceci :
+
+<Etapes>
+1. Trouvez le numéro de l'opération. Ici, la mise à jour est la **5**.
+
+   ```bash
+   dnf history list
+   ```
+
+   <Capture img="fedora/76-historique" alt="Historique de dnf" />
+
+2. Sans préparation, `sudo dnf history undo 5` échoue : « aucune correspondance pour ». Les anciennes versions ne sont plus là.
+
+   <Capture img="fedora/77-undo-refuse" alt="dnf ne trouve plus les anciennes versions" />
+
+3. Ajoutez le dépôt officiel qui garde les anciennes mises à jour :
+
+   ```bash
+   sudo dnf install fedora-repos-archive
+   ```
+
+   <Capture img="fedora/78-archive" alt="Dépôt updates-archive installé" />
+
+4. Recommencez. Relisez, puis `o`.
+
+   ```bash
+   sudo dnf history undo 5
+   ```
+
+   <Capture img="fedora/79-undo" alt="30 paquets reviennent à l'ancienne version" />
+
+5. Vérifiez : l'ancienne version est revenue, et le noyau ajouté est parti.
+
+   <Capture img="fedora/79b-verifie" alt="Ancienne version de git et noyaux restants" />
+</Etapes>
+
+La prochaine mise à jour remettra la version qui pose problème. Pour écarter un logiciel en attendant une correction :
+
+```bash
+sudo dnf upgrade --exclude='git*,perl-Git'
+```
+
+Annulez vite : une opération ancienne ou énorme a peu de chances de se défaire proprement. Notre première mise à jour comptait plus de 1 500 changements, et nous n'avons pas essayé de l'annuler.
+
+### Démarrer sur l'ancien noyau
+
+Écran noir ou Wi-Fi perdu après une mise à jour ? Fedora garde les trois derniers noyaux.
+
+<Etapes>
+1. Au démarrage, appuyez plusieurs fois sur <kbd>F8</kbd>, dès le logo du PC. Le menu, caché d'habitude, apparaît.
+
+   <Capture img="fedora/80-menu-demarrage" alt="Menu de démarrage avec deux noyaux" />
+
+2. Descendez sur la version précédente, puis <kbd>Entrée</kbd>.
+
+   <Capture img="fedora/81-ancien-noyau" alt="Ancien noyau sélectionné" />
+
+3. `uname -r` confirme.
+
+   <Capture img="fedora/82-noyau" alt="Le noyau 7.2.11 est actif" />
+</Etapes>
+
+Ce choix ne vaut qu'une fois. Pour le garder, mettez le numéro lu à l'étape 3 :
+
+```bash
+sudo grubby --set-default /boot/vmlinuz-7.2.11-300.fc45.x86_64
+```
+
+<Aside type="tip" title="Et vos documents ?">Aucune de ces méthodes ne les protège. Copiez-les sur un disque externe ou un [NAS](/services/truenas/).</Aside>
+
+## 10. Passer à la version suivante
+
+<Aside type="note" title="Non testé">Fedora 46 n'est pas encore sortie. Ces commandes viennent de la documentation officielle.</Aside>
+
+**Logiciels** propose la nouvelle version quand elle est prête. Attendez quelques semaines, sauvegardez, puis cliquez, ou tapez :
+
+```bash
+sudo dnf upgrade --refresh
+sudo reboot
+```
+
+Puis, une fois redémarré :
+
+```bash
+sudo dnf system-upgrade download --releasever=46
+sudo dnf offline reboot
+```
+
+La dernière commande redémarre **aussitôt**, sans prévenir. Vous pouvez sauter une version, pas deux. Si un paquet de RPM Fusion bloque, attendez quelques jours que ce dépôt suive.
+
+## 11. Votre propre nom (FQDN)
+
+Le nom court se change dans **Paramètres → Système → À propos**.
+
+<Capture img="fedora/90-a-propos" alt="Nom de l'appareil dans À propos" clic={[78.9, 48.4]} />
+
+Pour un nom complet, utilisez le terminal :
+
+```bash
+sudo hostnamectl set-hostname fedora01.exemple.fr
+hostname -f
+```
+
+<Capture img="fedora/91-fqdn" alt="hostname -f répond fedora01.exemple.fr" />
+
+Rien à écrire dans `/etc/hosts`. Pour que les **autres** machines trouvent ce nom, ajoutez-le à votre DNS : [Votre propre nom de domaine](/commencer/fqdn/#4-le-faire-connaître-chez-vous). Un poste de bureau n'a pas besoin d'être visible depuis Internet.
+
+## Si ça ne marche pas
+
+- **La clé ne démarre pas.** Ouvrez le menu de démarrage du PC et prenez la ligne **UEFI** de la clé : voir [Préparer une clé USB](/commencer/cle-usb/).
+- **L'installateur reste blanc.** Attendez une minute. Avec moins de 4 Go de mémoire, il est lent.
+- **Mot de passe refusé au premier démarrage.** Le clavier est peut-être resté en `us` : essayez en tapant comme sur un clavier anglais, puis corrigez dans **Paramètres → Clavier**.
+- **`dnf` affiche des erreurs rouges « Timeout ».** Un miroir est lent, `dnf` en essaie un autre. Laissez-le finir : c'est arrivé pendant notre test.
+- **« commande non trouvée ».** Lisez la suite : Fedora indique souvent quel paquet contient la commande.
+- **Un service refuse un fichier dont les droits sont bons.** Regardez SELinux : `ls -Z`, puis `sudo ausearch -m avc -ts recent`.
+- **`dnf history undo` : « aucune correspondance ».** Installez `fedora-repos-archive`, voir la [partie 9](#9-revenir-en-arrière).
+- **Un conteneur Podman ne lit pas votre dossier.** C'est encore SELinux : ajoutez `:Z` au volume, par exemple `-v ./site:/usr/share/nginx/html:Z`. Testé : 403 sans, page affichée avec. Ne le faites jamais sur tout votre dossier personnel.
+- **Carte NVIDIA.** Le pilote est dans les dépôts tiers. Avec Secure Boot, il demande une étape de plus. Non testé ici.
