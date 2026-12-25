@@ -1,0 +1,585 @@
+---
+title: Wi-Fi et prises avec son compte (RADIUS)
+description: Se connecter au Wi-Fi ou à une prise réseau avec son compte Active Directory, grâce à NPS, le serveur RADIUS de Windows, et au 802.1X.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025" niveau={3} vm="NPS tient sur un serveur existant"
+  prerequis={[['Un domaine Active Directory','/windows/active-directory/'],['Une autorité de certification','/windows/iis-certificats/#4-monter-une-autorité-interne'],['Une borne ou un switch compatible 802.1X','#le-banc-dessai-de-cette-fiche']]}
+  sources={[['Certificats pour NPS','https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-manage-cert-requirements'],['Stratégies NPS et VLAN','https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-np-configure'],['Blast-RADIUS (KB5040268)','https://support.microsoft.com/en-us/topic/a0e2f0b1-f200-4a7b-844f-48d1d5ab9e66'],['MS-CHAPv2 bloqué (KB5066470)','https://support.microsoft.com/en-us/help/5066470'],['Credential Guard','https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/considerations-known-issues'],['Export et import','https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-manage-export'],['Dépannage','https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-network-policy-server']]} />
+
+Avec un Wi-Fi ordinaire, tout le monde partage la même clé. Quand quelqu'un part, il faut la changer partout. Avec **RADIUS**, chacun se connecte avec **son compte** ou **son certificat**. On retire une personne d'un groupe, et elle n'entre plus.
+
+**C'est utile** dans une entreprise, une école ou une association avec un domaine. **C'est inutile** à la maison ou à cinq personnes : une clé WPA3 longue et un Wi-Fi invité suffisent.
+
+<Schema titre="Qui parle à qui" noeuds={[
+  {id:'p',c:0,l:0,t:'Poste',s:'compte ou certificat',k:'poste'},
+  {id:'b',c:1,l:0,t:'Borne ou switch',s:'client RADIUS',k:'reseau'},
+  {id:'n',c:2,l:0,t:'NPS',s:'serveur RADIUS',k:'service'},
+  {id:'a',c:2,l:1,t:'Active Directory',s:'comptes et groupes',k:'stock'},
+]} liens={[['p','b','802.1X'],['b','n','UDP 1812'],['n','a']]} />
+
+- Le **poste** demande à entrer.
+- La **borne** ou le **switch** garde la porte. Il ne connaît aucun compte : il transmet la question. Pour RADIUS, c'est lui le « client ».
+- Le **serveur RADIUS** décide. Sous Windows, c'est le rôle **NPS** (Network Policy Server).
+
+<Aside type="caution" title="Ce qui a été testé, et ce qui ne l'a pas été">
+NPS, l'autorité de certification et l'Active Directory sont réels. La borne, le switch et le poste sont **simulés** par une machine Debian. Aucune vraie borne, aucun vrai switch et aucun poste Windows en Wi-Fi n'ont été essayés. Le déploiement par GPO est montré, mais n'a été appliqué à aucun poste.
+</Aside>
+
+## Mot de passe ou certificat ?
+
+| Méthode | Le poste prouve qui il est avec | Notre avis |
+|---|---|---|
+| **EAP-TLS** | un certificat | À choisir pour les postes du domaine |
+| **PEAP-MSCHAPv2** | le mot de passe du compte | Simple, mais en fin de vie |
+
+Windows sait se connecter en PEAP-MSCHAPv2 avec le mot de passe de la session, sans rien demander. Microsoft **bloque** désormais cette connexion automatique :
+
+- quand **Credential Guard** est actif. Il l'est d'office depuis Windows 11 22H2 sur les éditions Entreprise et Éducation, si le matériel convient ;
+- et, depuis la mise à jour du **13 octobre 2026**, même sans Credential Guard, sur Windows 11 24H2 et suivants et sur Windows Server 2025.
+
+Taper son mot de passe à la main marche encore. Avec Credential Guard, il n'est pas retenu d'une session à l'autre. Commencez par PEAP pour vérifier que tout se parle, puis passez à [EAP-TLS](#7-passer-aux-certificats-eap-tls).
+
+## 1. Installer NPS
+
+<Etapes>
+1. Dans le **Gestionnaire de serveur**, cliquez sur **Ajouter des rôles et des fonctionnalités**, puis **Suivant** jusqu'à la liste des rôles.
+
+   <Capture img="radius/np01" alt="Tableau de bord du Gestionnaire de serveur" clic={[47.5, 30.5]} />
+
+2. Tout en bas, cochez **Services de stratégie et d'accès réseau**. Acceptez les outils proposés.
+
+   <Capture img="radius/np06" alt="Outils à ajouter avec le rôle" clic={[45.3, 77.8]} />
+
+3. Le rôle est coché. Cliquez sur **Suivant** jusqu'à la confirmation.
+
+   <Capture img="radius/np07" alt="Le rôle est coché, en bas de la liste" clic={[54.7, 86.8]} />
+
+4. Cliquez sur **Installer**.
+
+   <Capture img="radius/np10" alt="Confirmation avant l'installation" clic={[63, 86.8]} />
+
+5. Attendez « Installation réussie », puis fermez. Aucun redémarrage n'a été demandé ici.
+
+   <Capture img="radius/np11" alt="Installation réussie" />
+
+6. Ouvrez **Outils** > **Serveur NPS (Network Policy Server)**.
+
+   <Capture img="radius/np12" alt="Serveur NPS dans le menu Outils" clic={[76.6, 73.4]} />
+
+7. Clic droit sur **NPS (Local)**, puis **Inscrire un serveur dans Active Directory**. Sans cela, NPS n'a pas le droit de lire les comptes.
+
+   <Capture img="radius/np14" alt="Menu Inscrire un serveur dans Active Directory" clic={[15, 25.6]} />
+
+8. Répondez **OK** aux deux messages.
+
+   <Capture img="radius/np15" alt="Autoriser NPS à lire les comptes du domaine" />
+
+9. Redémarrez le serveur. Cette inscription le place dans le groupe **Serveurs RAS et IAS**, et il ne le sait qu'après un redémarrage.
+
+   <Capture img="radius/np16" alt="Le serveur est autorisé" />
+</Etapes>
+
+L'installation a ouvert toute seule les ports UDP 1812 et 1813 (et les anciens, 1645 et 1646) dans le pare-feu du serveur.
+
+## 2. Le certificat du serveur
+
+Pourquoi un certificat ? N'importe qui peut poser une fausse borne qui porte le nom de votre Wi-Fi. Le poste doit donc **vérifier le serveur avant de lui parler**. S'il ne vérifie rien, un pirate peut récupérer de quoi retrouver les mots de passe.
+
+<Aside type="note" title="Où installer l'autorité">Notre labo a mis l'autorité `EXEMPLE-CA` sur dc01, faute d'une autre machine. Chez vous, suivez plutôt la fiche [IIS et certificats](/windows/iis-certificats/#4-monter-une-autorité-interne) : elle va sur un serveur à part. Il faut une autorité d'**entreprise**, pour avoir les modèles ci-dessous.</Aside>
+
+<Etapes>
+1. Ouvrez **Outils** > **Autorité de certification**. Clic droit sur **Modèles de certificats** > **Gérer**. Dans la nouvelle fenêtre, clic droit sur **Serveur RAS et IAS** > **Dupliquer le modèle**.
+
+   <Capture img="radius/cm02" alt="Dupliquer le modèle Serveur RAS et IAS" clic={[28.3, 67.8]} />
+
+2. Onglet **Général** : donnez-lui le nom `ServeurRADIUS`.
+
+   <Capture img="radius/cm04" alt="Nom du nouveau modèle" />
+
+3. Onglet **Nom du sujet** : vérifiez que le format est **Nom commun** et que **Nom DNS** est coché. Les postes compareront ce nom.
+
+   <Capture img="radius/cm05" alt="Le nom DNS du serveur ira dans le certificat" />
+
+4. Onglet **Sécurité** : pour **Serveurs RAS et IAS**, cochez **Inscrire** et **Inscription automatique**. Validez.
+
+   <Capture img="radius/cm06" alt="Droits du groupe Serveurs RAS et IAS" clic={[56.3, 63.6]} />
+
+5. Retournez dans **Autorité de certification**. Clic droit sur **Modèles de certificats** > **Nouveau** > **Modèle de certificat à délivrer**.
+
+   <Capture img="radius/cm07" alt="Publier un modèle" clic={[31.5, 29.7]} />
+
+6. Choisissez `ServeurRADIUS`, puis **OK**.
+
+   <Capture img="radius/cm08" alt="Le modèle ServeurRADIUS est choisi" clic={[62, 67]} />
+
+7. Sur le serveur NPS, lancez `certlm.msc`. Dans **Personnel** > **Certificats**, clic droit > **Toutes les tâches** > **Demander un nouveau certificat**.
+
+   <Capture img="radius/ct01" alt="Demander un nouveau certificat" clic={[30.7, 16.6]} />
+
+8. Passez les deux premiers écrans. Cochez **ServeurRADIUS**, puis **Inscription**.
+
+   <Capture img="radius/ct04" alt="Le modèle ServeurRADIUS est coché" clic={[62.4, 72.6]} />
+
+9. Le certificat est installé.
+
+   <Capture img="radius/ct05" alt="Certificat obtenu" />
+
+10. Un contrôleur de domaine a souvent **deux** certificats au même nom. Double-cliquez sur le vôtre, celui du modèle ServeurRADIUS, et notez sa **date d'expiration, avec l'heure** : NPS n'affichera rien d'autre pour les distinguer.
+
+    <Capture img="radius/ct06" alt="Deux certificats au même nom, de modèles différents" />
+</Etapes>
+
+<Aside type="caution" title="Il expire dans un an">Avec l'inscription automatique, Windows le renouvelle. Sans elle, il faut choisir le nouveau certificat **dans chaque stratégie**, puis redémarrer le service NPS. Un certificat expiré coupe tout le monde d'un coup : mettez un rappel. Le renouvellement n'a pas été testé.</Aside>
+
+## 3. Le groupe autorisé
+
+<Etapes>
+1. Dans **Utilisateurs et ordinateurs Active Directory**, créez un groupe global de sécurité `GG_WiFi`.
+
+   <Capture img="radius/gr01" alt="Création du groupe GG_WiFi" />
+
+2. Ouvrez le groupe, onglet **Membres**, puis **Ajouter**.
+
+   <Capture img="radius/gr02" alt="Onglet Membres" clic={[35.4, 65.4]} />
+
+3. Ajoutez une personne pour l'essai. Ici Alice Martin. Karim Benali, lui, reste dehors exprès.
+
+   <Capture img="radius/gr03" alt="Alice Martin est membre du groupe" />
+</Etapes>
+
+## 4. Déclarer la borne
+
+<Etapes>
+1. Dans la console NPS, ouvrez **Clients et serveurs RADIUS**. Clic droit sur **Clients RADIUS** > **Nouveau**.
+
+   <Capture img="radius/cl01" alt="Nouveau client RADIUS" clic={[11.7, 16.8]} />
+
+2. Donnez un nom et l'**adresse IP fixe** de la borne. Choisissez **Générer**.
+
+   <Capture img="radius/cl02" alt="Nom et adresse de la borne" clic={[44.9, 64.2]} />
+
+3. Cliquez sur **Générer**. **Copiez le secret tout de suite** : il faudra le coller dans la borne.
+
+   <Capture img="radius/cl03" alt="Secret partagé généré" clic={[37.3, 72.6]} />
+
+4. Onglet **Avancé** : cochez la case **Message-Authenticator**. Validez.
+
+   <Capture img="radius/cl04" alt="Message-Authenticator exigé" clic={[34.8, 36.9]} />
+
+5. La borne est dans la liste.
+
+   <Capture img="radius/cl05" alt="ap01 est un client RADIUS" />
+</Etapes>
+
+Le secret généré fait 64 caractères. Certaines bornes en acceptent moins : gardez-en au moins 22, le minimum conseillé par Microsoft. Mettez **un secret différent par borne**. Celui de la capture n'existe plus.
+
+### Pourquoi cette case ?
+
+En 2024, l'attaque **Blast-RADIUS** (CVE-2024-3596) a montré qu'un pirate placé entre la borne et le serveur peut changer un refus en accord, pour les demandes sans signature. L'attribut **Message-Authenticator** est cette signature. Les échanges EAP (Wi-Fi et 802.1X) en ont toujours une. La case protège surtout les autres usages, par exemple un VPN ou l'accès d'administration d'un switch.
+
+Nous avons envoyé deux demandes au serveur, pour un compte qui n'existe pas. Avec signature : refus normal. Sans signature : **aucune réponse**, et l'événement 17.
+
+<Capture img="radius/ob05" alt="Événement 17 : demande sans Message-Authenticator" />
+
+Bloquez aussi les demandes relayées sans signature. Dans une console administrateur :
+
+```powershell
+netsh nps set limitproxystate all = "enable"
+netsh nps show limitproxystate
+```
+
+Au démarrage de NPS, l'avertissement 4421 peut rester. Il vise aussi `requiremsgauth`, un réglage pour les NPS qui relaient vers d'autres serveurs RADIUS.
+
+## 5. La stratégie réseau
+
+<Etapes>
+1. Cliquez sur **NPS (Local)**. Dans la liste, choisissez **Serveur RADIUS pour les connexions câblées ou sans fil 802.1X**, puis **Configurer 802.1X**.
+
+   <Capture img="radius/as01" alt="Scénario 802.1X" clic={[22, 51.3]} />
+
+2. Choisissez **Connexions sans fil sécurisées** et donnez un nom.
+
+   <Capture img="radius/as02" alt="Type de connexion et nom" clic={[29.5, 29.5]} />
+
+3. La borne est déjà là. **Suivant**.
+
+   <Capture img="radius/as03" alt="ap01 dans les clients RADIUS" clic={[54.6, 80]} />
+
+4. Choisissez **Microsoft: PEAP (Protected EAP)**, puis **Configurer**.
+
+   <Capture img="radius/as04" alt="Méthode PEAP" clic={[67, 33.8]} />
+
+5. Vérifiez que la **date d'expiration** est celle de votre certificat ServeurRADIUS. Sinon, changez-le dans la liste.
+
+   <Capture img="radius/as05" alt="Le certificat du serveur, reconnu à sa date" />
+
+6. Ajoutez le groupe `GG_WiFi`. **Sans groupe, la stratégie vaut pour tout le monde.**
+
+   <Capture img="radius/as06" alt="Seul GG_WiFi est autorisé" clic={[67.8, 33.5]} />
+
+7. Laissez les contrôles du trafic. Nous verrons les [VLAN](#8-un-vlan-selon-la-personne) plus loin.
+
+   <Capture img="radius/as07" alt="Contrôles du trafic, laissés vides" />
+
+8. Cliquez sur **Terminer**.
+
+   <Capture img="radius/as08" alt="Les deux stratégies créées" clic={[60.9, 80]} />
+
+9. Ouvrez **Stratégies** > **Stratégies réseau**. NPS lit la liste de haut en bas et s'arrête à la **première** qui correspond. Les deux du bas refusent tout le reste.
+
+   <Capture img="radius/po01" alt="La stratégie WiFi personnel, en premier" />
+
+10. Double-cliquez sur votre stratégie, onglet **Contraintes**. Décochez les méthodes « moins sécurisées ». L'assistant en laisse deux, MS-CHAP et MS-CHAP v2 **sans tunnel**, dont le Wi-Fi n'a pas besoin.
+
+    <Capture img="radius/po02" alt="Toutes les vieilles méthodes sont décochées" />
+</Etapes>
+
+## 6. Régler la borne et essayer
+
+Sur une vraie borne, créez un réseau Wi-Fi en **WPA2/WPA3-Entreprise** (parfois écrit « 802.1X » ou « Enterprise ») avec :
+
+| Réglage | Valeur |
+|---|---|
+| Serveur RADIUS | `10.10.10.10` |
+| Port d'authentification | `1812` |
+| Secret partagé | celui de l'étape 4 |
+
+### Le banc d'essai de cette fiche
+
+Voici comment nous avons fait sans borne. C'est aussi un bon moyen de tester NPS avant d'acheter du matériel. Une machine Debian 13 (`ap01`, `10.10.10.18`) joue deux rôles, avec deux cartes Wi-Fi simulées par le noyau. Sautez cette partie si vous avez une borne.
+
+<Etapes>
+1. Installez les outils.
+
+   ```bash
+   sudo apt install hostapd wpasupplicant iw
+   ```
+
+2. Créez les deux fausses cartes Wi-Fi. La seconde est rangée à part, comme dans un autre ordinateur.
+
+   ```bash
+   sudo modprobe mac80211_hwsim radios=2 && sudo ip netns add poste
+   sudo iw phy "$(sudo iw dev wlan1 info | sed -n "s/.*wiphy /phy/p")" set netns name poste
+   sudo iw dev | grep Interface; sudo ip netns exec poste iw dev | grep Interface
+   ```
+
+   <Capture img="radius/w01" alt="wlan0 pour la borne, wlan1 pour le poste" />
+
+3. Écrivez la borne dans `/etc/hostapd/borne.conf`, puis protégez le fichier avec `sudo chmod 600`, car il contient le secret.
+
+   ```ini
+   interface=wlan0
+   driver=nl80211
+   ssid=Societe-Lab
+   hw_mode=g
+   channel=6
+   ctrl_interface=/run/hostapd
+   wpa=2
+   wpa_key_mgmt=WPA-EAP WPA-EAP-SHA256
+   rsn_pairwise=CCMP
+   ieee80211w=1
+   ieee8021x=1
+   own_ip_addr=10.10.10.18
+   nas_identifier=ap01
+   auth_server_addr=10.10.10.10
+   auth_server_port=1812
+   auth_server_shared_secret=COLLEZ-ICI-LE-SECRET
+   ```
+
+4. Démarrez la borne.
+
+   ```bash
+   sudo hostapd -B /etc/hostapd/borne.conf
+   ```
+
+   <Capture img="radius/w02" alt="La borne est allumée" />
+
+5. Exportez le certificat de l'autorité au format Base-64 et copiez-le dans `/etc/poste/EXEMPLE-CA.pem`. Puis décrivez le poste d'Alice dans `/etc/poste/alice.conf`. Les deux dernières lignes sont la **vérification du serveur**.
+
+   ```ini
+   network={
+       ssid="Societe-Lab"
+       key_mgmt=WPA-EAP
+       eap=PEAP
+       phase2="auth=MSCHAPV2"
+       identity="EXEMPLE\amartin"
+       password="MOT-DE-PASSE-D-ALICE"
+       ca_cert="/etc/poste/EXEMPLE-CA.pem"
+       domain_match="dc01.ad.exemple.fr"
+   }
+   ```
+
+6. Mettez l'essai dans un petit script, `/usr/local/bin/essai-wifi`, puis `sudo chmod +x` dessus.
+
+   ```bash
+   #!/bin/sh
+   # essai-wifi FICHIER : le faux poste se connecte pendant 10 secondes
+   timeout 10 ip netns exec poste wpa_supplicant -i wlan1 -c "$1" |
+     grep -E "PEER-CERT|MSCHAPV2: |CERT-ERROR|EAP-(SUCCESS|FAILURE)|CONNECTED - "
+   ```
+</Etapes>
+
+### Alice entre
+
+```bash
+sudo essai-wifi /etc/poste/alice.conf
+```
+
+Le poste reçoit le certificat, reconnaît l'autorité et le nom du serveur, puis se connecte.
+
+<Capture img="radius/w03" alt="Connexion réussie d'Alice" />
+
+Côté serveur, ouvrez l'**Observateur d'événements** > **Affichages personnalisés** > **Rôles de serveurs** > **Services de stratégie et d'accès réseau**. Tout y est : **6272** pour un accès accordé, **6273** pour un refus.
+
+<Capture img="radius/ob01" alt="Les accès et les refus" clic={[10.8, 26.4]} />
+
+<Capture img="radius/ob02" alt="Événement 6272 : accès accordé à Alice" />
+
+### Karim n'est pas dans le groupe
+
+<Capture img="radius/w05" alt="Refus pour Karim" />
+
+L'événement 6273 donne la raison, tout en bas : code **65**. Le texte parle de l'onglet « Appel entrant » du compte. **C'est trompeur** : ici, Karim n'est simplement pas dans `GG_WiFi`. Regardez plutôt la ligne **Nom de stratégie réseau** : elle montre une des deux stratégies de refus, pas la vôtre.
+
+<Capture img="radius/ob04" alt="Événement 6273 : refus, code 65" />
+
+### Un faux serveur
+
+Deux essais où le poste attend un **autre nom**, puis une **autre autorité**. Dans les deux cas, c'est le poste qui coupe, avant d'envoyer le mot de passe. C'est exactement ce qu'on veut face à une fausse borne.
+
+<Capture img="radius/w06" alt="Le nom du serveur n'est pas le bon : Domain mismatch" />
+
+<Capture img="radius/w07" alt="L'autorité n'est pas la bonne" />
+
+NPS note 6273 avec le code **16** pour le nom, **265** pour l'autorité.
+
+### Un mauvais mot de passe
+
+<Capture img="radius/w04" alt="Mauvais mot de passe : réponse du serveur invalide" />
+
+Le poste n'entre pas. Mais **ce n'est pas le refus attendu**.
+
+<Aside type="danger" title="Ce que nous avons vu, sans l'expliquer">
+D'après Microsoft, un mauvais mot de passe donne l'événement 6273, code 16. Chez nous, non. Pour un membre du groupe, le serveur a répondu « succès » au mauvais mot de passe. C'est **le poste** qui a rejeté cette réponse, et NPS n'a rien noté. Le même mot de passe était pourtant bien refusé par l'annuaire hors de NPS.
+
+C'est arrivé à chaque essai, avec deux comptes, sur un Windows Server 2025 d'évaluation **sans aucune mise à jour** (version 26100.1742). Nous n'avons trouvé aucune explication publiée, et nous n'avons pas essayé un serveur à jour.
+
+Avant d'ouvrir ce Wi-Fi : mettez le serveur à jour, essayez vous-même un mauvais mot de passe, et vérifiez que le **6273 code 16** apparaît. S'il n'apparaît pas, n'utilisez pas PEAP-MSCHAPv2. EAP-TLS n'utilise pas de mot de passe.
+</Aside>
+
+## 7. Passer aux certificats (EAP-TLS)
+
+Chaque personne reçoit un certificat. Plus de mot de passe à taper ni à voler.
+
+<Etapes>
+1. Dans la console des modèles, dupliquez le modèle **Utilisateur**.
+
+   <Capture img="radius/tl01" alt="Dupliquer le modèle Utilisateur" clic={[23.8, 73.2]} />
+
+2. Onglet **Général** : nommez-le `WiFiUtilisateur`.
+
+   <Capture img="radius/tl02" alt="Nom du modèle" />
+
+3. Onglet **Nom du sujet** : gardez **Nom principal de l'utilisateur (UPN)**. Décochez les deux cases de messagerie, sinon la demande échoue pour un compte sans adresse e-mail.
+
+   <Capture img="radius/tl03" alt="Seul l'UPN reste coché" />
+
+4. Onglet **Sécurité** : retirez **Utilisateurs du domaine**, ajoutez `GG_WiFi` avec **Lecture**, **Inscrire** et **Inscription automatique**.
+
+   <Capture img="radius/tl04" alt="Droits du groupe GG_WiFi" />
+
+5. Onglet **Traitement de la demande** : décochez **Autoriser l'exportation de la clé privée**. Validez, puis publiez le modèle comme à l'étape 2.
+
+6. Dans NPS, ouvrez la stratégie, onglet **Contraintes** > **Ajouter**, et choisissez **Microsoft: Carte à puce ou autre certificat (EAP-TLS)**.
+
+   <Capture img="radius/et01" alt="PEAP et EAP-TLS dans la stratégie" clic={[43.3, 49.8]} />
+
+7. Sélectionnez cette ligne, puis **Modifier**. Contrôlez encore la date d'expiration du certificat. Validez les deux fenêtres.
+
+   <Capture img="radius/et02" alt="Le certificat du serveur pour EAP-TLS" />
+</Etapes>
+
+Pour notre poste Linux, nous avons gardé la clé exportable, le temps de copier le certificat d'Alice. Sur un poste Windows, ce n'est pas nécessaire. Dans sa description, ces lignes remplacent `eap`, `phase2`, `identity` et `password` :
+
+```ini
+    eap=TLS
+    identity="amartin@ad.exemple.fr"
+    client_cert="/etc/poste/alice.pem"
+    private_key="/etc/poste/alice.key"
+```
+
+<Capture img="radius/w08" alt="Connexion réussie avec un certificat" />
+
+Avant l'ajout d'EAP-TLS dans la stratégie, le même essai donnait 6273, code **22**.
+
+Quand tous les postes ont leur certificat, retirez PEAP de la stratégie.
+
+<Aside type="note" title="Quelqu'un part">Désactivez son compte et retirez-le du groupe. Ne comptez pas seulement sur la révocation du certificat : NPS garde les sessions TLS en mémoire jusqu'à 10 heures, d'après Microsoft. Nous n'avons pas testé la révocation.</Aside>
+
+### WPA3-Entreprise
+
+Le même essai a réussi avec une borne qui impose la protection des trames de gestion et l'authentification `WPA-EAP-SHA256`, la base de WPA3-Entreprise. Rien à changer dans NPS. Le mode « 192 bits » n'a pas été testé.
+
+## 8. Un VLAN selon la personne
+
+NPS peut dire à la borne dans quel [VLAN](/pare-feu/opnsense-configuration/#1-découper-en-vlan) ranger la personne. Un seul nom de Wi-Fi suffit alors pour le personnel, la comptabilité et les stagiaires.
+
+<Etapes>
+1. Ouvrez la stratégie, onglet **Paramètres** > **Standard** > **Ajouter**.
+
+   <Capture img="radius/vl01" alt="Attributs RADIUS standard" clic={[43.3, 59.8]} />
+
+2. Prenez le type d'accès **802.1x**, puis **Tunnel-Type** et **Ajouter**.
+
+   <Capture img="radius/vl02" alt="L'attribut Tunnel-Type" clic={[62, 71.9]} />
+
+3. Encore **Ajouter**, puis choisissez **Virtual LANs (VLAN)**.
+
+   <Capture img="radius/vl03" alt="Tunnel-Type vaut VLAN" clic={[35.8, 53.6]} />
+
+4. Ajoutez **Tunnel-Pvt-Group-ID** : c'est le numéro du VLAN, en **chaîne**.
+
+   <Capture img="radius/vl04" alt="Le VLAN 20" />
+
+5. Ajoutez **Tunnel-Medium-Type** : **802**.
+
+   <Capture img="radius/vl05" alt="Tunnel-Medium-Type vaut 802" />
+
+6. Les trois attributs sont là. Validez.
+
+   <Capture img="radius/vl06" alt="Les trois attributs du VLAN 20" clic={[62, 82]} />
+</Etapes>
+
+La borne simulée a bien rangé Alice dans le VLAN 20. Avec hostapd, il faut `dynamic_vlan=1` et un fichier `vlan_file`.
+
+<Capture img="radius/w09" alt="Alice est dans le VLAN 20" />
+
+Pour plusieurs groupes, créez une stratégie par groupe, chacune avec son numéro. Le VLAN doit aussi exister sur la borne et sur le switch. Si une personne est dans deux groupes, la stratégie la plus haute gagne. Nous n'avons testé qu'un seul VLAN.
+
+## 9. Les prises réseau
+
+Le principe est le même, avec un switch à la place de la borne. Mais **la stratégie du Wi-Fi ne marche pas pour les prises** : elle demande un port « sans fil ». Notre essai a d'abord été refusé, code 65.
+
+<Etapes>
+1. Déclarez le switch comme client RADIUS, avec son propre secret, comme à l'étape 4. Relancez l'assistant 802.1X et choisissez **Connexions câblées (Ethernet) sécurisées**.
+
+   <Capture img="radius/ca01" alt="Assistant pour les prises réseau" clic={[29.5, 37.2]} />
+
+2. Suivez les mêmes écrans. La nouvelle stratégie a pour condition **Ethernet**. Décochez-y aussi les méthodes moins sécurisées.
+
+   <Capture img="radius/ca02" alt="Une stratégie pour les prises" />
+
+3. Sur le switch, activez le 802.1X **sur une seule prise** d'abord, jamais sur celle qui vous sert à l'administrer. Chez nous, l'essai simulé réussit :
+
+   <Capture img="radius/w10" alt="Connexion par câble réussie" />
+</Etapes>
+
+<Aside type="caution" title="Limite de notre essai">Le câble et le switch étaient simulés par Linux. NPS a bien accepté la demande, mais notre faux switch ne bloque pas vraiment la prise. Vérifiez sur le vôtre qu'un appareil inconnu n'a **aucun** accès. Les imprimantes et les caméras ne savent souvent pas faire de 802.1X : prévoyez pour elles un VLAN à part.</Aside>
+
+## 10. Régler les postes par GPO
+
+Le réglage à la main oublie toujours une case. Une [stratégie de groupe](/windows/gpo/) le fait partout. Créez-en une, puis modifiez-la.
+
+<Etapes>
+1. Ouvrez **Configuration ordinateur** > **Stratégies** > **Paramètres Windows** > **Paramètres de sécurité** > **Stratégies de réseau sans fil (IEEE 802.11)**. Clic droit > **Créer une stratégie de réseau sans fil pour Windows Vista et versions ultérieures**.
+
+   <Capture img="radius/gp01" alt="Créer une stratégie de réseau sans fil" clic={[25.8, 52.9]} />
+
+2. Donnez un nom, puis **Ajouter** > **Infrastructure**.
+
+   <Capture img="radius/gp02" alt="Ajouter un profil" clic={[41.8, 61.1]} />
+
+3. Donnez un nom au profil, puis ajoutez le nom **exact** du Wi-Fi.
+
+   <Capture img="radius/gp03" alt="Nom du Wi-Fi" clic={[62.2, 33.6]} />
+
+4. Onglet **Sécurité** : **WPA2-Enterprise**, **AES-CCMP**, puis **Carte à puce ou autre certificat**. Cliquez sur **Propriétés**.
+
+   <Capture img="radius/gp04" alt="WPA2-Entreprise avec certificat" clic={[61.1, 39.1]} />
+
+5. **L'écran le plus important.** Laissez **Vérifier l'identité du serveur**. Écrivez le nom du serveur NPS, cochez **votre** autorité, et cochez **Ne pas demander à l'utilisateur** : sinon, il cliquera sur « Oui » devant une fausse borne.
+
+   <Capture img="radius/gp05" alt="Nom du serveur et autorité imposés" />
+
+6. Validez. Le profil est prêt.
+
+   <Capture img="radius/gp06" alt="Le profil Societe-Lab" clic={[36.6, 57.7]} />
+</Etapes>
+
+Pour les prises, la branche voisine s'appelle **Stratégies de réseau filaire (IEEE 802.3)**. Il faut aussi démarrer le service **Configuration automatique de réseau câblé** sur les postes.
+
+Pour distribuer les certificats tout seuls : **Configuration utilisateur** > **Paramètres Windows** > **Paramètres de sécurité** > **Stratégies de clé publique** > **Client des services de certificats - Inscription automatique**. Un poste doit recevoir la GPO et son certificat **par câble** avant son premier Wi-Fi.
+
+<Aside type="note" title="Non testé">Nous avons rempli ces écrans, mais aucun poste Windows n'a reçu cette GPO. L'inscription automatique et la branche des prises n'ont pas été essayées. Commencez par une OU avec un seul poste.</Aside>
+
+## 11. Si le serveur tombe
+
+Nous avons arrêté NPS : **plus personne ne peut se connecter**. Le poste a attendu, sans message clair. Après le redémarrage du service, tout est revenu.
+
+- Installez NPS sur un **second serveur**, par exemple [dc02](/windows/active-directory/), avec son propre certificat.
+- Déclarez les deux serveurs dans chaque borne.
+- Dans la GPO, ajoutez le second nom, séparé par un point-virgule.
+- Gardez un **accès de secours** : une prise sans 802.1X dans un local fermé.
+
+Deux NPS ne se copient pas l'un l'autre : utilisez l'export ci-dessous. Le second serveur n'a pas été testé.
+
+## 12. Sauvegarder et restaurer
+
+<Etapes>
+1. Clic droit sur **NPS (Local)** > **Exporter la configuration**.
+
+   <Capture img="radius/sa01" alt="Menu d'export et d'import" clic={[11.7, 15.1]} />
+
+2. Lisez l'avertissement, cochez la case, puis **OK**.
+
+   <Capture img="radius/sa02" alt="L'export contient les secrets" clic={[54.6, 57.9]} />
+
+3. Choisissez un dossier protégé.
+
+   <Capture img="radius/sa03" alt="Enregistrer le fichier XML" clic={[36.3, 58.1]} />
+
+4. Pour restaurer : même menu, **Importer la configuration**.
+
+   <Capture img="radius/sa05" alt="Configuration importée" />
+</Etapes>
+
+<Aside type="danger" title="Les secrets sont en clair">Le fichier XML n'est pas chiffré. Nous l'avons ouvert : le secret de la borne s'y lit. Rangez-le dans un coffre ou une sauvegarde chiffrée, pas dans un partage ni un e-mail.</Aside>
+
+Essai fait : nous avons supprimé la borne et les deux stratégies, plus rien ne passait. Après l'import, Alice s'est reconnectée. L'import **remplace toute** la configuration. Il ne ramène pas les certificats : sur un autre serveur, il faudra en demander un et le choisir dans chaque stratégie.
+
+En PowerShell, pour une tâche planifiée :
+
+```powershell
+Export-NpsConfiguration -Path C:\Sauvegarde\nps-config.xml
+```
+
+## Votre propre nom (FQDN)
+
+Dans cette fiche, le domaine est `ad.exemple.fr`. Remplacez-le par le vôtre : la fiche [Nom de domaine](/commencer/fqdn/) explique comment le choisir. Le nom compte à trois endroits, et il doit être **identique** partout :
+
+- dans le certificat du serveur, par exemple `dc01.ad.exemple.fr` ;
+- dans la GPO, case **Connexion à ces serveurs** ;
+- dans les réglages des téléphones, champ « Domaine ».
+
+Pour des appareils hors du domaine, installez d'abord votre autorité dessus. Un téléphone n'a pas été testé.
+
+## Dépannage
+
+Commencez toujours par l'affichage **Services de stratégie et d'accès réseau** de l'Observateur d'événements. Tous ces cas ont été vus dans le labo, sauf mention contraire.
+
+| Ce que vous voyez | Cause | Que faire |
+|---|---|---|
+| Aucun événement | La demande n'arrive pas | Vérifiez l'adresse du serveur et le port UDP 1812 |
+| **13** | Adresse de borne inconnue | Déclarez son adresse exacte dans les clients RADIUS |
+| **18** | Mauvais secret | Recollez le secret des deux côtés |
+| **17** | Demande sans signature | Mettez la borne à jour |
+| **6273**, code **65** | Hors du groupe, ou mauvaise stratégie | Vérifiez le groupe, puis le type : sans fil ou Ethernet |
+| **6273**, code **22** | Méthode absente de la stratégie | Ajoutez PEAP ou EAP-TLS dans **Contraintes** |
+| **6273**, code **265** | Le poste ne connaît pas votre autorité | Installez son certificat sur le poste |
+| **6273**, code **16** | Nom de serveur refusé par le poste. Aussi mot de passe faux, d'après Microsoft | Comparez le nom, puis le mot de passe |
+| **6272**, mais pas de réseau | NPS a dit oui. Le souci est après *(non reproduit)* | Vérifiez le VLAN et le [DHCP](/windows/dns-dhcp/) |
+| **4025**, journal NTLM/Operational du poste | Connexion automatique MS-CHAPv2 bloquée *(non reproduit)* | Passez à EAP-TLS |
+
+Si la connexion se bloque pendant l'échange des certificats, des paquets trop gros sont peut-être perdus en route. Microsoft conseille alors d'ajouter l'attribut **Framed-MTU** à `1344` ou moins. Nous n'avons pas eu ce cas.
