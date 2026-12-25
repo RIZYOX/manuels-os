@@ -28,7 +28,8 @@ La [règle 3-2-1](/proxmox/sauvegardes/) : trois copies, sur deux supports, dont
 |---|---|---|
 | Réglages, bases et `.env` | `/opt/nom-de-l-appli` | Oui |
 | Volumes Docker nommés, comme ceux de GLPI | `/var/lib/docker/volumes` | Oui |
-| Films, photos, documents | `/srv/medias` | Oui, à retirer si c'est trop gros |
+| Dossiers où une application écrit, comme les photos d'Immich | `/srv/immich` | Oui, trouvés tout seuls |
+| Films et documents | `/srv/medias` | Oui, à retirer si c'est trop gros |
 | Réglages du serveur | `/etc`, `/usr/local` | Oui |
 | Images Docker | Retéléchargées | Non, seulement leur liste |
 | Mot de passe du dépôt | **Sur papier** | Impossible |
@@ -115,7 +116,7 @@ Ici `nas01`, une petite Debian. Sur un NAS [TrueNAS](/services/truenas/), le com
    SONDE=http://10.10.10.50:3001/api/push/VOTRE_JETON
    ```
 
-   `AUTRES` liste les dossiers en plus, séparés par une espace.
+   `AUTRES` liste les dossiers en plus, séparés par une espace. Ils doivent exister. Rien à ajouter ? Écrivez `AUTRES=""`. N'y mettez pas `/srv/immich` : le script le copie avec Immich.
 
 4. Créez le dépôt :
 
@@ -149,27 +150,59 @@ arretee=""
 trap '[ -z "$arretee" ] || (cd "$arretee" && docker compose start)' EXIT
 echecs=""
 
-for dossier in /opt/*; do
+# Les conteneurs lancés depuis un dossier, ou qui y rangent des fichiers
+conteneurs_de() {
+  docker ps -aq | xargs -r docker inspect \
+    -f '{{.Name}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{range .Mounts}}|{{.Source}}{{end}}' |
+    awk -F'|' -v d="$1" '{for (i = 2; i <= NF; i++) if ($i == d || index($i, d "/") == 1) {printf "%s ", substr($1, 2); next}}'
+}
+
+for dossier in /opt/*/; do
+  dossier=${dossier%/}
   app=${dossier##*/}
-  [ -n "$(ls "$dossier"/{,docker-}compose.y{a,}ml 2>/dev/null)" ] || { echo "== $app : pas de fichier Compose, ignoré"; continue; }
+
+  # Sans fichier Compose : sans gravité si rien ne tourne, un échec sinon
+  if [ -z "$(ls "$dossier"/{,docker-}compose.y{a,}ml 2>/dev/null)" ]; then
+    oublies=$(conteneurs_de "$dossier")
+    if [ -n "$oublies" ]; then
+      echo "== $app : NON SAUVEGARDÉ, pas de fichier Compose reconnu, mais utilisé par : $oublies"
+      echecs="$echecs $app"
+    else
+      echo "== $app : ignoré, aucun conteneur"
+    fi
+    continue
+  fi
+
   echo "== $app"
   cd "$dossier"
+  if ! ids=$(docker compose ps -aq); then
+    echo "   Fichier Compose illisible"
+    echecs="$echecs $app"
+    continue
+  fi
+  [ -n "$ids" ] || echo "   ATTENTION : aucun conteneur, ses volumes ne peuvent pas être trouvés"
 
-  # Les volumes Docker de l'application, s'il y en a
-  mapfile -t volumes < <(docker compose ps -aq | xargs -r docker inspect \
-    -f '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Source}}{{end}}{{end}}' | sed '/^$/d' | sort -u)
+  # Les données rangées ailleurs : volumes Docker et dossiers où l'application écrit
+  mapfile -t donnees < <(xargs -r docker inspect \
+    -f '{{range .Mounts}}{{if or (eq .Type "volume") .RW}}{{println .Source}}{{end}}{{end}}' <<< "$ids" |
+    grep -vE "^$|^/$|^/(etc|run|var/run|proc|sys|dev|tmp)(/|$)" | grep -vE "^$dossier(/|$)" | sort -u)
+  [ ${#donnees[@]} -eq 0 ] || printf '   + %s\n' "${donnees[@]}"
 
   # On n'arrête, et on ne relance, que ce qui tournait
   if [ -n "$(docker compose ps -q --status running)" ]; then
     arretee=$dossier
     docker compose --progress quiet stop
   fi
-  restic backup --quiet --tag "$app" --exclude "$dossier/cache/*" "$dossier" "${volumes[@]}" || echecs="$echecs $app"
+  restic backup --quiet --tag "$app" --exclude "$dossier/cache/*" "$dossier" "${donnees[@]}" || echecs="$echecs $app"
   if [ -n "$arretee" ]; then
     docker compose --progress quiet start
     arretee=""
   fi
 done
+
+# Ce script ne regarde que /opt : il nomme ce qui vit ailleurs
+docker ps -a --format '{{.Names}}|{{.Label "com.docker.compose.project.working_dir"}}' |
+  awk -F'|' '$2 !~ "^/opt/" {print "ATTENTION : " $1 " est hors de /opt, non sauvegardé"}'
 
 echo "== systeme"
 { docker network ls; docker image ls --digests; } > /etc/sauvegarde/etat.txt
@@ -179,7 +212,7 @@ restic backup --quiet --tag systeme /etc /usr/local $AUTRES || echecs="$echecs s
 restic forget --quiet --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
 [ "$(date +%u)" != 7 ] || restic check --read-data-subset=10%
 
-[ -z "$echecs" ] || { echo "ÉCHEC :$echecs"; exit 1; }
+[ -z "$echecs" ] || { echo "ÉCHEC, non sauvegardé :$echecs"; exit 1; }
 curl -fsS -m 10 -o /dev/null -G "$SONDE" -d status=up -d msg=OK
 echo "Sauvegarde terminée."
 ```
@@ -189,13 +222,24 @@ sudo chmod 700 /usr/local/sbin/sauvegarde-docker
 time sudo sauvegarde-docker
 ```
 
-<Capture img="restaurer/07-premiere" alt="Cinq applications sauvegardées en 38 secondes" />
+<Capture img="restaurer/23-nouveau" alt="Authentik, Immich et le reverse proxy sauvegardés" />
 
-Dans notre labo, 38 secondes pour cinq applications. Chacune n'est coupée que pendant sa propre copie.
+Les lignes `+` montrent les données trouvées hors de `/opt` : volumes Docker et photos d'Immich. Chaque application n'est coupée que pendant sa propre copie. La première est la plus longue, surtout avec beaucoup de photos : lancez-la à un moment calme. Les suivantes n'envoient que les nouveautés. Dans notre labo : 45 secondes, puis 28.
 
-Une nouvelle application dans `/opt` est prise en compte toute seule, si elle a un fichier `compose.yaml`, `compose.yml` ou `docker-compose.yml`. Lisez les lignes « ignoré » : ces dossiers ne sont **pas** sauvegardés.
+Une nouvelle application dans `/opt` est prise en compte toute seule, si elle a un fichier `compose.yaml`, `compose.yml` ou `docker-compose.yml`. Sinon, le script choisit :
 
-<Aside type="caution" title="Immich, Authentik : reprenez ce script">Une première version de ce script, en ligne le 25 décembre 2026, ne reconnaissait que `compose.yaml` et sautait donc [Immich](/services/immich/) et [Authentik](/services/authentik/). Pour Immich, ajoutez aussi vos photos aux réglages : `AUTRES="/srv/medias /srv/immich"`. La recherche des trois noms a été vérifiée, mais la restauration de ces deux applications par ce script n'a pas été testée : suivez aussi la sauvegarde de leur propre fiche.</Aside> Regardez ce qui est enregistré :
+- **ignoré, aucun conteneur** : rien ne tourne depuis ce dossier, comme `containerd`. Tout va bien.
+- **NON SAUVEGARDÉ** : des conteneurs utilisent ce dossier, mais son fichier Compose porte un autre nom. Les autres applications sont copiées, puis le script finit en échec et l'alerte part.
+- **ATTENTION : … est hors de /opt** : ce conteneur n'est pas copié, et l'alerte ne part pas. Déplacez-le dans `/opt` s'il compte.
+- **ATTENTION : aucun conteneur** : l'application a été retirée avec `docker compose down`. Seul son dossier est copié, sans ses volumes ni ses photos.
+
+Exemple avec un fichier nommé `stack.yml` et un autre mal écrit :
+
+<Capture img="restaurer/24-oublie" alt="Deux dossiers non sauvegardés : le script échoue et l'alerte part" />
+
+<Aside type="caution" title="Script copié le 25 décembre 2026 ? Remplacez-le">La toute première version sautait [Immich](/services/immich/) et [Authentik](/services/authentik/) en annonçant « Sauvegarde terminée ». La suivante copiait `/srv/immich` à part, pendant qu'Immich tournait : dans notre test, avec des photos ajoutées et supprimées au même moment, deux photos de la base manquaient dans la copie. Celle-ci arrête Immich, puis copie la base et les photos ensemble : même test, aucun écart. Retirez `/srv/immich` de `AUTRES` si vous l'aviez ajouté.</Aside>
+
+Regardez ce qui est enregistré :
 
 ```bash
 sudo sh -c 'set -a; . /etc/sauvegarde/reglages; restic snapshots'
@@ -352,7 +396,13 @@ Restez dans la même console root.
    ls /opt; docker volume ls
    ```
 
+   Adaptez la liste à vos applications : ce sont les étiquettes de `restic snapshots`.
+
    <Capture img="restaurer/17-applis" alt="Cinq applications et les volumes de GLPI restaurés" />
+
+   Pour Immich et Authentik, mêmes commandes avec `npm authentik immich`. Les photos reviennent dans `/srv/immich` :
+
+   <Capture img="restaurer/26-restaurer" alt="Authentik, Immich, ses photos et ses volumes restaurés" />
 
 3. Les réseaux partagés ne sont pas dans les dossiers des applications. La liste est dans `etat.txt` ; ceux en `_default` se recréent seuls :
 
@@ -414,7 +464,15 @@ Un conteneur « Up » ne prouve rien. Connectez-vous partout avec les **anciens*
 
    <Capture img="restaurer/r-glpi" alt="Ticket et pièce jointe retrouvés" />
 
-7. Pour finir, reprogrammez la sauvegarde et lancez-la une fois :
+7. **Immich** : les albums, une photo en grand, et un second compte. Ne passez pas par *Restaurer à partir d'une sauvegarde* : la base est déjà revenue.
+
+   <Capture img="restaurer/r-immich-camille" alt="Album partagé, vu par le second compte après la restauration" />
+
+8. **Authentik** : le mot de passe, puis le code du téléphone. L'appareil déjà inscrit marche toujours, les codes de récupération aussi.
+
+   <Capture img="restaurer/r-authentik-code" alt="Code du téléphone accepté par Authentik restauré" clic={[50, 68]} />
+
+9. Pour finir, reprogrammez la sauvegarde et lancez-la une fois :
 
    ```bash
    systemctl daemon-reload
@@ -426,9 +484,18 @@ Un conteneur « Up » ne prouve rien. Connectez-vous partout avec les **anciens*
    <Capture img="restaurer/21-reprise" alt="Le serveur neuf continue la même série de sauvegardes" />
 </Etapes>
 
+### Ce que nous avons restauré
+
+Deux essais, chacun reparti d'un disque vide :
+
+- **Nginx Proxy Manager, Vaultwarden, Home Assistant, Jellyfin et GLPI**, avec la première version du script. Le script actuel n'a pas été rejoué avec les quatre dernières.
+- **Nginx Proxy Manager, Authentik et Immich**, avec le script actuel. Les 21 photos sont identiques, contrôlées par leur empreinte ; les deux albums, les deux comptes Immich, les comptes, les groupes et les codes d'Authentik sont là. Dans cet essai, `nas01` était un second disque de la même machine virtuelle, et un petit programme jouait Uptime Kuma.
+
+Pas testés : une grosse photothèque, les visages reconnus et l'application mobile d'Immich, les applications reliées à Authentik.
+
 ### Combien de temps ?
 
-Mesuré dans notre labo, avec peu de données et 290 Mo à restaurer :
+Mesuré pendant le premier essai, avec peu de données et 290 Mo à restaurer :
 
 | Étape | Durée |
 |---|---|
@@ -495,5 +562,7 @@ Une sauvegarde jamais restaurée n'est qu'un espoir. Notez la date dans votre ag
 - **« Connection refused ».** SSH est arrêté sur `nas01`.
 - **« repository is already locked ».** Une sauvegarde interrompue a laissé un verrou. Vérifiez qu'aucune ne tourne, puis `restic unlock`.
 - **« network proxy declared as external, but could not be found ».** `docker network create proxy`.
+- **« ÉCHEC, non sauvegardé : … ».** Lisez plus haut la ligne de cette application. Pour un nom de fichier non reconnu, renommez-le en `compose.yaml`, puis relancez.
+- **« error from registry: retry-after » au démarrage.** Trop de téléchargements d'un coup : cette application n'a pas démarré. Relancez la même commande. Cela nous est arrivé avec Immich.
 - **Le volume est vide.** Docker tournait pendant la restauration. Arrêtez-le, restaurez, relancez.
 - **502 par le nom.** L'application démarre encore, ou n'est pas sur le réseau `proxy`.
