@@ -1,0 +1,416 @@
+---
+title: Papiers et factures (Paperless-ngx)
+description: Numériser ses papiers, les retrouver avec un mot, les classer tout seuls et les partager en famille.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Paperless-ngx 3.6.3" niveau={2} vm="2 cœurs, 3 Go de mémoire, 20 Go + vos papiers"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Installation','https://docs.paperless-ngx.com/setup/'],['Utilisation','https://docs.paperless-ngx.com/usage/'],['Réglages','https://docs.paperless-ngx.com/configuration/'],['Sauvegarde','https://docs.paperless-ngx.com/administration/']]} />
+
+Paperless-ngx range vos factures, courriers et garanties. Il **lit** les scans et les photos : vous retrouvez un papier avec un seul mot écrit dessus. Il peut aussi classer les nouveaux tout seul.
+
+<Schema titre="Du papier au document rangé" noeuds={[
+  {id:'n',c:0,l:0,t:'Navigateur',s:'PDF, photo',k:'poste'},
+  {id:'d',c:0,l:1,t:'Dossier surveillé',s:'consume',k:'stock'},
+  {id:'p',c:1,l:0,t:'Paperless-ngx',s:'port 8000'},
+  {id:'b',c:2,l:0,t:'PostgreSQL',s:'texte, étiquettes'},
+  {id:'f',c:2,l:1,t:'Fichiers',s:'originaux gardés',k:'stock'},
+]} liens={[['n','p','envoi'],['d','p'],['p','b'],['p','f']]} />
+
+<Aside type="caution" title="Gardez les originaux importants">Paperless-ngx n'est pas une sauvegarde : si le disque meurt, tout part avec lui. Suivez l'étape [Sauvegarder](#10-sauvegarder). Et ne jetez pas un acte ou un diplôme parce qu'il est scanné.</Aside>
+
+Mesuré ici avec cinq papiers, au repos : environ 750 Mo de mémoire et 5 Go de programmes. La mémoire pendant la lecture d'un gros scan n'a pas été mesurée.
+
+## 1. Installer
+
+<Etapes>
+1. Créez les dossiers, puis prenez les deux fichiers officiels. `consume` et `export` doivent appartenir au compte 1000, celui qu'utilise Paperless-ngx.
+
+   ```bash
+   sudo mkdir -p /opt/paperless/{consume,export} && cd /opt/paperless
+   O=https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/v3.6.3/docker/compose
+   sudo curl -fsSLo compose.yaml $O/docker-compose.postgres.yml
+   sudo curl -fsSLo docker-compose.env $O/docker-compose.env
+   sudo sed -i "s/paperless-ngx:latest/paperless-ngx:3.6.3/" compose.yaml
+   sudo chown 1000:1000 consume export && ls -l
+   ```
+
+   <Capture img="paperless/pl01" alt="Les fichiers officiels et les deux dossiers" />
+
+2. Créez la clé secrète, puis réglez l'heure et la langue de lecture. Le français est déjà dans l'image.
+
+   ```bash
+   sudo sed -i "s|^PAPERLESS_SECRET_KEY=.*|PAPERLESS_SECRET_KEY=$(openssl rand -hex 48)|" docker-compose.env
+   sudo sed -i "s|^#PAPERLESS_TIME_ZONE=.*|PAPERLESS_TIME_ZONE=Europe/Paris|; s|^#PAPERLESS_OCR_LANGUAGE=.*|PAPERLESS_OCR_LANGUAGE=fra+eng|" docker-compose.env
+   sudo chmod 600 docker-compose.env
+   sudo grep -vE '^#|^$|SECRET' docker-compose.env
+   ```
+
+   <Capture img="paperless/pl02" alt="Les réglages, sans la clé secrète" />
+
+3. Démarrez.
+
+   ```bash
+   sudo docker compose up -d
+   ```
+
+   <Capture img="paperless/pl03" alt="Trois conteneurs démarrés" />
+
+4. Regardez l'état. `health: starting` devient `healthy` en une minute environ.
+
+   ```bash
+   sudo docker compose ps --format "table {{.Service}}\t{{.Status}}\t{{.Ports}}"
+   ```
+
+   <Capture img="paperless/pl04" alt="Paperless-ngx écoute sur le port 8000" />
+</Etapes>
+
+Les captures montrent la version 3.6.2 : nous l'avons installée exprès, pour essayer ensuite la [mise à jour](#12-mettre-à-jour) vers la 3.6.3. Entre les deux, quelques menus sont passés en français.
+
+Le mot de passe de la base est `paperless`, comme dans le fichier officiel. Elle n'est joignable que par les conteneurs de Paperless-ngx.
+
+## 2. Le premier compte
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:8000`. Le premier compte a tous les droits. Créez-le tout de suite : la page est ouverte à qui passe.
+
+   <Capture img="paperless/pl10-inscription" alt="Création du premier compte" clic={[50, 78.4]} />
+
+2. Vous arrivez sur le tableau de bord, dans la langue de votre navigateur.
+
+   <Capture img="paperless/pl12-accueil" alt="Tableau de bord d'une installation neuve" />
+</Etapes>
+
+Ce compte voit **tous** les papiers de tout le monde. Pour tous les jours, la documentation conseille un [compte normal](#7-un-compte-par-personne).
+
+## 3. Envoyer un PDF et une photo
+
+<Etapes>
+1. Cliquez sur **Téléverser** et choisissez vos fichiers. Vous pouvez aussi les glisser dans la page.
+
+   <Capture img="paperless/pl20-televerser" alt="Bouton Téléverser" clic={[77.1, 4]} />
+
+2. Un PDF passe en une seconde. Une photo demande quelques secondes, le temps de lire l'image.
+
+   <Capture img="paperless/pl21-envoi" alt="Le PDF est prêt, la photo est en cours de lecture" />
+
+3. Ouvrez **Documents**. Paperless-ngx a trouvé la date écrite sur chaque papier.
+
+   <Capture img="paperless/pl23-liste" alt="Les deux papiers, avec leur date" />
+</Etapes>
+
+Tous les papiers de cette fiche sont inventés, sociétés comprises.
+
+## 4. Le dossier surveillé
+
+Tout fichier posé dans `/opt/paperless/consume` est lu, rangé, puis **retiré** de ce dossier.
+
+```bash
+cp ~/*.pdf consume/ && ls consume
+ls -l consume
+sudo docker compose logs webserver | grep -o "Document .* finished"
+```
+
+<Capture img="paperless/pl30" alt="Les deux scans sont lus et le dossier est de nouveau vide" />
+
+Si la copie est refusée, votre compte n'a pas le numéro 1000 : utilisez `sudo install -o 1000 -g 1000 fichier.pdf consume/`.
+
+### Avec un scanner
+
+Un scanner réseau sait souvent envoyer dans un dossier partagé Windows (SMB) ou par FTP. Il suffit que ce partage arrive dans `consume` :
+
+- si le partage est sur un autre serveur, [OpenMediaVault](/services/openmediavault/) ou [TrueNAS](/services/truenas/), montez-le sur `/opt/paperless/consume` ;
+- ajoutez alors `PAPERLESS_CONSUMER_POLLING_INTERVAL=30` dans `docker-compose.env`, puis `sudo docker compose up -d`. Paperless-ngx regardera toutes les 30 secondes, car un partage réseau ne prévient pas toujours.
+
+<Aside type="note" title="Non testé">Le labo n'a pas de scanner. Le partage réseau, ce réglage et la commande `install` ci-dessus n'ont pas été essayés : seule la copie locale l'a été.</Aside>
+
+## 5. Chercher dans le texte
+
+Tapez un mot dans la barre du haut. Ici, « collecte » est écrit dans un courrier scanné, qui n'était qu'une image : Paperless-ngx l'a lu.
+
+<Capture img="paperless/pl32-recherche" alt="Un mot retrouvé dans un scan" />
+
+Dans la page d'un papier, l'onglet **Contenu** montre le texte lu.
+
+## 6. Classer, à la main ou tout seul
+
+Il y a trois rangements :
+
+- le **correspondant** : qui a envoyé le papier ;
+- le **type** : facture, contrat, garantie ;
+- les **étiquettes** : ce que vous voulez, et plusieurs par papier.
+
+Chacun peut avoir une règle. Le papier contient les mots choisis ? Il est classé dès son arrivée.
+
+<Etapes>
+1. **Attributs → Correspondants → Créer**.
+
+   <Capture img="paperless/pl40-corr" alt="Liste des correspondants" clic={[95.3, 13]} />
+
+2. Donnez le nom. Dans **Algorithme de rapprochement**, prenez **Concordance exacte**, puis écrivez le texte à trouver.
+
+   <Capture img="paperless/pl42-corr" alt="Règle pour un correspondant" clic={[64.1, 60.4]} />
+
+3. **Types de document → Créer**. Avec **Un des mots**, un seul mot suffit.
+
+   <Capture img="paperless/pl43-type" alt="Règle pour le type Facture" clic={[64.1, 60.4]} />
+
+4. **Étiquettes → Créer**. Séparez les mots par des espaces.
+
+   <Capture img="paperless/pl44-tag" alt="Règle pour l'étiquette Maison" clic={[64.1, 90.8]} />
+
+5. Envoyez une nouvelle facture. Elle arrive avec son correspondant, son type et son étiquette. Les anciens papiers ne bougent pas.
+
+   <Capture img="paperless/pl46-classe" alt="La facture de décembre est classée seule" />
+
+6. Pour appliquer les règles aux anciens papiers :
+
+   ```bash
+   sudo docker compose exec -T webserver document_retagger -c -T -t
+   ```
+
+   <Capture img="paperless/pl47" alt="Règles appliquées aux cinq papiers" />
+
+7. La garantie ne contient aucun des mots choisis : elle reste sans étiquette.
+
+   <Capture img="paperless/pl48-tous" alt="Papiers anciens et nouveaux classés" />
+</Etapes>
+
+Pour classer à la main, ouvrez le papier, remplissez les champs, puis **Enregistrer**.
+
+Le choix par défaut, **Automatique**, apprend de vos classements au fil du temps. Il lui faut des exemples : il n'a pas été testé ici.
+
+## 7. Un compte par personne
+
+Un groupe donne les mêmes droits à toute la famille. Ensuite, chaque papier a un propriétaire, et lui seul le voit tant qu'il ne le partage pas.
+
+<Etapes>
+1. **Utilisateurs & Groupes → Ajouter un groupe**.
+
+   <Capture img="paperless/pl52-groupe" alt="Utilisateurs et groupes" clic={[35.7, 38.5]} />
+
+2. Nommez-le. Cochez **Tout** pour `Document`, `Tag`, `Correspondent`, `DocumentType`, `SavedView`, `PaperlessTask`, `UISettings` et `Note`. Cochez **Vue** pour `History`, `User`, `Group` et `GlobalStatistics`. Laissez le reste vide, puis **Enregistrer**.
+
+   <Capture img="paperless/pl53-droits" alt="Droits du groupe Famille" />
+
+3. **Ajouter un utilisateur**. Choisissez le groupe et éteignez **Administrateur**, allumé d'office.
+
+   <Capture img="paperless/pl55-alice" alt="Compte d'Alice, dans le groupe Famille" />
+
+4. Alice se connecte. Elle ne voit pas les papiers envoyés par `admin`, mais elle voit ceux du dossier surveillé.
+
+   <Capture img="paperless/pl58-alice" alt="Ce que voit Alice au début" />
+</Etapes>
+
+<Aside type="caution" title="Le dossier surveillé est commun">Un papier venu de `consume` n'a pas de propriétaire : tous les comptes peuvent le lire et le modifier. Pour un papier privé, envoyez-le par le navigateur, ou donnez-lui un propriétaire dans **Droits d'accès**.</Aside>
+
+### Partager un papier
+
+<Etapes>
+1. Ouvrez le papier, onglet **Droits d'accès**. Sous **Vue**, ajoutez le groupe, puis **Enregistrer**.
+
+   <Capture img="paperless/pl59-partage" alt="Facture partagée en lecture" clic={[48.4, 24.6]} />
+
+2. Les étiquettes, correspondants et types ont aussi un propriétaire. Pour qu'Alice lise leur nom, **Modifier → Autorisations de modification**, puis la même chose.
+
+   <Capture img="paperless/pl60-etiquette" alt="Étiquette partagée avec la famille" clic={[64.1, 92]} />
+
+3. Alice voit la facture et l'étiquette. La garantie, non partagée, reste introuvable pour elle, même par la recherche.
+
+   <Capture img="paperless/pl61-alice" alt="Ce que voit Alice après le partage" />
+</Etapes>
+
+Ces droits valent dans l'application. Qui administre le serveur peut toujours lire les fichiers : dites-le à votre famille.
+
+## 8. Importer depuis une boîte mail
+
+<Aside type="note" title="Non testé">Aucune boîte mail n'a été reliée. Cette partie résume la [documentation officielle](https://docs.paperless-ngx.com/usage/#incoming-mail).</Aside>
+
+1. Créez dans votre messagerie un dossier `Papiers`, où vous rangerez les messages à importer.
+2. **Courriel → Ajouter un compte** : serveur IMAP, port, nom et mot de passe. **Tester**, puis **Enregistrer**. Beaucoup de fournisseurs demandent un mot de passe d'application.
+3. **Ajouter une règle** : le compte, le dossier `Papiers`, et l'action après import.
+
+<Capture img="paperless/pl77-courriel" alt="Comptes et règles de messagerie" />
+
+Paperless-ngx regarde toutes les dix minutes et prend les pièces jointes. Gardez l'action qui marque le message comme lu. **Évitez celle qui supprime** : si la lecture échoue, le papier est perdu.
+
+## 9. Votre propre nom (FQDN)
+
+But : ouvrir `https://papiers.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/).
+
+<Etapes>
+1. Reliez Paperless-ngx au réseau du [reverse proxy](/services/reverse-proxy/), dans un fichier à côté du fichier officiel.
+
+   ```yaml title="/opt/paperless/compose.override.yaml"
+   services:
+     webserver:
+       networks:
+         default:
+         proxy:
+           aliases: [paperless]
+
+   networks:
+     proxy:
+       external: true
+   ```
+
+2. Donnez l'adresse à Paperless-ngx, puis redémarrez.
+
+   ```bash
+   cd /opt/paperless
+   sudo sed -i "s|^#PAPERLESS_URL=.*|PAPERLESS_URL=https://papiers.exemple.fr|" docker-compose.env
+   sudo grep -vE '^#|^$|SECRET' docker-compose.env
+   cat compose.override.yaml
+   sudo docker compose up -d
+   ```
+
+   <Capture img="paperless/pl70" alt="Adresse réglée et réseau du proxy ajouté" />
+
+3. L'adresse IP répond maintenant par une erreur 400. Pour la garder en secours :
+
+   ```bash
+   echo "PAPERLESS_ALLOWED_HOSTS=10.10.10.30" | sudo tee -a docker-compose.env && sudo docker compose up -d
+   ```
+
+   <Capture img="paperless/pl71" alt="Adresse IP autorisée en plus du nom" />
+
+4. Dans Nginx Proxy Manager, ajoutez `papiers.exemple.fr` vers `http`, `paperless`, port `8000`. Activez **Prise en charge de WebSockets** : la page s'en sert pour suivre les envois.
+
+   <Capture img="paperless/pl7-npm" alt="Hôte proxy pour Paperless-ngx" clic={[52.2, 14.2]} />
+
+5. Onglet **SSL** : le certificat et **Forcer SSL**, puis **Enregistrer**.
+
+   <Capture img="paperless/pl7-ssl" alt="Certificat et HTTPS forcé" clic={[64.5, 48.7]} />
+
+6. Ouvrez `https://papiers.exemple.fr` et connectez-vous.
+
+   <Capture img="paperless/pl75-fqdn" alt="Paperless-ngx ouvert par son nom" />
+</Etapes>
+
+La connexion et l'envoi d'un PDF ont été vérifiés par ce nom.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici.</Aside>
+
+Ces papiers sont sensibles. N'ouvrez pas Paperless-ngx sur Internet : passez par un [VPN](/pare-feu/wireguard/). Ne redirigez jamais le port 8000.
+
+## Doublons et corbeille
+
+Le même fichier envoyé deux fois est **gardé deux fois**. L'onglet **Duplicates** du papier le signale.
+
+<Capture img="paperless/pl79b" alt="Deux doublons signalés" />
+
+**Supprimer** envoie le papier dans la **Corbeille**. Il y reste 30 jours, puis il est effacé pour de bon.
+
+<Capture img="paperless/pl81-corbeille" alt="Restaurer ou supprimer depuis la corbeille" />
+
+## 10. Sauvegarder
+
+L'outil officiel sort tout dans `export` : papiers, textes, règles, comptes et droits. Copiez ensuite ce dossier et les réglages vers un **autre** disque ou un partage [TrueNAS](/services/truenas/), monté ici sur `/mnt/sauvegarde`.
+
+Une seule fois :
+
+```bash
+cd /opt/paperless
+sudo apt install -y rsync
+sudo mkdir -p /mnt/sauvegarde/paperless
+sudo chmod 700 export /mnt/sauvegarde/paperless
+```
+
+À chaque sauvegarde :
+
+```bash
+cd /opt/paperless
+sudo docker compose exec -T webserver document_exporter ../export -d
+sudo rsync -a --delete export/ /mnt/sauvegarde/paperless/export/
+sudo cp -a compose.yaml compose.override.yaml docker-compose.env /mnt/sauvegarde/paperless/
+```
+
+<Capture img="paperless/pl90" alt="Papiers et réglages copiés" />
+
+Sans proxy, vous n'avez pas de `compose.override.yaml` : retirez-le de la commande. Le `chmod 700` compte : l'export contient vos papiers en clair.
+
+`-d` et `--delete` retirent de la copie ce que vous avez effacé : gardez en plus des versions anciennes, avec [Proxmox Backup Server](/proxmox/sauvegardes/) par exemple. Les jetons d'API ne sont pas exportés. Dans notre test, `/mnt/sauvegarde` était un simple dossier.
+
+## 11. Restaurer
+
+Testé ici pour de vrai : conteneurs, volumes, images et dossier effacés, puis tout remonté depuis la copie, sur le même serveur.
+
+<Etapes>
+1. Sur un serveur avec Docker, remettez les fichiers et démarrez. Si vous utilisez le proxy, installez-le avant. La copie doit repartir avec la **même version** : elle est écrite dans `compose.yaml`.
+
+   ```bash
+   sudo mkdir -p /opt/paperless/consume && cd /opt/paperless
+   sudo cp -a /mnt/sauvegarde/paperless/. .
+   sudo chmod 755 . && sudo chown 1000:1000 consume && ls
+   sudo docker compose up -d --wait
+   ```
+
+   <Capture img="paperless/pl92" alt="Réglages remis, installation vide démarrée" />
+
+2. **Ne créez pas de compte** : l'import veut une installation vide. Lancez-le.
+
+   ```bash
+   sudo docker compose exec -T webserver document_importer ../export
+   ```
+
+   <Capture img="paperless/pl93" alt="Papiers importés et index refait" />
+
+3. Connectez-vous avec votre ancien compte. Cherchez un mot, pour vérifier aussi les textes.
+
+   <Capture img="paperless/pl94-revenu" alt="Papiers, étiquettes et recherche revenus" />
+
+4. Vérifiez les comptes et les groupes.
+
+   <Capture img="paperless/pl95-comptes" alt="Comptes et groupe revenus" />
+</Etapes>
+
+Résultat : cinq papiers sur cinq, plus deux dans la corbeille, avec des originaux identiques à l'octet près. Classement, comptes, mots de passe et partages sont revenus.
+
+Pour remettre toutes vos applications en route, suivez [Tout restaurer](/services/tout-restaurer/). Cette copie générale n'a pas été essayée avec Paperless-ngx.
+
+## 12. Mettre à jour
+
+Lisez les [notes de version](https://github.com/paperless-ngx/paperless-ngx/releases) et faites une [sauvegarde](#10-sauvegarder). Changez ensuite le numéro. Ici, de la 3.6.2 à la 3.6.3 :
+
+```bash
+cd /opt/paperless
+sudo docker compose down
+sudo sed -i "s/paperless-ngx:3.6.2/paperless-ngx:3.6.3/" compose.yaml
+sudo docker compose pull -q && sudo docker compose up -d --wait
+```
+
+<Capture img="paperless/pl96" alt="Mise à jour de 3.6.2 vers 3.6.3" />
+
+Le numéro est en bas du menu.
+
+<Capture img="paperless/pl97-version" alt="Version 3.6.3 en place" />
+
+`docker image prune -f` n'a rien libéré, comme on le voit plus haut. Retirez l'ancienne image par son nom, elle pèse près de 4 Go :
+
+```bash
+sudo docker image rm ghcr.io/paperless-ngx/paperless-ngx:3.6.2
+```
+
+<Aside type="caution">Vous venez de Paperless-ngx 2 ? Le passage à la 3 demande des gestes à la main. Lisez d'abord le [guide de migration](https://docs.paperless-ngx.com/migration-v3/). Ce passage n'a pas été testé ici.</Aside>
+
+## Si ça ne marche pas
+
+Les cas de cette liste ont été reproduits dans notre labo, sauf les deux derniers.
+
+- **Un fichier reste dans `consume`.** Paperless-ngx n'a pas le droit de le lire : `Permission denied` apparaît dans `sudo docker compose logs --tail 50 webserver`. Rendez-lui le fichier avec `sudo chown 1000:1000 consume/*` ; il est lu quelques secondes après.
+- **Erreur 400 « Bad Request ».** L'adresse tapée n'est ni dans `PAPERLESS_URL`, ni dans `PAPERLESS_ALLOWED_HOSTS`. Refaites les étapes 2 et 3 du [nom de domaine](#9-votre-propre-nom-fqdn).
+- **Une étiquette affiche « hidden ».** Elle appartient à quelqu'un d'autre : [partagez-la](#partager-un-papier).
+- **Mot de passe administrateur perdu.** Tapez la commande suivante, puis le nouveau mot de passe deux fois. Rien ne s'affiche pendant la frappe.
+
+  ```bash
+  cd /opt/paperless
+  sudo docker compose exec webserver python3 manage.py changepassword admin
+  ```
+
+  <Capture img="paperless/pl98" alt="Mot de passe administrateur changé" />
+
+- **Un scan est mal lu.** Refaites-le bien droit, à 300 points par pouce. Vérifiez que `PAPERLESS_OCR_LANGUAGE` contient `fra`.
+- **L'envoi reste bloqué par le nom de domaine.** Vérifiez que les WebSockets sont activés dans le proxy.
+
+Ne touchez jamais aux fichiers des volumes à la main : Paperless-ngx perdrait leur trace.
