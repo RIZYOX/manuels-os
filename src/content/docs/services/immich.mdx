@@ -1,0 +1,496 @@
+---
+title: Photos de téléphone (Immich)
+description: Garder ses photos chez soi, les retrouver par date, visage ou mot, et les partager en famille.
+---
+import { Fiche, Capture, Schema, Etapes, Aside } from '@c';
+
+<Fiche hote="docker01" ip="10.10.10.30" version="Immich 4.0.1" niveau={2} vm="2 à 4 cœurs, 6 Go de mémoire, 20 Go + vos photos"
+  prerequis={[['Docker installé','/services/docker/']]}
+  sources={[['Installation','https://docs.immich.app/install/docker-compose'],['Matériel','https://docs.immich.app/install/requirements'],['Sauvegarde','https://docs.immich.app/administration/backup-and-restore'],['Reverse proxy','https://docs.immich.app/administration/reverse-proxy']]} />
+
+Immich reçoit les photos et vidéos de vos téléphones, les classe par date et les retrouve par visage, par lieu ou avec une simple phrase. Tout reste sur votre serveur.
+
+<Schema titre="Vos photos, sur votre serveur" noeuds={[
+  {id:'t',c:0,l:0,t:'Téléphone, PC',s:'appli, navigateur',k:'poste'},
+  {id:'i',c:1,l:0,t:'Immich',s:'port 2283'},
+  {id:'p',c:2,l:0,t:'Photos',s:'/srv/immich',k:'stock'},
+  {id:'b',c:1,l:1,t:'PostgreSQL',s:'albums, dates, visages'},
+  {id:'s',c:2,l:1,t:'Autre disque',s:'la vraie sauvegarde',k:'stock'},
+]} liens={[['t','i','envoi'],['i','p'],['i','b'],['p','s','','tirets']]} />
+
+<Aside type="caution" title="Immich n'est pas une sauvegarde">Si le disque du serveur meurt, tout part avec lui. Une photo effacée dans Immich finit aussi par disparaître. N'effacez rien de vos téléphones tant qu'une copie n'existe pas [ailleurs](#10-sauvegarder).</Aside>
+
+## Le matériel
+
+| | Demandé par Immich | Mesuré ici |
+|---|---|---|
+| Mémoire | 6 Go au minimum, 8 Go conseillés | 1,5 Go au repos, 2 à 2,5 Go pendant l'analyse |
+| Processeur | 2 cœurs au minimum, 4 conseillés | 4 cœurs |
+| Disque | Vos photos, plus 10 à 20 % | 5 Go de programmes, 2,4 Go de modèles, 0,4 Go de base |
+
+Nos mesures portent sur 28 photos, dans une VM de 4 Go : des milliers de photos demandent bien plus. Avec 3 Go, le serveur débordait déjà sur le disque. À 4 Go, Immich conseille de couper l'analyse des images.
+
+Dans Proxmox, donnez à la VM le processeur `host` : l'analyse exige un processeur `x86-64-v2` ou plus récent. Gardez la base sur un SSD local, jamais sur un partage réseau.
+
+## 1. Installer
+
+<Etapes>
+1. Créez les dossiers, puis prenez les deux fichiers officiels.
+
+   ```bash
+   sudo mkdir -p /opt/immich /srv/immich && cd /opt/immich
+   sudo wget -qO docker-compose.yml https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml
+   sudo wget -qO .env https://github.com/immich-app/immich/releases/latest/download/example.env
+   ```
+
+   <Capture img="immich/im01" alt="Les deux fichiers officiels" />
+
+2. Réglez le mot de passe de la base, le dossier des photos et le fuseau horaire.
+
+   ```bash
+   sudo sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=$(openssl rand -hex 24)|" .env
+   sudo sed -i "s|^UPLOAD_LOCATION=.*|UPLOAD_LOCATION=/srv/immich|; s|^# TZ=.*|TZ=Europe/Paris|" .env
+   sudo chmod 600 .env
+   sudo grep -vE '^#|^$|PASSWORD' .env
+   ```
+
+   <Capture img="immich/im02" alt="Les réglages, sans le mot de passe" />
+
+3. Démarrez. Le premier téléchargement est gros.
+
+   ```bash
+   sudo docker compose up -d
+   ```
+
+   <Capture img="immich/im03" alt="Quatre conteneurs démarrés" />
+
+4. Attendez que tout soit `healthy`.
+
+   ```bash
+   sudo docker compose ps --format "table {{.Service}}\t{{.Status}}\t{{.Ports}}"
+   ```
+
+   <Capture img="immich/im04" alt="Tout est en bonne santé" />
+</Etapes>
+
+Ne modifiez pas `docker-compose.yml` : vous pourrez le remplacer à chaque mise à jour. Vos ajouts iront dans un fichier à part.
+
+## 2. Le premier compte
+
+<Etapes>
+1. Ouvrez `http://10.10.10.30:2283`, puis **Commencer**.
+
+   <Capture img="immich/im05" alt="Accueil d'une installation neuve" clic={[50, 61.8]} />
+
+2. Le premier compte est l'administrateur. Faites-le tout de suite : la page est ouverte à qui passe.
+
+   <Capture img="immich/im06" alt="Compte administrateur" clic={[50, 99.4]} />
+
+3. Connectez-vous. L'assistant se lance.
+
+   <Capture img="immich/ob0" alt="Début de l'assistant" clic={[74.1, 70.3]} />
+
+4. Choisissez le thème, puis **Français** dans la langue.
+
+   <Capture img="immich/ob2" alt="Langue du compte" clic={[68.2, 60.4]} />
+
+5. La carte et la recherche de mises à jour contactent des serveurs d'Immich. Coupez ce que vous ne voulez pas.
+
+   <Capture img="immich/ob3" alt="Vie privée du serveur" clic={[67.8, 66.1]} />
+
+6. Laissez Google Cast éteint si vous ne l'utilisez pas.
+
+   <Capture img="immich/ob5" alt="Vie privée du compte" clic={[69.9, 62.3]} />
+
+7. Gardez **YYYY/MM/DD** : sur le disque, vos fichiers restent rangés par date, avec leur vrai nom.
+
+   <Capture img="immich/ob6" alt="Rangement des fichiers" clic={[72.2, 80]} />
+
+8. Immich rappelle la règle des sauvegardes. Continuez, puis **Terminé**.
+
+   <Capture img="immich/ob9" alt="Fin de l'assistant" clic={[73.7, 60.4]} />
+</Etapes>
+
+## 3. Envoyer des photos
+
+<Etapes>
+1. Cliquez sur **Envoyer** et choisissez vos fichiers. Vous pouvez aussi les glisser dans la page.
+
+   <Capture img="immich/im10" alt="Bouton Envoyer" clic={[85.1, 4.7]} />
+
+2. Les photos se rangent seules, à la date de prise de vue.
+
+   <Capture img="immich/im12" alt="Photos classées par date" />
+</Etapes>
+
+Les images de cette fiche viennent de [Wikimedia Commons](https://commons.wikimedia.org/) : photos CC0 et tableaux du domaine public. Leurs dates sont inventées.
+
+## 4. Albums et partage
+
+<Etapes>
+1. Passez sur une photo et cochez le rond, en haut à gauche. Cochez les autres, puis cliquez sur **+**.
+
+   <Capture img="immich/im26" alt="Quatre photos choisies" clic={[89.6, 5.1]} />
+
+2. Écrivez un nom, puis **Nouvel album**.
+
+   <Capture img="immich/im27" alt="Nouvel album" clic={[50, 51]} />
+
+3. L'album est dans le menu de gauche. Ouvrez-le et cliquez sur l'icône de partage.
+
+   <Capture img="immich/im28" alt="Album ouvert" clic={[82.2, 5]} />
+
+4. Pour quelqu'un qui a un compte chez vous : **Ajouter un utilisateur**.
+
+   <Capture img="immich/im29" alt="Options de partage" clic={[56.8, 56.1]} />
+
+5. Choisissez la personne, puis **Ajouter**.
+
+   <Capture img="immich/im30" alt="Personne choisie" clic={[57.6, 63.4]} />
+
+6. Elle peut aussi ajouter ses photos : c'est le rôle **Éditeur**. Pour quelqu'un sans compte, cliquez sur **Créer le lien**.
+
+   <Capture img="immich/im31" alt="Album partagé avec un éditeur" />
+
+7. Mettez un mot de passe et une date de fin. Éteignez **Afficher les métadonnées** : elles contiennent souvent le lieu exact de la photo.
+
+   <Capture img="immich/im32" alt="Lien protégé et limité dans le temps" clic={[57.6, 93.4]} />
+
+8. Copiez le lien, ou montrez le QR code. Donnez le mot de passe par un autre moyen.
+
+   <Capture img="immich/im33" alt="Lien et QR code" />
+
+9. Le visiteur tape le mot de passe et voit l'album, rien d'autre.
+
+   <Capture img="immich/im35" alt="Album vu sans compte" />
+</Etapes>
+
+## 5. Chercher
+
+Écrivez ce que vous voyez sur la photo, en français. Immich n'utilise pas le nom du fichier, il regarde l'image. Les meilleures réponses sont en premier.
+
+<Capture img="immich/im17" alt="Recherche « coucher de soleil sur la mer »" />
+
+La première recherche prend quelques secondes de plus : Immich charge son modèle.
+
+### Les visages
+
+**Explorer → Personnes → Voir tout** montre les visages trouvés. Donnez-leur un prénom.
+
+<Capture img="immich/im14" alt="Donner un prénom à un visage" clic={[26.1, 38.1]} />
+
+Cliquez sur un visage pour voir toutes ses photos.
+
+<Capture img="immich/im19" alt="Toutes les photos d'une personne" />
+
+Le test est fait avec des autoportraits de Rembrandt et de Van Gogh. Sur cinq Rembrandt, Immich en a réuni trois : le tri n'est pas parfait. Une personne apparaît à partir de trois photos.
+
+### La carte
+
+Les photos qui contiennent une position sont sur la **Carte**.
+
+<Capture img="immich/im15" alt="Photos du Mont-Saint-Michel sur la carte" />
+
+### Les doublons
+
+**Utilitaires → Doublons** compare les images qui se ressemblent. Regardez bien avant de jeter.
+
+<Capture img="immich/im50" alt="Deux images proches" />
+
+## 6. Un compte par personne
+
+Chacun a ses photos. L'administrateur ne voit pas celles des autres dans l'interface, mais il a accès aux fichiers du serveur : dites-le à votre famille.
+
+<Etapes>
+1. Cliquez sur votre rond en haut à droite, puis **Administration**.
+
+   <Capture img="immich/im21" alt="Menu du compte" clic={[84.1, 39.1]} />
+
+2. **Utilisateurs → Créer un utilisateur**.
+
+   <Capture img="immich/im22" alt="Gestion des utilisateurs" clic={[92, 13.3]} />
+
+3. Remplissez le compte. Le quota limite la place prise. Laissez **Administrateur** éteint.
+
+   <Capture img="immich/im23" alt="Nouvel utilisateur" clic={[57.6, 89.4]} />
+
+4. À sa première connexion, la personne choisit son propre mot de passe.
+
+   <Capture img="immich/im36" alt="Changement du mot de passe" />
+
+5. Elle retrouve dans **Partage** les albums qu'on lui a ouverts.
+
+   <Capture img="immich/im37" alt="Vue de Camille" />
+</Etapes>
+
+## 7. L'application mobile
+
+<Aside type="note" title="Non testé">Le labo n'a pas de téléphone. Cette partie résume la [documentation officielle](https://docs.immich.app/features/mobile-app).</Aside>
+
+1. Installez **Immich** depuis l'App Store ou Google Play.
+2. Donnez l'adresse du serveur : `http://10.10.10.30:2283` chez vous, ou votre [propre nom](#9-votre-propre-nom-fqdn) en HTTPS.
+3. Connectez-vous, puis touchez le nuage en haut à droite.
+4. Choisissez les albums du téléphone à envoyer, puis **activez la sauvegarde**.
+
+L'application accepte mal un certificat fait maison : l'envoi peut échouer. Il lui faut un vrai certificat, l'adresse locale ou un [VPN](/pare-feu/wireguard/).
+
+N'utilisez **Libérer de l'espace** qu'après avoir [restauré une fois](#11-restaurer) votre sauvegarde.
+
+## 8. Importer d'anciennes photos
+
+Les deux outils demandent une clé.
+
+<Etapes>
+1. **Paramètres du compte → Clés d'API → Nouvelle clé API**.
+
+   <Capture img="immich/im40" alt="Clés d'API" clic={[81.5, 70.5]} />
+
+2. Donnez un nom, cochez **Tout sélectionner**, puis **Créer**.
+
+   <Capture img="immich/im41" alt="Droits de la clé" clic={[68.8, 93.4]} />
+
+3. Copiez la clé : elle ne s'affiche qu'une fois.
+
+   <Capture img="immich/im42" alt="Clé affichée une seule fois" />
+
+4. Sur le serveur, gardez-la en mémoire. Rien ne s'affiche quand vous la collez.
+
+   ```bash
+   read -rsp "Clé API : " CLE; echo
+   ```
+</Etapes>
+
+### Un dossier
+
+Copiez vos photos dans `/srv/a-importer`, puis lancez l'outil officiel. Avec `--album`, chaque dossier devient un album.
+
+```bash
+sudo docker run --rm -it -v /srv/a-importer:/import:ro \
+  -e IMMICH_INSTANCE_URL=http://10.10.10.30:2283/api -e IMMICH_API_KEY="$CLE" \
+  ghcr.io/immich-app/immich-cli:latest upload --album --recursive .
+```
+
+<Capture img="immich/im44" alt="Dossier importé, album créé" />
+
+Vous pouvez relancer la commande : l'outil repère les photos déjà envoyées.
+
+### Google Photos
+
+Demandez votre exportation sur [Google Takeout](https://takeout.google.com/), en `.zip`, et copiez **tous** les fichiers dans `/srv/google`. La documentation d'Immich conseille [immich-go](https://github.com/simulot/immich-go), un outil de la communauté.
+
+```bash
+cd /tmp && wget -q https://github.com/simulot/immich-go/releases/download/v0.32.0/{immich-go_Linux_x86_64.tar.gz,checksums.txt}
+sha256sum -c --ignore-missing checksums.txt
+sudo tar xzf immich-go_Linux_x86_64.tar.gz -C /usr/local/bin immich-go
+immich-go upload from-google-photos --server=http://10.10.10.30:2283 --api-key="$CLE" --no-ui /srv/google/takeout-*.zip
+```
+
+<Capture img="immich/im45" alt="Exportation d'essai importée" />
+
+Les dates et les albums de Google sont repris.
+
+<Capture img="immich/im46" alt="Albums créés par les deux imports" />
+
+<Aside type="caution" title="Testé en petit">Nous avons fabriqué une petite exportation de trois photos, sur le modèle de Google. Une vraie exportation n'a pas été testée. La version 0.32.0 d'immich-go annonce Immich 3 ; elle a marché ici avec la 4.0.1. Comparez le nombre de photos avant d'effacer quoi que ce soit chez Google.</Aside>
+
+L'import fini, supprimez la clé dans **Clés d'API**.
+
+## 9. Votre propre nom (FQDN)
+
+But : ouvrir `https://photos.exemple.fr`. Le principe et les réglages DNS sont dans [Votre propre nom de domaine](/commencer/fqdn/). Immich veut un nom entier : `exemple.fr/photos` ne marche pas.
+
+<Etapes>
+1. Reliez Immich au réseau du [reverse proxy](/services/reverse-proxy/), dans un fichier à côté du fichier officiel.
+
+   ```yaml title="/opt/immich/docker-compose.override.yml"
+   services:
+     immich-server:
+       networks: [default, proxy]
+
+   networks:
+     proxy:
+       external: true
+   ```
+
+   Puis `sudo docker compose up -d`.
+
+   <Capture img="immich/im51" alt="Immich relié au proxy" />
+
+2. Dans Nginx Proxy Manager, ajoutez `photos.exemple.fr` vers `http`, `immich-server`, port `2283`. Activez **Prise en charge de WebSockets** : la page s'en sert pour se mettre à jour seule.
+
+   <Capture img="immich/npm1" alt="Hôte proxy pour Immich" clic={[52.2, 14.2]} />
+
+3. Onglet **SSL** : le certificat et **Forcer SSL**. Passez ensuite à la roue dentée.
+
+   <Capture img="immich/npm2" alt="Certificat et HTTPS forcé" clic={[67.9, 14.3]} />
+
+4. Collez ces lignes, puis **Enregistrer**.
+
+   ```nginx
+   client_max_body_size 50000M;
+   proxy_request_buffering off;
+   proxy_read_timeout 600s;
+   proxy_send_timeout 600s;
+   ```
+
+   <Capture img="immich/npm5" alt="Taille d'envoi et délais" clic={[64.5, 57]} />
+
+5. Dans Immich, **Administration → Paramètres → Paramètres du serveur** : mettez `https://photos.exemple.fr` dans **Domaine externe**, puis **Sauvegarder**.
+
+   <Capture img="immich/im53" alt="Domaine externe" clic={[92.6, 91.1]} />
+
+6. Ouvrez `https://photos.exemple.fr` et connectez-vous.
+
+   <Capture img="immich/im55" alt="Immich ouvert par son nom" />
+
+7. Les liens de partage portent maintenant votre nom.
+
+   <Capture img="immich/im56" alt="Lien de partage avec le nom" />
+</Etapes>
+
+Sans l'étape 4, Nginx Proxy Manager s'arrête à 2 000 Mo par fichier. Vérifié ici avec un fichier de 2,2 Go : erreur 413 avant, envoi réussi après.
+
+<Aside type="note">Notre labo utilise un certificat fait maison. La demande à Let's Encrypt, qui exige un vrai domaine, n'a pas été testée ici.</Aside>
+
+L'adresse `http://10.10.10.30:2283` marche toujours sur votre réseau. Ne redirigez jamais le port 2283 depuis Internet.
+
+## La corbeille
+
+<Etapes>
+1. Choisissez une photo, puis **⋮ → Supprimer**.
+
+   <Capture img="immich/im47" alt="Supprimer une photo" clic={[87.7, 38.3]} />
+
+2. Elle reste 30 jours dans la **Corbeille**. **Tout restaurer** ramène tout, puis **Confirmer**.
+
+   <Capture img="immich/im48" alt="Corbeille" clic={[93.4, 13.4]} />
+</Etapes>
+
+Passé ce délai, ou avec **Vider la corbeille**, le fichier est effacé du disque.
+
+## 10. Sauvegarder
+
+Il faut **deux** choses : la base (albums, comptes, prénoms) et les fichiers. L'une sans l'autre ne suffit pas.
+
+Immich copie sa base chaque nuit à 2 h dans `/srv/immich/backups` et garde 14 copies. Ces copies ne contiennent **aucune photo**.
+
+<Etapes>
+1. Pour une copie immédiate : **Administration → Files d'attente des tâches → Créer une tâche**.
+
+   <Capture img="immich/im60" alt="Files d'attente des tâches" clic={[76.6, 12.7]} />
+
+2. Choisissez **Création d'une sauvegarde de la base de données**, puis **Créer**.
+
+   <Capture img="immich/im61" alt="Copier la base maintenant" clic={[57.6, 60.2]} />
+
+3. Elle apparaît dans **Maintenance → Restaurer la sauvegarde de la base de données**.
+
+   <Capture img="immich/im63" alt="Copie de la base" />
+
+4. Copiez ensuite tout le dossier vers un **autre** disque ou un partage [TrueNAS](/services/truenas/), monté ici sur `/mnt/sauvegarde`.
+
+   ```bash
+   sudo apt install -y rsync
+   sudo mkdir -p /mnt/sauvegarde/immich
+   cd /opt/immich
+   sudo rsync -a --delete /srv/immich/ /mnt/sauvegarde/immich/photos/
+   sudo cp -a docker-compose.yml docker-compose.override.yml .env /mnt/sauvegarde/immich/
+   ```
+
+   <Capture img="immich/im64" alt="Photos, base et réglages copiés" />
+</Etapes>
+
+Sans proxy, vous n'avez pas de `docker-compose.override.yml` : retirez-le de la commande. Gardez cet ordre : la base d'abord, les fichiers ensuite. `--delete` retire aussi de la copie ce que vous avez effacé : gardez en plus des versions anciennes, avec [Proxmox Backup Server](/proxmox/sauvegardes/) par exemple. Dans notre test, `/mnt/sauvegarde` était un simple dossier.
+
+<Aside type="note">Le bouton **Set up Backups** mène à FUTO Backups, un service en ligne chiffré, gratuit pendant sa phase d'essai puis payant. Il n'a pas été testé ici.</Aside>
+
+## 11. Restaurer
+
+Testé ici pour de vrai : installation effacée, puis remontée depuis la copie.
+
+<Etapes>
+1. Sur un serveur neuf avec Docker, remettez les réglages et les fichiers, puis démarrez. Si vous utilisez le proxy, installez-le avant.
+
+   ```bash
+   sudo mkdir -p /opt/immich /srv/immich && cd /opt/immich
+   sudo cp -a /mnt/sauvegarde/immich/{docker-compose.yml,docker-compose.override.yml,.env} .
+   sudo rsync -a /mnt/sauvegarde/immich/photos/ /srv/immich/
+   sudo docker compose up -d
+   ```
+
+   <Capture img="immich/im65" alt="Réglages et fichiers remis" />
+
+2. Ouvrez Immich. **Ne créez pas de compte** : cliquez sur **Restaurer à partir d'une sauvegarde**.
+
+   <Capture img="immich/im66" alt="Restaurer au lieu de commencer" clic={[50, 68]} />
+
+3. Le serveur redémarre. Si la page reste bloquée, rechargez-la avec `F5` : c'était le cas ici. Choisissez **Sauvegarde de la base de données**.
+
+   <Capture img="immich/im67" alt="Choix de la source" clic={[61.1, 57]} />
+
+4. Immich contrôle les dossiers. `library` et `upload` doivent être trouvés. L'alerte sur `profile` est normale si personne n'a mis de photo de profil. Descendez, puis **Suivant**.
+
+   <Capture img="immich/im68" alt="Contrôle des dossiers" />
+
+5. Prenez la copie la plus récente, puis **Restaurer**.
+
+   <Capture img="immich/im69" alt="Copies de la base trouvées" clic={[59.3, 61.1]} />
+
+6. Confirmez et attendez.
+
+   <Capture img="immich/im70" alt="Dernière confirmation" clic={[57.6, 60.6]} />
+
+7. Connectez-vous avec votre ancien compte. Tout est revenu.
+
+   <Capture img="immich/im72" alt="Photos et albums restaurés" />
+
+8. Vérifiez aussi les personnes et ouvrez quelques photos.
+
+   <Capture img="immich/im73" alt="Prénoms retrouvés" />
+</Etapes>
+
+Résultat : 28 photos sur 28, fichiers identiques à l'octet près, avec les 3 albums, les 2 comptes et les prénoms. La première recherche a été plus longue, le temps de retélécharger les modèles.
+
+## 12. Mettre à jour
+
+Immich prévient en bas du menu.
+
+<Capture img="immich/im80" alt="Nouvelle version annoncée" />
+
+Lisez les [notes de version](https://github.com/immich-app/immich/releases), faites une sauvegarde, puis :
+
+```bash
+cd /opt/immich
+sudo wget -qO docker-compose.yml https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml
+sudo docker compose pull
+sudo docker compose up -d
+sudo docker image prune -f
+```
+
+<Capture img="immich/im82" alt="Mise à jour de 4.0.0 vers 4.0.1" />
+
+Vos photos sont là, et le numéro a changé.
+
+<Capture img="immich/im83" alt="Version 4.0.1 en place" />
+
+`IMMICH_VERSION=v4` vous garde dans la version 4. Pour passer un jour à la 5, suivez d'abord son guide de migration. Mettez à jour les téléphones **avant** le serveur. Revenir en arrière n'est pas prévu : seule la sauvegarde le permet.
+
+<Aside type="caution">Vous venez d'Immich 3 ? La base change de version de PostgreSQL. Ne remplacez pas `docker-compose.yml` sans lire le [guide de migration](https://immich.app/blog/v4-migration). Ce passage n'a pas été testé ici.</Aside>
+
+## Si ça ne marche pas
+
+- **Un conteneur redémarre en boucle.** Lisez `sudo docker compose logs --tail 50`. Si c'est `immich-machine-learning`, vérifiez que le processeur de la VM est bien `host`.
+- **Le serveur rame après un gros envoi.** C'est l'analyse. Suivez-la dans **Files d'attente des tâches**, et laissez-la finir la nuit.
+- **Pas assez de mémoire.** Dans **Paramètres → Paramètres d'apprentissage automatique**, coupez l'analyse. Vous perdez la recherche par mots et les visages.
+- **Erreur 413 à l'envoi.** Le proxy refuse la taille : refaites l'étape 4 du [nom de domaine](#9-votre-propre-nom-fqdn).
+- **« Serveur hors ligne » en bas du menu.** Par votre nom de domaine, vérifiez que les WebSockets sont activés dans le proxy.
+- **Photos à la mauvaise date.** Le fichier n'a pas de date de prise de vue. Choisissez-les, puis **⋮ → Changer la date**.
+- **Mot de passe administrateur perdu.** Tapez la commande suivante dans `/opt/immich`, puis le nouveau mot de passe :
+
+```bash
+sudo docker compose exec immich-server immich-admin reset-admin-password
+```
+
+<Capture img="immich/im84" alt="Mot de passe administrateur changé" />
+
+Ne touchez jamais aux fichiers de `/srv/immich` à la main : Immich perdrait leur trace.
