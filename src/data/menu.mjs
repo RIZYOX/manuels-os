@@ -29,6 +29,7 @@ export const menu = [
     ['Stratégies de groupe (GPO)', 'windows/gpo'],
     ['Serveur de fichiers', 'windows/fichiers'],
     ['IIS et certificats', 'windows/iis-certificats'],
+    ['Wi-Fi et prises avec son compte (RADIUS)', 'windows/radius'],
     ['Hyper-V', 'windows/hyper-v'],
     ['Bureau à distance (RDS)', 'windows/rds'],
     ['Mises à jour (WSUS)', 'windows/wsus'],

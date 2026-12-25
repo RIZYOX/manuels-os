@@ -364,7 +364,7 @@ Le poste n'entre pas. Mais **ce n'est pas le refus attendu**.
 <Aside type="danger" title="Ce que nous avons vu, sans l'expliquer">
 D'après Microsoft, un mauvais mot de passe donne l'événement 6273, code 16. Chez nous, non. Pour un membre du groupe, le serveur a répondu « succès » au mauvais mot de passe. C'est **le poste** qui a rejeté cette réponse, et NPS n'a rien noté. Le même mot de passe était pourtant bien refusé par l'annuaire hors de NPS.
 
-C'est arrivé à chaque essai, avec deux comptes, sur un Windows Server 2025 d'évaluation **sans aucune mise à jour** (version 26100.1742). Nous n'avons trouvé aucune explication publiée, et nous n'avons pas essayé un serveur à jour.
+C'est arrivé à chaque essai, avec deux comptes, sur un Windows Server 2025 d'évaluation **sans aucune mise à jour** (version 26100.1742). Nous ne savons pas si un appareil trafiqué, qui ignorerait cette erreur, pourrait entrer. Nous n'avons trouvé aucune explication publiée, et nous n'avons pas essayé un serveur à jour.
 
 Avant d'ouvrir ce Wi-Fi : mettez le serveur à jour, essayez vous-même un mauvais mot de passe, et vérifiez que le **6273 code 16** apparaît. S'il n'apparaît pas, n'utilisez pas PEAP-MSCHAPv2. EAP-TLS n'utilise pas de mot de passe.
 </Aside>
