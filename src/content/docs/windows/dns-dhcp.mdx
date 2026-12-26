@@ -249,6 +249,8 @@ Add-DhcpServerv4Reservation -ScopeId 10.10.10.0 -IPAddress 10.10.10.90 `
   -ClientId '00-11-22-33-44-55' -Name 'imprimante'
 ```
 
+<Aside type="tip" title="Plusieurs VLAN ?">Ce même serveur peut servir tous vos réseaux : [DHCP pour plusieurs VLAN, avec un routeur](/windows/dhcp-vlan/).</Aside>
+
 ## 5. DHCP : deux serveurs
 
 Installez et autorisez aussi le rôle sur `dc02`, puis partagez l'étendue :
@@ -286,4 +288,4 @@ Get-DhcpServerv4ScopeStatistics
 
 - **Le PC prend une adresse en `169.254`.** Aucun serveur n'a répondu : vérifiez l'autorisation avec `Get-DhcpServerInDC`, puis que la VM est sur le bon pont réseau.
 - **Le PC reçoit une adresse inattendue.** Un autre DHCP répond. `ipconfig /all` montre lequel.
-- **Un VLAN ne reçoit rien.** Le DHCP ne traverse pas un routeur. Activez un **relais DHCP** sur OPNsense vers `10.10.10.10`.
+- **Un VLAN ne reçoit rien.** Le DHCP ne traverse pas un routeur. Il faut un relais et une étendue par VLAN : suivez [DHCP pour plusieurs VLAN](/windows/dhcp-vlan/).

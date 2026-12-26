@@ -1,0 +1,501 @@
+---
+title: DHCP pour plusieurs VLAN, avec un routeur
+description: Un seul serveur DHCP Windows pour tous les VLAN, grâce au relais du routeur. Avec OPNsense, Windows Server ou Cisco.
+---
+import { Fiche, Capture, Schema, Echange, Etapes, Aside } from '@c';
+
+<Fiche hote="dc01" ip="10.10.10.10" version="Windows Server 2025, OPNsense 26.7" niveau={3}
+  prerequis={[['Un domaine et le rôle DHCP','/windows/dns-dhcp/'],['Un routeur OPNsense','/pare-feu/opnsense-installation/'],['Un switch ou un Proxmox qui gère les VLAN','#1-le-plan']]}
+  sources={[['DHCP sous Windows Server','https://learn.microsoft.com/en-us/windows-server/networking/technologies/dhcp/dhcp-top'],['Relais DHCP sous Windows','https://learn.microsoft.com/en-us/windows-server/networking/technologies/dhcp/dhcp-deploy-relay-agent'],['Relais DHCP d’OPNsense','https://docs.opnsense.org/manual/dhcrelay.html'],['VLAN dans OPNsense','https://docs.opnsense.org/manual/how-tos/vlan_and_lagg.html'],['Relais Cisco','https://www.cisco.com/en/US/docs/ios/12_4t/ip_addr/configuration/guide/htdhcpre.html'],['Le protocole DHCP (RFC 2131)','https://www.rfc-editor.org/rfc/rfc2131']]} />
+
+Un VLAN sépare un réseau en plusieurs : les invités d'un côté, les employés de l'autre. Chacun a ses adresses. Mais un PC qui cherche une adresse **crie dans son VLAN**, et son cri ne passe pas le routeur. Un serveur DHCP placé ailleurs ne l'entend pas.
+
+La solution s'appelle le **relais DHCP** : le routeur entend le cri et le transmet au serveur. **Un seul serveur suffit alors pour tous les VLAN.**
+
+<Schema titre="Un serveur, un routeur, plusieurs VLAN" noeuds={[
+  {id:'i',c:0,l:0,t:'Invités',s:'VLAN 20',k:'poste'},
+  {id:'p',c:0,l:1,t:'Personnel',s:'VLAN 40',k:'poste'},
+  {id:'t',c:0,l:2,t:'Téléphones',s:'VLAN 50',k:'poste'},
+  {id:'r',c:1,l:1,t:'Routeur',s:'relais DHCP',k:'reseau'},
+  {id:'s',c:2,l:1,t:'dc01',s:'serveur DHCP',k:'service'},
+]} liens={[['i','r'],['p','r'],['t','r'],['r','s','UDP 67']]} />
+
+<Aside type="note" title="Ce qui a été testé">
+Tout a été monté dans des VM : OPNsense, deux Windows Server 2025 et un PC Windows 11, déplacé d'un VLAN à l'autre. Le « téléphone » est ce même PC. Aucun switch, aucune borne et aucun routeur Cisco réels n'ont été essayés.
+</Aside>
+
+## 1. Le plan
+
+Décidez les numéros avant de toucher à quoi que ce soit. Mettre le numéro du VLAN dans l'adresse évite beaucoup d'erreurs.
+
+| VLAN | Pour qui | Réseau | Passerelle | Adresses données | Bail | DNS |
+|---|---|---|---|---|---|---|
+| aucun | Serveurs | `10.10.10.0/24` | `10.10.10.1` | `.100` à `.199` | 8 jours | `10.10.10.10` |
+| **20** | Invités | `10.10.20.0/24` | `10.10.20.1` | `.100` à `.199` | 4 heures | `10.10.20.1` |
+| **40** | Personnel | `10.10.40.0/24` | `10.10.40.1` | `.100` à `.199` | 8 jours | `10.10.10.10` |
+| **50** | Téléphones | `10.10.50.0/24` | `10.10.50.1` | `.100` à `.199` | 8 jours | `10.10.10.10` |
+
+- **Passerelle** : l'adresse du routeur **dans ce VLAN**. Elle change pour chaque VLAN.
+- **Bail** : court pour les invités, qui passent et repartent. Sinon, leurs adresses restent bloquées.
+- **DNS** : le personnel a besoin de `dc01` pour ouvrir une session du domaine. Les invités utilisent le routeur : ils n'ont rien à faire sur `dc01`.
+
+### Mettre une machine dans un VLAN
+
+- **Dans Proxmox** : ouvrez la carte réseau de la VM et tapez le numéro dans **VLAN Tag**. Le pont doit être *VLAN aware*. La carte LAN du routeur, elle, reste **sans numéro** : elle doit recevoir tous les VLAN.
+
+  <Capture img="proxmox/v11-reseau" alt="Champ VLAN Tag de la carte réseau d’une VM" clic={[38.8, 33.5]} />
+
+- **Sur un switch** : le port du PC est en mode *access*, avec un seul VLAN. Le port du routeur est en mode *trunk*, avec tous les VLAN.
+
+## 2. Créer les VLAN dans OPNsense
+
+<Etapes>
+1. **Interfaces → Devices → VLAN**, puis **+**. **Parent** : la carte du LAN. **VLAN tag** : `40`. Puis **Save**. Recommencez pour 20 et 50.
+
+   <Capture img="dhcp-vlan/r01" alt="Création du VLAN 40, Personnel" clic={[81.7, 51.5]} />
+
+2. Les trois VLAN sont dans la liste. Cliquez sur **Apply**.
+
+   <Capture img="dhcp-vlan/r02" alt="VLAN 20, 40 et 50 à appliquer" clic={[22, 54.8]} />
+
+3. **Interfaces → Assignments**, puis **+**. Choisissez le VLAN et donnez-lui un nom. Faites-le pour chacun.
+
+   <Capture img="dhcp-vlan/r03" alt="Le VLAN 40 devient l’interface PERSONNEL" clic={[81.7, 43.1]} />
+
+4. Cliquez sur **Apply**.
+
+   <Capture img="dhcp-vlan/r05" alt="Les trois interfaces ajoutées" clic={[22, 63]} />
+
+5. Ouvrez **Interfaces → [PERSONNEL]**. Cochez **Enable Interface** et choisissez **Static IPv4**.
+
+   <Capture img="dhcp-vlan/r06" alt="Interface activée, adresse fixe" clic={[38, 38.7]} />
+
+6. Plus bas, tapez la passerelle du VLAN, `10.10.40.1`, et choisissez **24**. Sans ce 24, le réseau ne contient qu'une seule adresse. Puis **Save**.
+
+   <Capture img="dhcp-vlan/r07" alt="Adresse 10.10.40.1 sur 24 bits" clic={[39.7, 85.6]} />
+
+7. Remontez et cliquez sur **Apply changes**. Même chose pour `10.10.20.1` et `10.10.50.1`.
+
+   <Capture img="dhcp-vlan/r08" alt="Changements à appliquer" clic={[92.6, 21.3]} />
+
+8. Vérifiez dans **Interfaces → Overview** : chaque VLAN a son numéro et son adresse.
+
+   <Capture img="dhcp-vlan/r09" alt="Les trois VLAN actifs avec leur adresse" />
+</Etapes>
+
+## 3. Créer une étendue par VLAN
+
+Une **étendue** est la réserve d'adresses d'un réseau. Il en faut **une par VLAN**. Celle du LAN existe déjà si vous avez suivi [DNS et DHCP](/windows/dns-dhcp/).
+
+### À l'écran
+
+<Etapes>
+1. Sur `dc01`, ouvrez **Outils → DHCP**. Clic droit sur **IPv4**, puis **Nouvelle étendue**.
+
+   <Capture img="dhcp-vlan/c2" alt="Menu Nouvelle étendue" clic={[12.7, 20.5]} />
+
+2. Mettez le numéro du VLAN dans le nom : vous le chercherez souvent.
+
+   <Capture img="dhcp-vlan/d1" alt="Nom de l’étendue : VLAN 40 - Personnel" clic={[59.6, 71.2]} />
+
+3. Tapez la première et la dernière adresse, puis une longueur de **24**.
+
+   <Capture img="dhcp-vlan/d2" alt="Plage 10.10.40.100 à 199" clic={[59.6, 71.2]} />
+
+4. Passez les exclusions. Gardez 8 jours de bail.
+
+   <Capture img="dhcp-vlan/d4" alt="Durée du bail" clic={[59.6, 71.2]} />
+
+5. Gardez **Oui** pour les options. Tapez la passerelle **de ce VLAN**, `10.10.40.1`, puis **Ajouter**.
+
+   <Capture img="dhcp-vlan/d6a" alt="Passerelle du VLAN 40 à ajouter" clic={[46.4, 42.3]} />
+
+6. Elle passe dans la liste. Cliquez sur **Suivant**.
+
+   <Capture img="dhcp-vlan/d6" alt="Passerelle ajoutée" clic={[59.6, 71.2]} />
+
+7. Le domaine et le DNS sont déjà remplis.
+
+   <Capture img="dhcp-vlan/d7" alt="Domaine et DNS remplis" clic={[59.6, 71.2]} />
+
+8. Passez WINS, puis gardez **Oui** pour activer l'étendue.
+
+   <Capture img="dhcp-vlan/d8" alt="Activer l’étendue" clic={[59.6, 71.2]} />
+</Etapes>
+
+### Les autres VLAN en PowerShell
+
+Au-delà de deux VLAN, un script va plus vite et se relit mieux. Enregistrez ceci dans `C:\etendues.ps1` :
+
+```powershell
+# Une ligne par VLAN : numero, nom, duree du bail, DNS
+$vlans = @(
+  @{ N = 20; Nom = "Invites";    Bail = "04:00:00";   Dns = "10.10.20.1"  }
+  @{ N = 50; Nom = "Telephones"; Bail = "8.00:00:00"; Dns = "10.10.10.10" }
+)
+foreach ($v in $vlans) {
+  $net = "10.10.$($v.N)"
+  Add-DhcpServerv4Scope -Name "VLAN $($v.N) - $($v.Nom)" -StartRange "$net.100" -EndRange "$net.199" `
+    -SubnetMask 255.255.255.0 -LeaseDuration $v.Bail -State Active
+  Set-DhcpServerv4OptionValue -ScopeId "$net.0" -Router "$net.1" -DnsServer $v.Dns -Force
+}
+Get-DhcpServerv4Scope | Format-Table ScopeId, Name, State, StartRange, EndRange, LeaseDuration
+```
+
+`-Force` évite que Windows refuse un DNS qu'il n'arrive pas à joindre.
+
+<Capture img="dhcp-vlan/d10" alt="Le script crée les étendues 20 et 50" />
+
+Dans la console, faites **F5** : les quatre étendues sont actives.
+
+<Capture img="dhcp-vlan/d11" alt="Quatre étendues actives" />
+
+**Options d'étendue** montre ce que recevront les invités. Ils n'ont pas le domaine, et leur DNS est le routeur.
+
+<Capture img="dhcp-vlan/d12" alt="Options de l’étendue des invités" />
+
+### Toujours la même adresse pour un appareil
+
+<Etapes>
+1. Dépliez l'étendue du VLAN 50. Cliquez sur **Réservations**, puis clic droit et **Nouvelle réservation**. Si la ligne est grise, cliquez d'abord une fois sur **Réservations**.
+
+   <Capture img="dhcp-vlan/d13" alt="Menu Nouvelle réservation" clic={[17.8, 32.5]} />
+
+2. Tapez un nom, l'adresse voulue et l'adresse MAC de l'appareil. Choisissez une adresse **hors de la plage** `.100` à `.199`.
+
+   <Capture img="dhcp-vlan/d14" alt="Réservation de 10.10.50.20 pour le téléphone de l’accueil" clic={[19.6, 48.1]} />
+
+3. La réservation est prête.
+
+   <Capture img="dhcp-vlan/d15" alt="Réservation enregistrée" />
+</Etapes>
+
+### Une zone inverse par VLAN
+
+Elle retrouve le nom d'un PC à partir de son adresse. Sans elle, chaque adresse donnée laisse une erreur `31` dans le journal du DHCP. Nous l'avions oubliée :
+
+```powershell
+20, 40, 50 | ForEach-Object {
+  Add-DnsServerPrimaryZone -NetworkId "10.10.$_.0/24" -ReplicationScope Domain
+}
+Resolve-DnsName 10.10.40.100
+```
+
+Une fois les zones créées, `PC-ALICE.ad.exemple.fr` s'est inscrit tout seul au bail suivant.
+
+## 4. Activer le relais sur le routeur
+
+À ce stade, `dc01` connaît les quatre réseaux, mais n'entend que le sien. Il reste à lui transmettre les demandes.
+
+<Aside type="caution" title="Un seul DHCP par VLAN">Retirez d'abord ces interfaces de **Services → Dnsmasq DNS & DHCP** et de **Kea DHCP**. Sinon, OPNsense répondra lui-même, avant ou après Windows.</Aside>
+
+<Etapes>
+1. **Services → DHCRelay → Configuration**. Cadre **Destinations**, puis **+** : le nom et l'adresse du serveur DHCP. Tapez **Entrée** après l'adresse.
+
+   <Capture img="dhcp-vlan/r10" alt="Destination dc01, 10.10.10.10" clic={[81.7, 38.1]} />
+
+2. Cadre **Relays**, puis **+** : cochez **Enabled**, choisissez le VLAN et `dc01`. Un relais par VLAN.
+
+   <Capture img="dhcp-vlan/r11" alt="Relais du VLAN Personnel vers dc01" clic={[81.7, 48.8]} />
+
+3. Les carrés sont rouges : rien ne tourne encore. Cliquez sur **Apply**.
+
+   <Capture img="dhcp-vlan/r12" alt="Trois relais à appliquer" clic={[22, 84.5]} />
+
+4. Rechargez la page : les trois carrés sont **verts**.
+
+   <Capture img="dhcp-vlan/r13" alt="Trois relais actifs" />
+</Etapes>
+
+Le LAN n'a pas de relais : `dc01` y est déjà et entend tout directement.
+
+### Comment Windows choisit la bonne étendue
+
+C'est la question que tout le monde se pose. Le routeur ajoute à la demande **sa propre adresse dans le VLAN du client**. Ce champ s'appelle `giaddr`, ou *Gateway-IP*. Windows cherche l'étendue qui contient cette adresse. Il n'a jamais besoin du numéro du VLAN.
+
+<Echange titre="Une demande depuis le VLAN 40" gauche="Routeur" droite="dc01" messages={[
+  ['>','Discover','un PC cherche ; je suis 10.10.40.1'],
+  ['<','Offer','étendue 40 : 10.10.40.100'],
+  ['>','Request','le PC la prend'],
+  ['<','Ack','passerelle 10.10.40.1, DNS 10.10.10.10'],
+]} />
+
+Vous pouvez le voir en vrai :
+
+<Etapes>
+1. **Interfaces → Diagnostics → Packet Capture**. Interface **LAN**, port `67`, puis **Start**.
+
+   <Capture img="dhcp-vlan/p1" alt="Capture des paquets DHCP sur le LAN" clic={[21.9, 86.8]} />
+
+2. Sur le PC, lancez `ipconfig /release` puis `ipconfig /renew`. Arrêtez la capture et ouvrez la vue détaillée.
+
+   <Capture img="dhcp-vlan/p2" alt="Bouton de la vue détaillée" clic={[88.2, 35.7]} />
+
+3. Cherchez **Gateway-IP** : c'est `10.10.40.1`. Juste dessous, `dc01` répond avec `10.10.40.100`.
+
+   <Capture img="dhcp-vlan/p3" alt="La demande relayée porte Gateway-IP 10.10.40.1" />
+</Etapes>
+
+## 5. Séparer les VLAN avec le pare-feu
+
+Une nouvelle interface OPNsense **bloque tout**. Le relais, lui, marche déjà : il tourne sur le routeur. Mais sans règle, un PC a une adresse et rien d'autre.
+
+Les règles sont lues de haut en bas, et la première qui correspond gagne. `reseaux_prives` est un alias qui contient `10.0.0.0/8`, `172.16.0.0/12` et `192.168.0.0/16` : [comment le créer](/pare-feu/opnsense-configuration/#2-écrire-des-règles).
+
+**Invités** : Internet, et rien d'autre.
+
+<Etapes>
+1. **Firewall → Rules**, puis **+**. **Pass**, TCP/UDP, vers **INVITES address**, port **DNS**.
+
+   <Capture img="dhcp-vlan/s2b" alt="Règle : les invités utilisent le DNS du routeur" clic={[81.7, 88]} />
+
+2. **Block** vers `reseaux_prives`. Cochez **Log** pour voir les refus.
+
+   <Capture img="dhcp-vlan/s3b" alt="Règle : rien vers les réseaux internes" clic={[81.7, 88]} />
+
+3. **Pass** vers **any** : tout le reste, donc Internet. Puis **Apply**.
+
+   <Capture img="dhcp-vlan/u1" alt="Les trois règles des invités" />
+</Etapes>
+
+**Personnel** : les serveurs et Internet, mais pas les autres VLAN. La première règle autorise **LAN network**.
+
+<Capture img="dhcp-vlan/s4b" alt="Règle : le personnel atteint les serveurs" clic={[81.7, 88]} />
+
+<Capture img="dhcp-vlan/u2" alt="Les trois règles du personnel" />
+
+**Téléphones** : le DNS de `dc01` et Internet. Ajoutez une règle vers votre serveur téléphonique s'il est chez vous.
+
+<Capture img="dhcp-vlan/u3" alt="Les trois règles des téléphones" />
+
+<Aside type="note" title="Et le renouvellement du bail ?">
+Pour renouveler, le PC écrit **directement** à `dc01`, sans crier. La règle 2 bloque donc ce paquet chez les invités : nous l'avons vu dans le journal. Pourtant, le renouvellement aboutit, car le relais d'OPNsense l'attrape aussi. Avec un autre routeur, si vos invités perdent leur adresse, autorisez UDP `67` vers `10.10.10.10`.
+</Aside>
+
+## 6. Vérifier dans chaque VLAN
+
+Le même PC, déplacé d'un VLAN à l'autre. À chaque fois :
+
+```powershell
+ipconfig /all | findstr /i "IPv4 passerelle DHCP DNS bail"
+```
+
+**VLAN 40**, `10.10.40.100`. Le serveur DHCP est bien `10.10.10.10`, dans un autre réseau.
+
+<Capture img="dhcp-vlan/k1" alt="Adresse reçue dans le VLAN Personnel" />
+
+**VLAN 20**, `10.10.20.100`, avec un bail de 4 heures et le DNS du routeur.
+
+<Capture img="dhcp-vlan/k2" alt="Adresse reçue dans le VLAN Invités" />
+
+**VLAN 50**, `10.10.50.20` : l'adresse réservée au téléphone de l'accueil.
+
+<Capture img="dhcp-vlan/k4" alt="Adresse réservée reçue dans le VLAN Téléphones" />
+
+Sur `dc01`, **Baux d'adresses** montre qui a reçu quoi.
+
+<Capture img="dhcp-vlan/d16" alt="Bail de PC-ALICE dans le VLAN 40" />
+
+Vérifiez aussi les barrières. Un **invité** va sur Internet, mais pas sur `dc01` :
+
+<Capture img="dhcp-vlan/k3" alt="Invité : Internet passe, le serveur est refusé" />
+
+Le **personnel** atteint `dc01`, mais pas le VLAN des téléphones :
+
+<Capture img="dhcp-vlan/k7" alt="Personnel : le serveur passe, l’autre VLAN est refusé" />
+
+## 7. Variante : un Windows Server comme routeur
+
+Pas d'OPNsense ? Un Windows Server peut faire le routeur **et** le relais, avec le rôle **Accès à distance**. Ici, `rtr01` a une carte par réseau et prend les adresses `.1` à la place d'OPNsense.
+
+**C'est utile** dans un labo, ou dans un réseau déjà tout en Windows. **Pour séparer les VLAN, préférez un vrai pare-feu** : Windows laisse passer tout le trafic entre eux tant que vous n'ajoutez pas de filtres.
+
+<Aside type="caution" title="Une machine à part">N'installez pas ce rôle sur `dc01`. Un contrôleur de domaine avec plusieurs cartes inscrit toutes ses adresses dans le DNS, et les postes le cherchent alors au mauvais endroit.</Aside>
+
+### Préparer les cartes
+
+Dans Proxmox, donnez à la VM une carte par réseau, avec son **VLAN Tag**. Dans Windows, renommez-les : trois cartes nommées « Ethernet » se confondent vite. Puis une adresse chacune, **sans passerelle** sur les cartes des VLAN :
+
+```powershell
+New-NetIPAddress -InterfaceAlias Personnel -IPAddress 10.10.40.1 -PrefixLength 24
+New-NetIPAddress -InterfaceAlias Telephones -IPAddress 10.10.50.1 -PrefixLength 24
+```
+
+<Capture img="dhcp-vlan/w1" alt="Une adresse par carte sur rtr01" />
+
+### Installer le rôle
+
+<Etapes>
+1. **Ajouter des rôles et des fonctionnalités**. Cochez **Accès à distance**, puis **Suivant** jusqu'aux services de rôle.
+
+   <Capture img="dhcp-vlan/w2" alt="Rôle Accès à distance coché" clic={[48.5, 76.9]} />
+
+2. Cochez **Routage** et acceptez les ajouts.
+
+   <Capture img="dhcp-vlan/w3" alt="Fonctionnalités requises pour le routage" clic={[39.2, 65.8]} />
+
+3. **DirectAccess et VPN** se coche tout seul : c'est normal, il ne sera pas activé.
+
+   <Capture img="dhcp-vlan/w4" alt="Service de rôle Routage coché" clic={[48.5, 76.9]} />
+
+4. **Installer**.
+
+   <Capture img="dhcp-vlan/w5" alt="Confirmation avant l’installation" clic={[56.8, 76.9]} />
+
+5. Fermez à la fin. **N'ouvrez pas** l'assistant Mise en route : il configure un VPN.
+
+   <Capture img="dhcp-vlan/w6" alt="Installation réussie" clic={[56.8, 76.9]} />
+</Etapes>
+
+### Activer le routage
+
+<Etapes>
+1. **Outils → Routage et accès distant**.
+
+   <Capture img="dhcp-vlan/w7" alt="Routage et accès distant dans le menu Outils" clic={[74.1, 62.3]} />
+
+2. Clic droit sur le serveur, puis **Configurer et activer le routage et l'accès à distance**.
+
+   <Capture img="dhcp-vlan/w8" alt="Menu de configuration du serveur" clic={[18.8, 16.1]} />
+
+3. Choisissez **Configuration personnalisée**.
+
+   <Capture img="dhcp-vlan/w9" alt="Configuration personnalisée" clic={[58.9, 70.1]} />
+
+4. Cochez seulement **Routage réseau**.
+
+   <Capture img="dhcp-vlan/w10" alt="Routage réseau coché" clic={[58.9, 70.1]} />
+
+5. **Terminer**, puis **Démarrer le service**.
+
+   <Capture img="dhcp-vlan/w11" alt="Démarrer le service de routage" clic={[54.6, 53.8]} />
+</Etapes>
+
+### Ajouter le relais
+
+<Etapes>
+1. Dépliez **IPv4**. Clic droit sur **Général**, puis **Nouveau protocole de routage**.
+
+   <Capture img="dhcp-vlan/w12" alt="Menu Nouveau protocole de routage" clic={[17.2, 28.6]} />
+
+2. Choisissez **DHCP Relay Agent**.
+
+   <Capture img="dhcp-vlan/w13" alt="Agent de relais DHCP" clic={[54.6, 68.5]} />
+
+3. **Agent de relais DHCP** apparaît à gauche. Clic droit dessus, puis **Propriétés**.
+
+   <Capture img="dhcp-vlan/w14" alt="Menu de l’agent de relais" clic={[15.5, 47.4]} />
+
+4. Tapez l'adresse du serveur DHCP, **Ajouter**, puis **OK**.
+
+   <Capture img="dhcp-vlan/w15" alt="Serveur 10.10.10.10 ajouté" clic={[49.4, 72.4]} />
+
+5. Même menu, **Nouvelle interface** : choisissez la carte **des clients**, pas celle des serveurs.
+
+   <Capture img="dhcp-vlan/w16" alt="Interface Personnel" clic={[54.6, 68.5]} />
+
+6. Mettez le **seuil de redémarrage** à `0`, puis **OK**. Recommencez pour chaque VLAN.
+
+   <Capture img="dhcp-vlan/w17" alt="Réglages du relais, avant de passer le seuil à 0" clic={[52.6, 42.2]} />
+
+7. Les compteurs montrent si le relais travaille.
+
+   <Capture img="dhcp-vlan/w18" alt="Requêtes et réponses relayées par interface" />
+</Etapes>
+
+<Aside type="tip" title="Pourquoi mettre le seuil à 0">
+Avec la valeur d'origine, 4 secondes, le relais **ignore** la première demande de chaque PC et attend qu'il insiste. C'est la « requête rejetée » de l'image ci-dessus. Avec 0, la première demande est passée tout de suite.
+</Aside>
+
+Le PC reçoit son adresse par `rtr01`, comme avec OPNsense :
+
+<Capture img="dhcp-vlan/k8" alt="Adresse du VLAN 40 reçue par le relais Windows" />
+
+### La même chose en commandes
+
+Testé sur `rtr01` après avoir effacé la configuration. Seule la première ligne n'a rien eu à faire : le rôle y était déjà.
+
+```powershell
+Install-WindowsFeature Routing -IncludeManagementTools
+Install-RemoteAccess -VpnType RoutingOnly
+
+netsh routing ip relay install
+netsh routing ip relay add dhcpserver 10.10.10.10
+foreach ($i in 'Personnel', 'Telephones') {
+  netsh routing ip relay add interface name=$i
+  netsh routing ip relay set interface name=$i relaymode=enable maxhop=4 minsecs=0
+}
+netsh routing ip relay show interface
+```
+
+<Capture img="dhcp-vlan/k10" alt="VLAN 50 : adresse réservée et serveur joignable à travers rtr01" />
+
+<Aside type="note">`show interface` affichait « Désactivé et Non lié » chez nous, alors que le relais marchait. Fiez-vous au PC, pas à cette ligne.</Aside>
+
+Les machines du LAN doivent avoir `rtr01` comme passerelle. Sinon, `dc01` reçoit la demande mais sa réponse part ailleurs.
+
+## 8. Avec un routeur ou un switch Cisco
+
+Le relais s'y appelle `ip helper-address`. On le met sur l'interface du VLAN **des clients**, jamais sur celle du serveur.
+
+```text
+interface Vlan40
+ description Personnel
+ ip address 10.10.40.1 255.255.255.0
+ ip helper-address 10.10.10.10
+!
+interface Vlan20
+ description Invites
+ ip address 10.10.20.1 255.255.255.0
+ ip helper-address 10.10.10.10
+```
+
+Ces lignes viennent de la documentation de Cisco. **Nous ne les avons pas testées.** Les étendues sur `dc01` ne changent pas.
+
+## Votre propre nom (FQDN)
+
+Remplacez `ad.exemple.fr` par votre domaine : la fiche [Nom de domaine](/commencer/fqdn/) explique comment le choisir. Pour cette fiche, il compte à deux endroits :
+
+- l'option **Nom de domaine DNS** de chaque étendue du domaine. Grâce à elle, un PC trouve `fs01` sans taper le nom complet ;
+- **pas** dans l'étendue des invités : ils n'ont pas à connaître vos noms internes.
+
+## Dépannage
+
+Nous avons coupé le relais, puis l'étendue. Dans les deux cas, personne ne répond au PC. Il attend près de deux minutes, puis se donne une adresse en `169.254`.
+
+<Capture img="dhcp-vlan/k5" alt="Impossible de contacter votre serveur DHCP, adresse 169.254" />
+
+Cherchez donc **où** la demande s'arrête, dans cet ordre :
+
+<Etapes>
+1. **Le relais tourne-t-il ?** Dans OPNsense, **Services → DHCRelay** : le carré doit être vert. Ici, celui du personnel est gris.
+
+   <Capture img="dhcp-vlan/q2" alt="Relais du VLAN Personnel désactivé" />
+
+2. **La demande arrive-t-elle sur `dc01` ?** Lancez la capture de paquets de la [partie 4](#comment-windows-choisit-la-bonne-étendue). Pas de demande : cherchez du côté du VLAN ou du relais.
+
+3. **La demande arrive, mais `dc01` ne répond pas ?** Aucune étendue ne convient. Elle est inactive, ou absente pour ce réseau. Windows ne l'écrit dans aucun journal que nous ayons regardé : il se tait.
+
+   <Capture img="dhcp-vlan/d17" alt="Étendue du VLAN 40 inactive" />
+
+4. **Le PC a une adresse, mais rien ne marche ?** Le DHCP a fait son travail. Regardez **Firewall → Log Files → Live View**, filtré sur l'adresse du PC.
+
+   <Capture img="dhcp-vlan/q3" alt="Trafic des invités bloqué, avec le nom de la règle" />
+</Etapes>
+
+| Ce que vous voyez | Cause | Que faire |
+|---|---|---|
+| `169.254`, un seul VLAN touché | Relais éteint, étendue inactive ou absente | Suivez les étapes ci-dessus |
+| `169.254` partout | Service DHCP arrêté ou non autorisé *(non reproduit)* | `Get-Service DHCPServer`, `Get-DhcpServerInDC` |
+| Adresse d'un **autre** VLAN | Le port ou la VM a le mauvais numéro *(non reproduit)* | Vérifiez le **VLAN Tag** ou le port du switch |
+| Bonne adresse, pas d'Internet | Mauvaise passerelle dans l'étendue, ou règle manquante *(non reproduit)* | Comparez avec le [plan](#1-le-plan) |
+| Un autre serveur DHCP dans `ipconfig /all` | Dnsmasq ou une box répond aussi *(non reproduit)* | Un seul DHCP par VLAN |
+| Avec Windows en routeur, 4 secondes d'attente | Seuil de redémarrage | Mettez-le à `0` |
+
+Le journal de `dc01` est un fichier texte par jour, dans `C:\Windows\System32\dhcp`. Le code **10** est une adresse donnée, **11** un renouvellement, **12** une adresse rendue. **14** veut dire que la plage est pleine. **15** est un refus : c'est normal quand un PC change de VLAN et redemande son ancienne adresse. **31** est un nom non inscrit dans le DNS : il manque la [zone inverse](#une-zone-inverse-par-vlan) de ce VLAN.
+
+```powershell
+Get-Content C:\Windows\System32\dhcp\DhcpSrvLog-*.log | Select-Object -Last 15
+```
+
+**Ensuite :** un second serveur DHCP pour [tenir en cas de panne](/windows/dns-dhcp/#5-dhcp--deux-serveurs). Le relais accepte plusieurs adresses : donnez-lui les deux. Et pour placer chaque personne dans son VLAN selon son compte, voyez [RADIUS](/windows/radius/).

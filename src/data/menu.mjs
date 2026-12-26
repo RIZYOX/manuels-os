@@ -26,6 +26,7 @@ export const menu = [
     ['Sans bureau (Server Core)', 'windows/server-core'],
     ['Active Directory', 'windows/active-directory'],
     ['DNS et DHCP', 'windows/dns-dhcp'],
+    ['DHCP pour plusieurs VLAN', 'windows/dhcp-vlan'],
     ['Stratégies de groupe (GPO)', 'windows/gpo'],
     ['Serveur de fichiers', 'windows/fichiers'],
     ['IIS et certificats', 'windows/iis-certificats'],
